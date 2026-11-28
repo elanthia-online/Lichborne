@@ -10453,6 +10453,43 @@ Details worth keeping:
   steal keystrokes in Session view. The slash PALETTE is still the command bar
   only — these surfaces get no completion.
 
+### 47.5e2 Macros in the Overview (v1.1.2, JadedSoul)
+
+Until v1.1.2 macro keys did nothing in the Overview, by design (v0.19.0): the
+game bar is covered, so a macro would have fired at a character nobody was
+looking at. JadedSoul plays seven characters from the Overview and wanted her
+numpad macros (Num+ LOOK, Num/ HEALTH, Num* WEALTH, Num− EXP) to reach all of
+them. Sekmeht chose a per-macro opt-in over a separate Overview macro set.
+
+- **`MacroRule.overview?: boolean`**, the editor's "Works in the Overview".
+  Absent means off, so every existing macro behaves as before. Stored only when
+  on (`checked || undefined`), so a macro switched back off is byte-identical to
+  one never switched on (no false "unsaved" state, no Transfer clash).
+- **Aimed by the bar, not the active tab.** Every mounted GameWindow already
+  listens for keydown. In the Overview it skips the active-tab check and asks
+  only "is the bar aimed at me?" (`overviewAimedHereRef`: target null = everyone,
+  or this character, and connected), the same rule the card's selection ring
+  uses. Each character then resolves the key from ITS OWN macros (character list
+  plus global), filtered to `overview`. So under All, seven characters run seven
+  macros; one with no such macro does nothing.
+- **Guards:** no dialog open (`anyDialogOpen()`, this window's `anyModalOpenRef`),
+  and focus on the dashboard or nowhere (`.ov-shell` or body), the location rule
+  the bar's own type-anywhere uses.
+- **Cursor-marker (`@`) macros type into the Overview's bar** through a DOM
+  event (`typeIntoOverviewBar`), with the game bar's composition rule (B170).
+  Under All several characters can produce text for the same key, so the first
+  claims the keypress (`claimOverviewTyping`, a WeakSet of events) and it types
+  once. Plain commands before the `@` are still sent by every character.
+- **Tokens:** `{RepeatLast}` / `{RepeatSecondToLast}` replay each character's
+  own history. `{ReturnOrRepeatLast}` ignores the covered game bar (which may
+  hold text the player can't see) and repeats the last command.
+- **Not in the Overview:** mode hotkeys, and every non-Overview macro. Quick Send
+  still runs no macros (B449: no macro keys under any dialog).
+- The macro code that used to sit inline in the keydown handler is now one
+  `runMacro(resolved, inOverview, e)` shared by both views, so they can't drift.
+- **No slash command, by decision:** macros have never had one (they are recorded
+  by pressing the key), and this is a property of a macro set in its editor.
+
 ### 47.5f Two rendering contracts the cards depend on (v0.19.1, Binu)
 
 **The feed clips the OLDEST content, never the newest.** Lines are not capped.

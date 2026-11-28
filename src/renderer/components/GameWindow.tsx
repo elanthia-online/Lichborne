@@ -132,7 +132,7 @@ import { useSessionStats } from '../hooks/useSessionStats'
 import { MAX_FEED_CAPACITY } from '../overviewLayout'
 import {
   useOverviewOptions, getOverviewOptions, setOverviewOptions,
-  useOverviewTarget, setOverviewTarget,
+  useOverviewTarget, setOverviewTarget, claimOverviewTyping, typeIntoOverviewBar,
   getViewMode, setViewMode, getDigests, digestFlags, type OverviewOptions,
 } from '../overviewStore'
 import { ATTENTION_DEFS } from '../attention'
@@ -4538,19 +4538,159 @@ export default function GameWindow({
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // v1.1.2: is the Overview's input bar aimed at this character? The same rule
+  // the card's selection ring uses (null = everyone), plus connected, since the
+  // bar never sends to a dropped character.
+  const overviewAimedHereRef = useRef(false)
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      // Multi-character: every mounted GameWindow attaches this listener but
-      // only the active tab should respond. Inactive tabs ignore all keyboard.
-      if (!isActiveRef.current) return
+    overviewAimedHereRef.current = !dropped && (overviewTarget === null || overviewTarget === characterId)
+  }, [overviewTarget, characterId, dropped])
 
+  useEffect(() => {
+    // Run a resolved macro: plain commands batch through sendCommandSequence,
+    // tokens replay through dispatchUserText, and a cursor-marker command types
+    // instead of sending. `inOverview`: that typing goes to the Overview's bar
+    // (once per keypress, however many characters ran the macro), and
+    // {ReturnOrRepeatLast} ignores the hidden game bar, which may hold text the
+    // player can't see.
+    function runMacro(resolved: { commands: string[]; delayMs: number }, inOverview: boolean, e: KeyboardEvent) {
+      e.preventDefault()
+      // v0.8.3: expand {RepeatLast} / {RepeatSecondToLast} /
+      // {ReturnOrRepeatLast} tokens inline. Plain commands batch into
+      // a sendCommandSequence call (so delayMs still works for them);
+      // tokens flush the plain batch first, then dispatch through
+      // dispatchUserText so the replayed command runs through alias
+      // resolution exactly as if the user had retyped it.
+      const plain: string[] = []
+      const flushPlain = () => {
+        if (plain.length === 0) return
+        sendCommandSequence([...plain], resolved.delayMs)
+        plain.length = 0
+      }
+      const replay = (text: string, pushToHistory: boolean, clearInput: boolean) => {
+        const fn = dispatchUserTextRef.current
+        if (fn) fn(text, { pushToHistory, clearInput })
+      }
+      // B137 (Jaded, v0.8.10): cursor-marker handling. A macro command
+      // containing an unescaped `@` is "type-and-wait" mode — type into
+      // the command bar, position cursor at the `@`, don't send. The
+      // macro stops at the first wait-command (any remaining commands
+      // are skipped; if the user wants them, they have to manually fire
+      // the macro again after sending). Matches Genie's behavior at
+      // FormMain.cs:1140.
+      let stoppedForCursor = false
+      for (const cmd of resolved.commands) {
+        const cursor = parseCursorMarker(cmd)
+        if (cursor) {
+          // Send any pending plain commands first, then deposit text
+          // into the bar + position cursor + focus. Stop iteration.
+          flushPlain()
+          if (inOverview) {
+            if (claimOverviewTyping(e)) typeIntoOverviewBar({ text: cursor.text, cursorPos: cursor.cursorPos })
+            stoppedForCursor = true
+            break
+          }
+          // B170 (JadedSoul): MACRO COMPOSITION — when the user is
+          // mid-composition (command input FOCUSED and NON-EMPTY, e.g.
+          // sitting in the gap a previous `get @ from my pack` macro
+          // left), a cursor-marker macro INSERTS its text at the caret
+          // (replacing any selection) instead of wiping the bar — the
+          // way Wrayth types macro text into the entry box, so
+          // `second ` lands inside the earlier template: `get second
+          // from my pack`. An empty or unfocused bar keeps the v0.8.10
+          // replace behavior (firing a template macro starts fresh).
+          const input = inputRef.current
+          const composing = input && document.activeElement === input && commandRef.current.length > 0
+          let nextValue: string
+          let caretPos: number
+          if (composing) {
+            const cur = commandRef.current
+            const selStart = input.selectionStart ?? cur.length
+            const selEnd = input.selectionEnd ?? selStart
+            nextValue = cur.slice(0, selStart) + cursor.text + cur.slice(selEnd)
+            caretPos = selStart + cursor.cursorPos
+          } else {
+            nextValue = cursor.text
+            caretPos = cursor.cursorPos
+          }
+          setCommand(nextValue)
+          commandRef.current = nextValue
+          historyIdxRef.current = -1
+          // Wait one frame so React commits the new input value before
+          // we set the selection — setSelectionRange on the previous
+          // value's length wouldn't match the new value's positions.
+          requestAnimationFrame(() => {
+            const inp = inputRef.current
+            if (!inp) return
+            // v0.19.0: an alias carrying a cursor marker can now arrive from
+            // the Overview's bar or Quick Send (both route through
+            // dispatchUserText -> sendCommandSequence). The text is staged in
+            // the bar either way; only the FOCUS is withheld while the
+            // Overview covers it, so we never hand the caret to a field the
+            // user cannot see.
+            if (overviewOpenRef.current) return
+            inp.focus()
+            inp.setSelectionRange(caretPos, caretPos)
+          })
+          stoppedForCursor = true
+          break
+        }
+        const tok = getMacroToken(cmd)
+        if (!tok) { plain.push(cmd); continue }
+        flushPlain()
+        if (tok === 'RepeatLast') {
+          const last = historyRef.current[0]
+          if (last) replay(last, false, false)
+        } else if (tok === 'RepeatSecondToLast') {
+          const prev = historyRef.current[1]
+          if (prev) replay(prev, false, false)
+        } else if (tok === 'ReturnOrRepeatLast') {
+          const typed = inOverview ? '' : commandRef.current
+          if (typed.trim()) replay(typed, true, true)
+          else {
+            const last = historyRef.current[0]
+            if (last) replay(last, false, false)
+          }
+        }
+      }
+      if (!stoppedForCursor) flushPlain()
+    }
+
+    // v1.1.2 (JadedSoul): in the Overview, only macros marked "Works in the
+    // Overview" run, and they run in EVERY character the bar is aimed at (each
+    // GameWindow hears the keydown), each from its own macro list. Nothing else
+    // this handler does applies in the Overview: the game bar and text are
+    // covered (v0.19.0), so no F60 type-anywhere, no scrolling, no mode keys.
+    function runOverviewMacro(e: KeyboardEvent) {
+      if (!overviewAimedHereRef.current) return
+      if (anyModalOpenRef.current || anyDialogOpen()) return
+      // Focus must be on the dashboard (its bar, a card) or nowhere: the same
+      // location rule as the bar's own type-anywhere, so a key aimed at a menu
+      // or anything else on top never runs a macro.
+      const el = document.activeElement as HTMLElement | null
+      if (el && el !== document.body && !el.closest('.ov-shell')) return
+      const overviewMacros = macrosRef.current.filter(r => r.overview &&
+        isRuleActive(r.groupIds ?? [], activeGroupStatesRef.current, r.allGroups ?? false))
+      if (overviewMacros.length === 0) return
+      const resolved = resolveMacro(e, overviewMacros, buildMacroVars(), { mac: IS_MAC })
+      if (!resolved) return
+      if (analyticsEnabledRef.current) recordFire(profile, resolved.ruleId)
+      if (resolved.commands.length > 0) runMacro(resolved, true, e)
+    }
+
+    function onKeyDown(e: KeyboardEvent) {
       // v0.19.0 Views: the Overview is a read-only dashboard covering the game
       // area. The command bar and main text are still in the DOM underneath, so
       // WITHOUT this guard a printable key would focus an invisible input (F60
       // type-anywhere) and a macro key would fire a command at a character
-      // nobody is looking at. One early return rather than a per-chord check,
-      // for the same reason `anyModalOpenRef` is one guard.
-      if (overviewOpenRef.current) return
+      // nobody is looking at. v1.1.2: the one exception is a macro the player
+      // marked for the Overview, aimed by the bar rather than by the active tab,
+      // which is why this comes BEFORE the active-tab check.
+      if (overviewOpenRef.current) { runOverviewMacro(e); return }
+
+      // Multi-character: every mounted GameWindow attaches this listener but
+      // only the active tab should respond. Inactive tabs ignore all keyboard.
+      if (!isActiveRef.current) return
 
       // F49 (v0.15.2): Ctrl+F opens the in-scrollback search (Electron has no
       // native find, so the chord is free). Works while the command input is
@@ -4609,103 +4749,7 @@ export default function GameWindow({
         // B347: mac Option chords are matched by physical key (macros.ts).
         const resolved = resolveMacro(e, activeMacros, buildMacroVars(), { mac: IS_MAC })
         if (resolved && analyticsEnabledRef.current) recordFire(profile, resolved.ruleId)
-        if (resolved && resolved.commands.length > 0) {
-          e.preventDefault()
-          // v0.8.3: expand {RepeatLast} / {RepeatSecondToLast} /
-          // {ReturnOrRepeatLast} tokens inline. Plain commands batch into
-          // a sendCommandSequence call (so delayMs still works for them);
-          // tokens flush the plain batch first, then dispatch through
-          // dispatchUserText so the replayed command runs through alias
-          // resolution exactly as if the user had retyped it.
-          const plain: string[] = []
-          const flushPlain = () => {
-            if (plain.length === 0) return
-            sendCommandSequence([...plain], resolved.delayMs)
-            plain.length = 0
-          }
-          const replay = (text: string, pushToHistory: boolean, clearInput: boolean) => {
-            const fn = dispatchUserTextRef.current
-            if (fn) fn(text, { pushToHistory, clearInput })
-          }
-          // B137 (Jaded, v0.8.10): cursor-marker handling. A macro command
-          // containing an unescaped `@` is "type-and-wait" mode — type into
-          // the command bar, position cursor at the `@`, don't send. The
-          // macro stops at the first wait-command (any remaining commands
-          // are skipped; if the user wants them, they have to manually fire
-          // the macro again after sending). Matches Genie's behavior at
-          // FormMain.cs:1140.
-          let stoppedForCursor = false
-          for (const cmd of resolved.commands) {
-            const cursor = parseCursorMarker(cmd)
-            if (cursor) {
-              // Send any pending plain commands first, then deposit text
-              // into the bar + position cursor + focus. Stop iteration.
-              flushPlain()
-              // B170 (JadedSoul): MACRO COMPOSITION — when the user is
-              // mid-composition (command input FOCUSED and NON-EMPTY, e.g.
-              // sitting in the gap a previous `get @ from my pack` macro
-              // left), a cursor-marker macro INSERTS its text at the caret
-              // (replacing any selection) instead of wiping the bar — the
-              // way Wrayth types macro text into the entry box, so
-              // `second ` lands inside the earlier template: `get second
-              // from my pack`. An empty or unfocused bar keeps the v0.8.10
-              // replace behavior (firing a template macro starts fresh).
-              const input = inputRef.current
-              const composing = input && document.activeElement === input && commandRef.current.length > 0
-              let nextValue: string
-              let caretPos: number
-              if (composing) {
-                const cur = commandRef.current
-                const selStart = input.selectionStart ?? cur.length
-                const selEnd = input.selectionEnd ?? selStart
-                nextValue = cur.slice(0, selStart) + cursor.text + cur.slice(selEnd)
-                caretPos = selStart + cursor.cursorPos
-              } else {
-                nextValue = cursor.text
-                caretPos = cursor.cursorPos
-              }
-              setCommand(nextValue)
-              commandRef.current = nextValue
-              historyIdxRef.current = -1
-              // Wait one frame so React commits the new input value before
-              // we set the selection — setSelectionRange on the previous
-              // value's length wouldn't match the new value's positions.
-              requestAnimationFrame(() => {
-                const inp = inputRef.current
-                if (!inp) return
-                // v0.19.0: an alias carrying a cursor marker can now arrive from
-                // the Overview's bar or Quick Send (both route through
-                // dispatchUserText -> sendCommandSequence). The text is staged in
-                // the bar either way; only the FOCUS is withheld while the
-                // Overview covers it, so we never hand the caret to a field the
-                // user cannot see.
-                if (overviewOpenRef.current) return
-                inp.focus()
-                inp.setSelectionRange(caretPos, caretPos)
-              })
-              stoppedForCursor = true
-              break
-            }
-            const tok = getMacroToken(cmd)
-            if (!tok) { plain.push(cmd); continue }
-            flushPlain()
-            if (tok === 'RepeatLast') {
-              const last = historyRef.current[0]
-              if (last) replay(last, false, false)
-            } else if (tok === 'RepeatSecondToLast') {
-              const prev = historyRef.current[1]
-              if (prev) replay(prev, false, false)
-            } else if (tok === 'ReturnOrRepeatLast') {
-              const typed = commandRef.current
-              if (typed.trim()) replay(typed, true, true)
-              else {
-                const last = historyRef.current[0]
-                if (last) replay(last, false, false)
-              }
-            }
-          }
-          if (!stoppedForCursor) flushPlain()
-        }
+        if (resolved && resolved.commands.length > 0) runMacro(resolved, false, e)
       }
       // F60 (v0.15.2): type-anywhere focuses the command bar — the
       // Genie/Frostbite model. A printable keystroke that would otherwise be

@@ -296,8 +296,15 @@ full-screen. Cards
 are read-only on
 purpose: to send a command to someone else, use **Quick Send**
 (Ctrl/Cmd+Shift+Enter), which already does exactly that. While the Overview is up,
-typing and macro keys do nothing, so there's no invisible command line underneath
-quietly collecting your keystrokes.
+typing goes to the bar at the bottom, never to an invisible command line underneath.
+
+**Macros in the Overview.** Macro keys do nothing here unless you turn them on,
+one macro at a time: in Automations → Macros, tick **Works in the Overview**. That
+key then goes to whoever the bar is sending to, one character or all of them, and
+each character runs its own macro for it. Bind Num− to `exp` on all your
+characters, tick the box, and one press in the Overview checks everyone's
+experience. A macro with `@` types into the bar instead, so you can finish the
+command before sending.
 
 **Tuning it** — Settings → Overview, or `/view set`:
 

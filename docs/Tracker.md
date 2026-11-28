@@ -6,6 +6,15 @@
 
 ---
 
+## v1.1.2 — in development
+
+1. **Macros in the Overview** (JadedSoul, Sekmeht's design; DESIGN §47.5e2). JadedSoul plays seven characters from the Overview and found her numpad macros (LOOK, HEALTH, WEALTH, EXP) did nothing there: macro keys have been off in the Overview since v0.19.0, and off under Quick Send since v0.19.8 (B449), and had never sent to more than the active character. Now a macro can be marked **Works in the Overview** (`MacroRule.overview`, optional, stored only when on). In the Overview, every GameWindow the bar is aimed at (`overviewAimedHereRef`, the card-selection rule) resolves the key from its own macros filtered to those, and sends; the check runs before the active-tab check, since in the Overview the bar does the aiming. Guards: no dialog, focus on the dashboard or nowhere. An `@` macro types into the Overview bar (a DOM event, B170 composition), once per keypress under All (`claimOverviewTyping`). The macro body that sat inline in the keydown handler is now one `runMacro` used by both views. Quick Send still runs no macros.
+
+**Pre-merge checks**
+- Profile shape: added optional `MacroRule.overview` (absent = off, the old behaviour). No migration; Transfer, the global store and the scope move copy whole records.
+- Slash surface: no command by design (macros have none; recorded in DESIGN §47.5e2).
+- Both `tsc` configs clean. Not run in the app yet.
+
 ## v1.1.1 — first fixes from the Graph map in the wild (Sekmeht)
 
 1. **B630: the map toolbar said Qi'Reshalia while standing in the Crossing.** A room number from the game is looked up first as the game's own uid, then as Lich's own id, because `display_lichid` puts Lich's id in the same subtitle slot. The Lich-id step had no check, and Metal Repair's game number is a Lich id in Qi'Reshalia, so the toolbar's place name, and the Lich Map's marker, went there. v1.1.0 had added a title check for the Graph map's marker only. Now one `roomForNumber` (MapPanel.tsx) does the lookup for all three, and takes a Lich-id hit only when that room's title is the room you're in. Switching views hid it in Sekmeht's session, most likely because the view switch made the map check for a newer Lich map, and that one knew Metal Repair's number.

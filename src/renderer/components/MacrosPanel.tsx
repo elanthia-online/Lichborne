@@ -824,6 +824,23 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                         />
                         <span className="ma-delay-unit">ms</span>
                       </div>
+                      {/* v1.1.2 (JadedSoul). Stored only when on, so an older
+                          macro and one switched back off look the same. */}
+                      <label
+                        className="ma-checkbox-row"
+                        title="In the Overview, this key goes to whoever the bar at the bottom is sending to: one character, or all of them. Each character runs its own macro for this key, so one with no such macro does nothing."
+                      >
+                        <input
+                          type="checkbox"
+                          className="ma-checkbox"
+                          checked={!!macroDraft.overview}
+                          onChange={e => setMacroDraft({ ...macroDraft, overview: e.target.checked || undefined })}
+                        />
+                        <span>Works in the Overview</span>
+                      </label>
+                      <span className="ma-hint">
+                        The key then sends to the characters the Overview's bar is aimed at, each running its own macro for it. A macro with <code>@</code> types into that bar instead.
+                      </span>
                     </div>
 
                     {/* Footer rail: [Delete] …spacer… [Revert/Cancel] [Save]. */}

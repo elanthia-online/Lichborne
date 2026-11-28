@@ -16,6 +16,7 @@ import { useRoster } from '../../RosterContext'
 import {
   useOverviewTarget, setOverviewTarget,
   overviewInputHistory, OVERVIEW_INPUT_HISTORY_MAX,
+  OVERVIEW_TYPE_EVENT, type OverviewTypeDetail,
 } from '../../overviewStore'
 import { loadCommandHistorySettings, shouldRememberCommand } from '../../commandHistorySettings'
 
@@ -116,6 +117,36 @@ export default function OverviewInputBar({ activeCharacterId }: Props) {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  // A macro with a cursor marker (`@`) types here (v1.1.2). The game bar's
+  // composition rule (B170): while this bar is focused and holds text, the
+  // macro's text goes in at the caret, so one macro can fill the gap another
+  // left; otherwise it replaces what's there. The caret lands on the `@`.
+  const textRef = useRef(text)
+  textRef.current = text
+  useEffect(() => {
+    function onType(e: Event) {
+      const { text: add, cursorPos } = (e as CustomEvent<OverviewTypeDetail>).detail
+      const input = inputRef.current
+      if (!input || input.disabled) return
+      const cur = textRef.current
+      const composing = document.activeElement === input && cur.length > 0
+      const start = composing ? (input.selectionStart ?? cur.length) : 0
+      const end = composing ? (input.selectionEnd ?? start) : cur.length
+      const next = cur.slice(0, start) + add + cur.slice(end)
+      const caret = start + cursorPos
+      idxRef.current = -1
+      setText(next)
+      requestAnimationFrame(() => {
+        const inp = inputRef.current
+        if (!inp) return
+        inp.focus()
+        inp.setSelectionRange(caret, caret)
+      })
+    }
+    document.addEventListener(OVERVIEW_TYPE_EVENT, onType)
+    return () => document.removeEventListener(OVERVIEW_TYPE_EVENT, onType)
   }, [])
 
   // FOLLOW the active character (Sekmeht). Switching tabs from the Overview —

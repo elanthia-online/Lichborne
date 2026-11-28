@@ -422,6 +422,28 @@ export function useDigests(): readonly CharacterDigest[] {
 export const overviewInputHistory: string[] = []
 export const OVERVIEW_INPUT_HISTORY_MAX = 200
 
+// ── Macros in the Overview (v1.1.2, JadedSoul) ───────────────────────────────
+// A macro marked "Works in the Overview" runs in every character the bar is
+// aimed at; each GameWindow hears the same keydown and runs its own macro. Its
+// plain commands are sent by that character, but a cursor-marker (`@`) command
+// types into THIS bar, which is app-level, so it arrives as a DOM event the bar
+// listens for. Under All several characters can produce one for the same key;
+// only the first is used (`claimOverviewTyping`), so one keypress types once.
+export const OVERVIEW_TYPE_EVENT = 'lichborne:overview-type'
+export interface OverviewTypeDetail { text: string; cursorPos: number }
+
+const typedFor = new WeakSet<Event>()
+/** True for the first caller per keypress; false for every later one. */
+export function claimOverviewTyping(e: Event): boolean {
+  if (typedFor.has(e)) return false
+  typedFor.add(e)
+  return true
+}
+
+export function typeIntoOverviewBar(detail: OverviewTypeDetail): void {
+  document.dispatchEvent(new CustomEvent<OverviewTypeDetail>(OVERVIEW_TYPE_EVENT, { detail }))
+}
+
 // ── Shared 1 Hz clock ────────────────────────────────────────────────────────
 // Lives HERE, not in a React context on OverviewShell, because the cards are
 // PORTALED: a portal keeps the React tree, so a card's context comes from its

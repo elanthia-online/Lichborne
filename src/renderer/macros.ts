@@ -28,6 +28,10 @@ export interface MacroRule {
   delayMs: number
   groupIds: string[]
   allGroups: boolean
+  /** v1.1.2 (JadedSoul): this key also works in the Overview. Each character
+   *  the Overview bar is aimed at runs its OWN macro for the key. Absent = off,
+   *  so every older macro keeps today's behaviour (no keys in the Overview). */
+  overview?: boolean
 }
 
 // ── Storage ──────────────────────────────────────────────────────────────────
