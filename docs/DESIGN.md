@@ -4553,7 +4553,7 @@ The built map ([worldFile.ts](../src/renderer/components/panels/damaps/worldFile
 
 **Local / Global.** Local shows one area (yours, or one opened from Global). Global shows every area as a thumbnail of all its rooms, grouped by province (`areaProvince`); click one to open it in Local.
 
-**Side panel.** Tabs "Map legend" / "Room". The Room tab follows the hovered room (sticky — it keeps the last room when the pointer leaves the map), a left-click pins a room, and with nothing hovered it shows the player's room. It lists mana per room-based realm (Life/Holy/Elemental/Arcane; Lunar is time-based, not room-based), forage (player finds + Lich tags), hunting, services, exits and cross-area links.
+**Side panel.** Tabs "Map legend" / "Room". The Room tab follows the hovered room (sticky — it keeps the last room when the pointer leaves the map), a left-click pins a room, and with nothing hovered it shows the player's room. It lists forage (player finds + Lich tags), hunting, services, exits and cross-area links. (An early build also listed mana per realm; mana was dropped, see "No mana on Da'Maps" above.)
 
 **Forage capture.** `GameWindow` calls `daMapsObserveCommand` from `noteSentRef` and `daMapsObserveLine` for each main-stream line; both are no-ops unless FORAGE was sent in the last 10 s. Finds are filed under the room `MapPanel` last resolved (`daMapsSetRoom`) and stored in `localStorage['lichborne.damaps.observations.v1']` (shared across characters — it describes the world). The FORAGE line patterns are a first guess and need checking against real game text.
 
