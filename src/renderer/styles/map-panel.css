@@ -1537,6 +1537,23 @@
 @container (max-width: 46em) {
   .genie-refresh-label { display: none; }
 }
+/* A destructive map button (Da'Maps' "Clear finds"). Two classes so it wins
+   over .map-btn by specificity, and the hover keeps the danger hue rather than
+   turning to the accent like every other map button. */
+.map-btn.map-btn--danger {
+  border-color: color-mix(in srgb, var(--color-danger) 40%, var(--map-btn-border));
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--map-btn-bg));
+  color: color-mix(in srgb, var(--color-danger) 70%, var(--map-text));
+}
+.map-btn.map-btn--danger:not(.map-btn--active):hover {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 20%, var(--map-btn-bg));
+  color: color-mix(in srgb, var(--color-danger) 70%, var(--map-text));
+}
+/* Sized off the side panel's font (it scales with the game font), not the
+   toolbar's fixed 11px. line-height 1 keeps it a strip, not a slab. */
+.da-clear-btn { font-size: 0.9em; padding: 2px 7px; line-height: 1; }
+
 .map-btn:disabled { cursor: default; opacity: 0.65; }
 .map-btn:disabled:hover {
   background: var(--map-btn-bg);

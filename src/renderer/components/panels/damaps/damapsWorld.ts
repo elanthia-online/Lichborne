@@ -77,6 +77,15 @@ export function loadDaWorld(lichDb: Map<number, LichRoom>): Promise<DaWorld | nu
   })
 }
 
+/**
+ * Drop the shared build, so the next loadDaWorld builds again from the files.
+ * Called after every successful download: even an Update that found the same
+ * commit replaced the folder, and the player clicked it expecting a refresh.
+ */
+export function forgetDaWorld() {
+  built = null
+}
+
 function indexWorld(file: DaWorldFile): DaWorld {
   const byKey = new Map(file.areas.map(a => [a.key, a]))
   const keysOf = new Map<number, string[]>()
@@ -147,8 +156,84 @@ export function loadDaPicture(file: string): Promise<string | null> {
   }
   return p
 }
+/** How a painted picture is drawn on a light map. The editor paints with dark
+ *  brushes, made for a dark map; on a light one they're brightened and their
+ *  own colours strengthened, so roads, dirt paths, bridges, rivers and roofs
+ *  stay apart on white (Kaesken's pick, "H2"). */
+export const LIGHT_PICTURE_FILTER = 'brightness(3) saturate(3) contrast(0.85) opacity(0.85)'
+const lightUrls = new Map<string, Promise<string | null>>()
+/** The picture made for a light map: drawn once through LIGHT_PICTURE_FILTER
+ *  and kept, never filtered live (a filter on an <image> this big would be
+ *  redone on every pan and zoom). Falls back to the picture as it is.
+ *
+ *  The drawing happens in a worker. Measured on the real Crossing ground floor
+ *  (4530×4680, tmp-damaps-light/): about 2.6–2.9 s either way, but on the main
+ *  thread one step blocks it for ~345 ms, a hitch in every character's game
+ *  text; in a worker the longest block is ~31 ms. Same output. */
+export function loadDaPictureLight(file: string): Promise<string | null> {
+  let p = lightUrls.get(file)
+  if (!p) {
+    p = loadDaPicture(file).then(async url => {
+      // not fetched: forget, so it's tried again next time (as loadDaPicture does)
+      if (!url) { lightUrls.delete(file); return null }
+      try {
+        const blob = await lightenInWorker(url).catch(() => lightenHere(url))
+        return blob ? URL.createObjectURL(blob) : url
+      } catch { return url }
+    })
+    lightUrls.set(file, p)
+  }
+  return p
+}
+
+const LIGHTEN_WORKER = `
+self.onmessage = async e => {
+  const { bitmap, filter } = e.data
+  try {
+    const c = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const ctx = c.getContext('2d')
+    ctx.filter = filter
+    ctx.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    self.postMessage({ blob: await c.convertToBlob({ type: 'image/webp', quality: 0.9 }) })
+  } catch (err) { self.postMessage({ error: String(err) }) }
+}`
+let lightenWorkerUrl: string | null = null
+
+/** Brighten in a worker, off the window's thread. Rejects when it can't. */
+async function lightenInWorker(url: string): Promise<Blob> {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('no worker')
+  const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+  lightenWorkerUrl ??= URL.createObjectURL(new Blob([LIGHTEN_WORKER], { type: 'text/javascript' }))
+  const w = new Worker(lightenWorkerUrl)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await new Promise<Blob>((ok, no) => {
+      // The Crossing takes ~2.6 s; a worker silent for 30 s is stuck, and the
+      // caller then makes the picture on the window's thread instead.
+      timer = setTimeout(() => no(new Error('timed out')), 30_000)
+      w.onmessage = e => e.data?.blob ? ok(e.data.blob) : no(new Error(e.data?.error ?? 'no picture'))
+      w.onerror = e => no(new Error(e.message))
+      w.postMessage({ bitmap, filter: LIGHT_PICTURE_FILTER }, [bitmap])
+    })
+  } finally { clearTimeout(timer); w.terminate() }
+}
+
+/** The same on the window's thread (Kaesken's original), if a worker can't. */
+async function lightenHere(url: string): Promise<Blob | null> {
+  const img = new Image(); img.src = url; await img.decode()
+  const c = document.createElement('canvas')
+  c.width = img.naturalWidth; c.height = img.naturalHeight
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  ctx.filter = LIGHT_PICTURE_FILTER
+  ctx.drawImage(img, 0, 0)
+  return new Promise<Blob | null>(ok => c.toBlob(ok, 'image/webp', 0.9))
+}
 /** Forget the pictures (the maps were updated, so a picture may have changed). */
 export function forgetDaPictures() {
-  for (const p of artUrls.values()) p.then(u => { if (u) URL.revokeObjectURL(u) })
-  artUrls.clear()
+  for (const m of [artUrls, lightUrls]) {
+    for (const p of m.values()) p.then(u => { if (u) URL.revokeObjectURL(u) })
+    m.clear()
+  }
 }

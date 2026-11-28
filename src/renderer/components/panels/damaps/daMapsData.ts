@@ -260,24 +260,61 @@ export function recordForage(roomId: number, item: string): void {
   saveObservations({ ...o, forage: { ...o.forage, [roomId]: room } })
 }
 
+/** Forget what FORAGE found in one room (the room card's Clear). */
+export function clearForage(roomId: number): void {
+  const o = loadObservations()
+  if (!o.forage[roomId]) return
+  const forage = { ...o.forage }
+  delete forage[roomId]
+  saveObservations({ ...o, forage })
+}
+
 // ── Capture from the game stream ──────────────────────────────────────────────
 //
 // GameWindow calls `daMapsObserveCommand` for every command it sends and
-// `daMapsObserveLine` for every main-stream line. Both are cheap no-ops unless
-// the player recently sent FORAGE. The room a find belongs to is the one the map
-// last resolved (`daMapsSetRoom`, fed by MapPanel). The FORAGE wording is a
+// `daMapsObserveLine` for every main-stream line. Both return at once unless
+// this character has Da'Maps open (a room set by `daMapsSetRoom`, which MapPanel
+// does only while Da'Maps is the view, and never for GemStone), and the line
+// check also needs a FORAGE sent in the last 10 seconds. The room a find belongs
+// to is the one the map last resolved. The FORAGE wording is a
 // first guess; verify against real output and adjust FORAGE_FIND_RE if needed.
 
-const currentRoomByChar = new Map<string, { id: number }>()
-const pendingForage     = new Map<string, { at: number; item: string }>()
+// Per character, the room each open Da'Maps reported, keyed by the map view
+// that reported it: a character can have Da'Maps open twice (a panel and the
+// Maps window), and closing one must not stop the capture for the other.
+const roomsByChar   = new Map<string, Map<object, number | null>>()
+const pendingForage = new Map<string, { at: number; item: string }>()
 const WINDOW_MS = 10_000
 
-export function daMapsSetRoom(character: string, roomId: number | undefined): void {
-  if (roomId === undefined) currentRoomByChar.delete(character)
-  else currentRoomByChar.set(character, { id: roomId })
+/**
+ * A Da'Maps view (`owner`, any stable object) reports the Lich room this
+ * character stands in, or null when the room isn't known; `undefined` means
+ * that view closed.
+ */
+export function daMapsSetRoom(character: string, owner: object, roomId: number | null | undefined): void {
+  let m = roomsByChar.get(character)
+  if (roomId === undefined) {
+    if (!m) return
+    m.delete(owner)
+    if (!m.size) roomsByChar.delete(character)
+    return
+  }
+  if (!m) { m = new Map(); roomsByChar.set(character, m) }
+  m.delete(owner)        // re-insert so the newest report is last
+  m.set(owner, roomId)
+}
+
+/** The room the most recent report put this character in, if any. */
+function currentRoomOf(character: string): number | null {
+  const m = roomsByChar.get(character)
+  if (!m) return null
+  let id: number | null = null
+  for (const v of m.values()) id = v
+  return id
 }
 
 export function daMapsObserveCommand(character: string, cmd: string): void {
+  if (!roomsByChar.has(character)) return   // Da'Maps isn't open for this character
   const c = cmd.trim().toLowerCase()
   const f = /^forag(?:e|)\b\s*(.*)$/.exec(c)
   if (f) pendingForage.set(character, { at: Date.now(), item: f[1].trim() })
@@ -287,16 +324,15 @@ const FORAGE_FIND_RE = /\b(?:find|found|manage to find|come up with|gather)\s+(?
 const FORAGE_FAIL_RE = /\b(?:unable to find|fail to find|find nothing|don't find|do not find)\b/i
 
 export function daMapsObserveLine(character: string, line: string): void {
-  const now = Date.now()
-
   const f = pendingForage.get(character)
   if (f !== undefined) {
+    const now = Date.now()
     if (now - f.at > WINDOW_MS) { pendingForage.delete(character); return }
     if (FORAGE_FAIL_RE.test(line)) { pendingForage.delete(character); return }
     const m = FORAGE_FIND_RE.exec(line)
     if (m) {
-      const room = currentRoomByChar.get(character)
-      if (room !== undefined) recordForage(room.id, m[1])
+      const room = currentRoomOf(character)
+      if (room !== null) recordForage(room, m[1])
       pendingForage.delete(character)
     }
   }

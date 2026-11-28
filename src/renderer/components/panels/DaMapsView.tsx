@@ -18,14 +18,17 @@ import { useState, useRef, useEffect, useMemo, useCallback, type CSSProperties }
 import type { LichRoom } from './mapTypes'
 import type { DaMapsStatus, DaMapsProgress } from '../../../shared/types'
 import { COLOR_LEGEND } from './mapTypes'
-import { loadDaWorld, loadDaPicture, forgetDaPictures, hydrateArea, DA_ROOM_SIZE, type DaWorld } from './damaps/damapsWorld'
+import { loadDaWorld, forgetDaWorld, loadDaPicture, loadDaPictureLight, forgetDaPictures, hydrateArea, DA_ROOM_SIZE, type DaWorld } from './damaps/damapsWorld'
 import { lichTitle, normalizeMatchKey } from './mapTypes'
 import { planDaRoute, locateUnmapped, legEnd, isUnmapped, type DaLeg } from './damaps/daMapsWalk'
 import { useGenieWalk } from '../../GenieWalkContext'
+import { useSessionUsesLich } from '../../sessionLich'
 import { showToast } from '../../toasts'
+import InlineConfirm from '../InlineConfirm'
+import { useThemeIsLight } from '../../hooks/useThemeIsLight'
 import {
   DA_MAPS_NAME, DA_ARC_COLOR, DA_CATEGORIES, DA_OBS_EVENT,
-  LABEL_FONT, CHAR_W, loadObservations, PROVINCE_ORDER,
+  LABEL_FONT, CHAR_W, loadObservations, clearForage, PROVINCE_ORDER,
   type DaArea, type DaRoom, type DaArcCategory, type DaObservations,
 } from './damaps/daMapsData'
 
@@ -42,6 +45,8 @@ interface Props {
 interface Transform { x: number; y: number; scale: number }
 
 const PANEL_FONT = 'calc(var(--panel-font-size, var(--game-font-size, 12px)) * 0.9)'
+/** Where the maps live; the setup screen links it (opened in the browser, pitfall #185). */
+const DA_MAPS_REPO = 'https://github.com/Kaesken/Da-Maps'
 const MIN_SCALE = 0.05
 const MAX_SCALE = 8
 /** At or above this zoom, indoor rooms are drawn; below it, buildings are outlines. */
@@ -106,7 +111,34 @@ function worldSource(w: DaWorld, lichDb: Map<number, LichRoom>): MapSource {
     stats: { squares: w.file.stats.squares, matched: w.file.stats.matched },
   }
 }
-const sourceCache = new WeakMap<Map<number, LichRoom>, { world: DaWorld; src: MapSource }>()
+// Keyed by Lich's map, which lives all session, so it is reset (below) when
+// the last Da'Maps view closes or it would keep the whole world in memory.
+let sourceCache = new WeakMap<Map<number, LichRoom>, { world: DaWorld; src: MapSource }>()
+
+// ── Memory: nothing kept while Da'Maps isn't open ───────────────────────────
+// Like the other map views, Da'Maps should cost nothing until opened. Its
+// built map, the per-area copies filled in from Lich's map, and the painted
+// pictures (object URLs) are dropped once no Da'Maps view has been open for
+// RELEASE_MS. The grace keeps a quick switch to another map and back from
+// rebuilding. The forage notes are small and stay (they're saved data).
+const RELEASE_MS = 30_000
+let openViews = 0
+let releaseTimer: ReturnType<typeof setTimeout> | null = null
+function holdDaMaps(): () => void {
+  openViews++
+  if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null }
+  return () => {
+    if (--openViews > 0) return
+    releaseTimer = setTimeout(() => {
+      releaseTimer = null
+      if (openViews > 0) return
+      forgetDaWorld()
+      forgetDaPictures()
+      sourceCache = new WeakMap()
+    }, RELEASE_MS)
+  }
+}
+
 function getSource(world: DaWorld, lichDb: Map<number, LichRoom>): MapSource {
   const hit = sourceCache.get(lichDb)
   if (hit && hit.world === world) return hit.src
@@ -207,12 +239,15 @@ export default function DaMapsView({ lichDb, currentRoom, character, roomTitle, 
   // and rebuilds when the maps under it are replaced.
   const [status, setStatus] = useState<DaMapsStatus | null>(null)
   const [job, setJob] = useState<string | null>(null)
+  useEffect(() => holdDaMaps(), [])
   useEffect(() => {
     let live = true
     window.api.daMapsStatus().then(s => { if (live) setStatus(s) }).catch(e => { if (live) setStatus({ dir: '', installed: false, commit: null, installedAt: null, maps: null }); console.error(e) })
     const offProgress = window.api.onDaMapsProgress(p => setJob(p.phase === 'done' ? null : jobText(p)))
-    // an update replaced the maps and their pictures: fetch pictures again as they're shown
-    const offUpdated = window.api.onDaMapsUpdated(s => { forgetDaPictures(); setStatus(s) })
+    // An update replaced the maps and their pictures: build the map again and
+    // fetch pictures again as they're shown. The new status re-runs the build
+    // effect below, so the view refreshes without a ↺.
+    const offUpdated = window.api.onDaMapsUpdated(s => { forgetDaWorld(); forgetDaPictures(); setStatus(s) })
     return () => { live = false; offProgress(); offUpdated() }
   }, [])
 
@@ -258,18 +293,20 @@ export default function DaMapsView({ lichDb, currentRoom, character, roomTitle, 
   if (status && !status.installed) {
     return (
       <div className="map-canvas-wrap">
-        <div className="map-empty">
+        <div className="map-empty genie-setup">
           <div className="map-empty-icon">🗺</div>
-          <div className="map-empty-msg">{DA_MAPS_NAME} needs its maps</div>
-          <div className="map-empty-sub">
-            They're kept on GitHub so they can be fixed without a new Lichborne.
-            About 3 MB. Lichborne keeps its own copy and matches it to your Lich map.
+          <div className="map-empty-msg genie-setup-title">Set up {DA_MAPS_NAME}</div>
+          <div className="genie-setup-what">
+            Damiza's own maps of DragonRealms, some of them painted.<br />
+            Right-click any room to walk there with Lich.
           </div>
-          <div className="genie-maps-actions">
-            <button className="map-btn map-btn--primary" onClick={download} disabled={!!job}
-              title={`Download the ${DA_MAPS_NAME} maps from github.com/Kaesken/Da-Maps into Lichborne's own folder`}>
-              {job ? `Downloading… ${/\d/.test(job) ? job : ''}`.trim() : `⇩ Download ${DA_MAPS_NAME}`}
-            </button>
+          <button className="map-btn map-btn--primary genie-setup-btn" onClick={download} disabled={!!job}
+            title={`Download the ${DA_MAPS_NAME} maps from github.com/Kaesken/Da-Maps into Lichborne's own folder`}>
+            {job ? `Downloading… ${/\d/.test(job) ? job : ''}`.trim() : `⇩ Download ${DA_MAPS_NAME}`}
+          </button>
+          <div className="genie-setup-note">
+            About 3 MB, from <a href={DA_MAPS_REPO} onClick={e => { e.preventDefault(); window.api.openUrl(DA_MAPS_REPO) }}>github.com/Kaesken/Da-Maps</a>,
+            where they can be fixed without a new Lichborne. Get the latest any time with ⇩ Update on the {DA_MAPS_NAME} toolbar.
           </div>
         </div>
       </div>
@@ -278,16 +315,14 @@ export default function DaMapsView({ lichDb, currentRoom, character, roomTitle, 
   if (!daWorld) {
     return (
       <div className="map-overlay">
-        <div className="map-empty">
+        <div className="map-empty genie-setup">
           <div className="map-empty-icon">🗺</div>
-          <div className="map-empty-msg">{worldError ? `Couldn't build ${DA_MAPS_NAME}'s map` : `Matching ${DA_MAPS_NAME} to Lich's map…`}</div>
-          {worldError && <div className="map-empty-sub">{worldError}</div>}
+          <div className="map-empty-msg genie-setup-title">{worldError ? `Couldn't build ${DA_MAPS_NAME}'s map` : `Matching ${DA_MAPS_NAME} to Lich's map…`}</div>
+          {worldError && <div className="genie-setup-what">{worldError}</div>}
           {worldError && (
-            <div className="genie-maps-actions">
-              <button className="map-btn" onClick={download} disabled={!!job}>
-                {job ? `Downloading… ${/\d/.test(job) ? job : ''}`.trim() : '⇩ Download again'}
-              </button>
-            </div>
+            <button className="map-btn genie-setup-btn" onClick={download} disabled={!!job}>
+              {job ? `Downloading… ${/\d/.test(job) ? job : ''}`.trim() : '⇩ Download again'}
+            </button>
           )}
         </div>
       </div>
@@ -456,18 +491,27 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
     return !v
   })
   const art = pictures && mode === 'local' ? area?.art : undefined
-  const [artUrl, setArtUrl] = useState<{ file: string; url: string } | null>(null)
+  // On a light theme the picture is brightened (loadDaPictureLight, Kaesken's
+  // "H2"), made once per picture; until it's ready the map shows no picture
+  // rather than a dark one.
+  const lightMap = useThemeIsLight('--map-bg')
+  const [artUrl, setArtUrl] = useState<{ file: string; light: boolean; url: string } | null>(null)
   useEffect(() => {
     if (!art) return
     let live = true
-    loadDaPicture(art.file).then(url => { if (live) setArtUrl(url ? { file: art.file, url } : null) })
+    ;(lightMap ? loadDaPictureLight : loadDaPicture)(art.file).then(url => { if (live) setArtUrl(url ? { file: art.file, light: lightMap, url } : null) })
     return () => { live = false }
-  }, [art?.file]) // eslint-disable-line react-hooks/exhaustive-deps
-  const artHref = art && artUrl?.file === art.file ? artUrl.url : null
+    // `src` too: an update keeps the picture's file name but replaces the file
+    // (and forgetDaPictures revoked the old URL), and a new build is a new src.
+  }, [art?.file, src, lightMap]) // eslint-disable-line react-hooks/exhaustive-deps
+  const artHref = art && artUrl?.file === art.file && artUrl.light === lightMap ? artUrl.url : null
   const hasArt = !!artHref
   useEffect(() => { if (!areaImage && hereImage) setAreaImage(hereImage) }, [areaImage, hereImage])
-  // A different source (Genie maps just loaded) uses different area keys.
-  useEffect(() => { setAreaImage(currentRoom ? src.areaOf(currentRoom.id) : '') }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A new source (an update, or ↺ re-reading Lich's map): stay on the map you
+  // were looking at when it's still there, else go to your own.
+  useEffect(() => {
+    setAreaImage(prev => (prev && src.area(prev)) ? prev : currentRoom ? src.areaOf(currentRoom.id) : '')
+  }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Camera ─────────────────────────────────────────────────────────────────
   const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, scale: 1 })
@@ -650,13 +694,30 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
   }, [onSendCommand, walkApi, endRun])
 
   /** Right-click: `;go2`, or a route when either end is a "?" square. */
+  // `;go2` is a Lich script, so it goes only to a character connected through
+  // Lich (the Graph map's rule). On a direct connection the game would get the
+  // literal text `;go2 1234`.
+  const usesLich = useSessionUsesLich()
+  const needsLich = (label: string) => showToast({
+    kind: 'warning', title: `Can't walk to ${label}`,
+    message: "Da'Maps walks with Lich's ;go2, and this character is connected without Lich.",
+  })
   const goTo = (r: DaRoom) => {
-    if (r.stubTo) { if (r.goTo != null) onSendCommand(`;go2 ${r.goTo}`); return }
+    if (r.stubTo) {
+      if (r.goTo == null) return
+      if (!usesLich) { needsLich(r.title || 'that map'); return }
+      onSendCommand(`;go2 ${r.goTo}`); return
+    }
     if (!area) return
     const plan = planDaRoute(area, hereRoom?.id ?? null, r.id)
-    if (plan === null) { if (r.lich !== null) onSendCommand(`;go2 ${r.lich}`); return }
+    if (plan === null) {
+      if (r.lich === null) return
+      if (!usesLich) { needsLich(r.title || 'that room'); return }
+      onSendCommand(`;go2 ${r.lich}`); return
+    }
     const label = r.title || 'that room'
     if ('error' in plan) { showToast({ kind: 'warning', title: `Can't walk to ${label}`, message: plan.error[0].toUpperCase() + plan.error.slice(1) + '.' }); return }
+    if (!usesLich && plan.legs.some(l => l.kind === 'go2')) { needsLich(label); return }
     if (!walkApi) { showToast({ kind: 'warning', title: `Can't walk to ${label}`, message: 'Walking isn\'t available here.' }); return }
     if (runRef.current) cancelRun()
     startLeg({ label, area: area.image, legs: plan.legs, i: 0, legLabel: label }, 0)
@@ -702,25 +763,47 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
     fittedFor.current = ''        // from Global: frame it afresh, even another floor of the last map
     setMode('local')
   }
+  // The room layer and the world view's thumbnails are memoized on the map, not
+  // on where you are, so their click handlers reach openArea through this ref:
+  // called directly it would read the `hereImage` from when the layer was built,
+  // and opening your own map could leave following off.
+  const openAreaRef = useRef(openArea)
+  openAreaRef.current = openArea
 
   // Wheel zoom around the cursor. Native listener so preventDefault works.
+  // A Mac trackpad sends 60–120 small wheel events a second (a mouse sends a
+  // few notches), so they're folded together and applied once per frame, and
+  // the map's screen position is measured once per burst: measuring per event
+  // forces a layout each time (the Genie map's rule, pitfall #203).
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
+    let acc: { factor: number; mx: number; my: number } | null = null
+    let raf = 0
+    let rect: DOMRect | null = null
+    let quiet: ReturnType<typeof setTimeout> | undefined
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const rect = svg.getBoundingClientRect()
+      rect ??= svg.getBoundingClientRect()
+      clearTimeout(quiet)
+      quiet = setTimeout(() => { rect = null }, 180)
       const mx = e.clientX - rect.left, my = e.clientY - rect.top
-      const factor = Math.exp(-e.deltaY * 0.001)
-      setTransform(t => {
-        const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, t.scale * factor))
-        const k = scale / t.scale
-        return { scale, x: mx - (mx - t.x) * k, y: my - (my - t.y) * k }
+      acc = { factor: (acc?.factor ?? 1) * Math.exp(-e.deltaY * 0.001), mx, my }
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const a = acc; acc = null
+        if (!a) return
+        setTransform(t => {
+          const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, t.scale * a.factor))
+          const k = scale / t.scale
+          return { scale, x: a.mx - (a.mx - t.x) * k, y: a.my - (a.my - t.y) * k }
+        })
+        setFollowPlayer(false)
       })
-      setFollowPlayer(false)
     }
     svg.addEventListener('wheel', onWheel, { passive: false })
-    return () => svg.removeEventListener('wheel', onWheel)
+    return () => { svg.removeEventListener('wheel', onWheel); cancelAnimationFrame(raf); clearTimeout(quiet) }
   }, [])
 
   function onMouseDown(e: React.MouseEvent) {
@@ -808,7 +891,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
             onMouseEnter={() => { if (!dragRef.current?.moved) { setHoverId(r.id); setHoverBuilding(null) } }}
             onClick={() => {
               if (dragRef.current?.moved) return
-              if (r.stubTo) { openArea(r.stubTo); return }
+              if (r.stubTo) { openAreaRef.current(r.stubTo); return }
               setPinnedId(p => (p === r.id ? null : r.id))
               setTab('room'); setShowPanel(true)
             }}
@@ -923,7 +1006,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
                 stroke="var(--map-border, #444)" strokeWidth={1} vectorEffect="non-scaling-stroke"
                 style={{ cursor: 'pointer' }}
                 onMouseEnter={() => { if (!dragRef.current?.moved) setHoverArea(wa.image) }}
-                onClick={() => { if (!dragRef.current?.moved) openArea(wa.image) }} />
+                onClick={() => { if (!dragRef.current?.moved) openAreaRef.current(wa.image) }} />
               <g transform={`translate(${wa.ox} ${wa.oy}) scale(${wa.s})`} pointerEvents="none">
                 <path d={arcs} stroke="var(--map-arc-cardinal, #666)" strokeWidth={1} fill="none"
                   vectorEffect="non-scaling-stroke" opacity={0.7} />
@@ -1041,6 +1124,20 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
           <div key={item}>· {item} <span style={muted}>(found {f.n}×)</span></div>
         ))}
         {lichForage.map(item => <div key={item}>· {item}</div>)}
+        {foundItems.length > 0 && (
+          <div style={{ marginTop: 4 }}>
+            <InlineConfirm
+              label="Clear finds"
+              question="Forget what you found here?"
+              confirmLabel="Clear"
+              title={`Forget the ${foundItems.length === 1 ? 'item' : `${foundItems.length} items`} FORAGE found in this room. Lich's own forage list for the room stays.`}
+              onConfirm={() => clearForage(r.lich!)}
+              resetKey={r.lich}
+              buttonClass="map-btn da-clear-btn"
+              dangerClass="map-btn--danger"
+            />
+          </div>
+        )}
 
         {r.hunting.length > 0 && (
           <>
@@ -1134,7 +1231,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
       </div>
 
       {unplaced && (
-        <div className="map-hint" style={{ padding: '3px 8px', color: 'var(--map-arc-special, #ffb74d)', flexShrink: 0 }}>
+        <div className="map-hint" style={{ padding: '3px 8px', color: 'color-mix(in srgb, var(--map-arc-special, #ffb74d) 60%, var(--map-text, #ddd))', flexShrink: 0 }}>
           ⚑ Your room ({lichTitle(currentRoom!)}, Lich #{currentRoom!.id}) isn't on {DA_MAPS_NAME} yet
         </div>
       )}
@@ -1302,7 +1399,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         )}
       </div>
 
-      <div style={{ flexShrink: 0, padding: '4px 8px', fontSize: 11, color: 'var(--map-text-muted, #888)',
+      <div style={{ flexShrink: 0, padding: '4px 8px', fontSize: PANEL_FONT, lineHeight: 1.2, color: 'var(--map-text-muted, #888)',
         borderTop: '1px solid var(--map-border-subtle, #333)' }}>
         {DA_MAPS_NAME}{mode === 'global'
           ? (world ? ` · ${province === 'Other' ? 'Elsewhere' : province} · ${world.areas.length} maps · ${world.areas.reduce((n, a) => n + a.rooms, 0)} rooms`

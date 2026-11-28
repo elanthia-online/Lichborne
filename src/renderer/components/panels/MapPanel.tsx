@@ -626,11 +626,21 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     return () => clearTimeout(h)
   }, [roomTitle, roomDesc, roomId, dbStatus, lichDb])
 
-  // Da'Maps: tell the PERCEIVE / FORAGE capture which Lich room this character
-  // is standing in, so a reading is filed under the right room.
+  // Da'Maps: tell the FORAGE capture which Lich room this character is standing
+  // in, so a find is filed under the right room. DragonRealms only: a GemStone
+  // room number is from another map and would land on an unrelated DR room in
+  // the shared store. Cleared when this map closes, so a find made after you
+  // walk on isn't filed under the last room the map saw (it is skipped instead).
+  // Only while Da'Maps is the view on screen: the capture does nothing at all
+  // for a character with no room set, so Da'Maps costs nothing until opened.
+  const daMapsOpen = viewMode === 'damaps' && !isGS4
+  const daMapsOwner = useRef({})   // this map view, so a second one (Maps window) is kept apart
   useEffect(() => {
-    daMapsSetRoom(character, currentRoom?.id)
-  }, [character, currentRoom])
+    if (!daMapsOpen) return
+    const owner = daMapsOwner.current
+    daMapsSetRoom(character, owner, currentRoom?.id ?? null)
+    return () => daMapsSetRoom(character, owner, undefined)
+  }, [character, currentRoom, daMapsOpen])
 
   // ── Load Genie XML progressively ─────────────────────────────────────────────
   //
@@ -1099,7 +1109,9 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
               // the button silently do nothing.
               onClick={reloadMaps}
               disabled={!mapsSettled}
-              title={!mapsSettled ? 'Loading the maps…' : viewMode === 'image' || !genieMapsDir
+              title={!mapsSettled ? 'Loading the maps…' : viewMode === 'damaps'
+                ? `Rebuild ${DA_MAPS_NAME} from the maps already downloaded and Lich's map on disk. To get new maps from GitHub, use ⇩ Update.`
+                : viewMode === 'image' || !genieMapsDir
                 ? "Reload Lich's map from disk"
                 : "Reload the maps from disk: Lich's map and the Genie maps (and, for Graph, Lich's data files). Use it after updating any of them."}
             >↺</button>
@@ -1182,7 +1194,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
           onShowGenie={() => setViewMode('genie')}
         />
       )}
-      {dbStatus === 'ready' && viewMode === 'damaps' && (
+      {dbStatus === 'ready' && daMapsOpen && (
         <DaMapsBoundary>
           <DaMapsView
             lichDb={lichDb}

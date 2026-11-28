@@ -38,6 +38,11 @@ export const DAMAPS_DIRNAME = 'DaMaps'
 export const DAMAPS_MARKER  = '.lichborne-damaps.json'
 
 const MAX_UNPACKED_BYTES = 256 * 1024 * 1024   // ~14 MB today
+// The download itself: GitHub's zip of the whole repository, pictures included,
+// so it grows with every painted floor (B643). Raised from the Genie maps' 64 MB
+// to 1 GB (Sekmeht, v1.1.2: "just in case something crazy happens"). It is held
+// in memory while it downloads. Pictures fetched one at a time use it too.
+const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 const MIN_MAPS           = 10                  // 116 today
 
 export interface DaMapsMarker {
@@ -53,7 +58,9 @@ export function damapsDir(userData: string): string {
   return path.join(userData, DAMAPS_DIRNAME)
 }
 
-const isDamap = (name: string) => /\.damap$/i.test(name)
+// Dot-files are never maps: macOS writes `._Name.damap` resource files beside
+// real ones on non-Apple drives, and Finder adds `.DS_Store`.
+const isDamap = (name: string) => !name.startsWith('.') && /\.damap$/i.test(name)
 
 /** What is installed now. Never throws. */
 export function readDaMapsStatus(userData: string): DaMapsStatus {
@@ -156,7 +163,7 @@ async function runInstall({ userData, fetchImpl, url = DAMAPS_ZIP_URL, onProgres
     await removeDir(old)
 
     const zip = await download(fetchImpl, url, (received, total) =>
-      onProgress?.({ phase: 'download', received, total }))
+      onProgress?.({ phase: 'download', received, total }), MAX_DOWNLOAD_BYTES)
     const { maps, commit } = await extractDaMapsZip(zip, staging, (done, total) =>
       onProgress?.({ phase: 'extract', done, total }))
     const marker: DaMapsMarker = { source: DAMAPS_SOURCE, commit, installedAt: Date.now(), maps }
@@ -216,7 +223,7 @@ async function fetchArt(userData: string, file: string, fetchImpl: FetchLike): P
   try { return await fsp.readFile(cached) } catch { /* not fetched yet */ }
   const url = `${DAMAPS_RAW_URL}/${status.commit ?? 'main'}/art/${encodeURIComponent(file)}`
   let bytes: Buffer
-  try { bytes = await download(fetchImpl, url, () => {}) } catch (e) {
+  try { bytes = await download(fetchImpl, url, () => {}, MAX_DOWNLOAD_BYTES) } catch (e) {
     console.warn(`[Da'Maps] picture ${file}: ${(e as Error).message}`)
     return null
   }

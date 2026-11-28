@@ -42,6 +42,7 @@ Free, open source, and built by players who've used Wrayth, Genie and Frostbite 
 - **Lich, out in the open.** See and control your running scripts, edit your Lich variables, and follow yourself on the Lich Map.
 - **Genie Maps** (DragonRealms). Lichborne downloads the Genie maps team's maps for you. Right-click a room to walk there one step at a time, or type `#goto bank`.
 - **The Graph map** (DragonRealms). The Genie maps and Lich's map, joined. Type "jadice flower" or "bank" and every room that has it lights up, and **Go** walks you to the nearest one with Lich. Zoom out and see the whole of Elanthia, with the roads, boats and swims between its maps.
+- **Da'Maps** (DragonRealms, experimental). Damiza's own maps, some of them painted. Right-click a room to walk there with Lich, even one Lich's map doesn't know yet.
 - **Your setup is just files.** Layouts, highlights, macros and themes save per character as plain files you can back up or move. **Transfer** copies a whole setup to another character.
 - **Catch Me Up (optional AI).** Back from a break? Ask what you missed: who talked to you, what you fought, what you learned. Uses your own Anthropic key, is off until you turn it on, and never sends commands to the game. [What it sends](AINOTICE.md).
 
@@ -140,7 +141,7 @@ On a Mac, use `Cmd` for zoom. Set your own macro keys in **Automations**.
 
 - **No code signing yet.** That's why Windows shows SmartScreen and macOS needs the one-time command.
 - **macOS builds are for Apple Silicon only.** Need Intel? Ask on [Discord](https://discord.gg/ZDkXCeR72J).
-- **A few views are DragonRealms-only:** Moons, Spell Monitor, Genie Maps and the Graph map. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
+- **A few views are DragonRealms-only:** Moons, Spell Monitor, Genie Maps, the Graph map and Da'Maps. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
 - **Maps follow what the game sends.** The Lich Map is the most accurate. If a map loses you, type `LOOK`.
 
 ---

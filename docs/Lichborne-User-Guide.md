@@ -72,21 +72,15 @@ A few ideas shape everything:
 
 ## What's New in the Latest Version
 
-**v1.1.0**
+**v1.1.2**
 
-- **The Graph map.** A third map view that joins the Genie maps to Lich's map. Your marker is
-  placed by room number, a **Find** box lights up every room with what you're after (forage,
-  hunting grounds, shops), **Go** walks you to the nearest one, and right-click hands the trip
-  to Lich's `go2`.
-- **Smoother zooming** on the Genie maps, most of all in maps with lumberjacking rooms like
-  Shard to Gondola.
-- **The whole world on one screen.** Switch the Graph map to **World** to see every map where
-  it sits in Elanthia, joined by roads, boats and swims. Click one to open it. The **⚙** in the bottom-right corner
-  turns roads, boats, side maps, names, provinces and the key off and on.
-- **Maps keep up with updates.** A new Lich map, new Lich data files or changed Genie maps are
-  picked up without a restart, and **↺** on the map toolbar re-reads them all whenever you like.
-- **The right map for new players.** The map opens on the Lich Map if you have Lich, and on
-  Genie Maps (with a one-click download) if you don't.
+- **Da'Maps, by Damiza (experimental).** A fourth map view for DragonRealms: every room as a
+  square on its own maps, some painted. Right-click walks there with Lich's `go2`, even into
+  rooms Lich's map doesn't have yet. Nothing downloads until you click **Download Da'Maps**.
+  See [Maps](#maps).
+- **Macros in the Overview.** Tick **Works in the Overview** on a macro, and its key goes to
+  everyone the Overview's bar is sending to, each character running its own macro. See
+  [Views](#views-session-and-overview).
 
 ## On the Horizon (Roadmap)
 
@@ -385,7 +379,7 @@ Tag player names with **colors, prefixes, and notes**. Their name then lights up
 
 ### Maps
 
-Open the **Maps** button for three map views. All of them track your current room live and are best with Lich (see the notes below each).
+Open the **Maps** button for four map views. All of them track your current room live and are best with Lich (see the notes below each).
 
 **Which one opens first.** The first time you open the map, Lichborne starts you on the one that works for you: the **Lich Map** if Lich is on your computer, otherwise **Genie Maps**, which needs no Lich and downloads in one click. A map that's missing something has a greyed button; click it anyway to see what it needs and the button to add it. After that, the map remembers whichever view you last picked.
 
@@ -409,7 +403,7 @@ Open the **Maps** button for three map views. All of them track your current roo
 
 **Graph — the two maps joined (DragonRealms only).** The Genie maps know where every room is drawn. Lich's map knows the room numbers, what is in each room and how long it takes to get there. The **Graph** view puts the two together. It needs both: Lich's map (it comes with Lich) and the Genie maps (the download button above). Until you have both, the **Graph** button is greyed out. Click it anyway: it shows which map is missing, with the button to add it, and becomes the Graph map by itself once both are there. It works on a direct connection too; only **Go** needs Lich running.
 
-**Da'Maps — painted maps (DragonRealms only, experimental).** A fourth view with its own map of the world: every room as a square, some on a painted picture, joined to Lich's room numbers. Hover a room to see what's there and what can be foraged; click to pin it; use **Global** to browse the provinces. Right-click a room to walk there with `;go2`. Rooms Lich's map doesn't have yet show a **?**: right-click one and go2 takes you as close as it can, then Lichborne takes the last steps itself, and it works the other way round when you start in one. A strip under the toolbar shows the walk, with **Stop**. The first time you open it, click **Download Da'Maps** (about 3 MB from GitHub); after that, **⇩ Update** in its toolbar gets the latest maps, which are fixed and added without a new Lichborne. Maps with a painted picture (roads, bridges, roofs) show it under the rooms; each picture is downloaded the first time you open its map, and **🖼** turns pictures off if you'd rather not download them. It needs Lich's map, because every square is matched to a Lich room on your computer. Needs Lich for go2; nothing from Genie runs while you play.
+**Da'Maps — painted maps (DragonRealms only, experimental).** A fourth view with its own map of the world: every room as a square, some on a painted picture, joined to Lich's room numbers. Hover a room to see what's there and what can be foraged (what you FORAGE while Da'Maps is open is added to the room's list; **Clear finds** in the room card forgets it); click to pin it; use **Global** to browse the provinces. Right-click a room to walk there with `;go2`. Rooms Lich's map doesn't have yet show a **?**: right-click one and go2 takes you as close as it can, then Lichborne takes the last steps itself, and it works the other way round when you start in one. A strip under the toolbar shows the walk, with **Stop**. The first time you open it, click **Download Da'Maps** (about 3 MB from GitHub); after that, **⇩ Update** in its toolbar gets the latest maps, which are fixed and added without a new Lichborne, and the map redraws by itself. Maps with a painted picture (roads, bridges, roofs) show it under the rooms; each picture is downloaded the first time you open its map, and **🖼** turns pictures off if you'd rather not download them. On a light theme the pictures are shown brightened so roads, paths and water stay easy to tell apart; the first time, the picture takes a few seconds to appear. Da'Maps uses no memory and does nothing while you're on another map view. It needs Lich's map, because every square is matched to a Lich room on your computer. Needs Lich for go2; nothing from Genie runs while you play.
 
 **When the maps update.** Lich's map, Lich's data files and the Genie maps all get updated often. An open map notices: when Lich loads a new map, when you switch map views, when you come back to the window, and (for the Graph map's Find) when you click into the Find box. It re-reads only what changed. Lich updates its files from its repository as it starts, which can be after the map has already read them; if something new doesn't show up yet, press **↺** on the map toolbar. It re-reads everything from disk: Lich's map, and on Genie Maps and Graph the Genie maps and Lich's data files too. **↻ Refresh maps** is different: it downloads the latest Genie maps.
 

@@ -243,7 +243,18 @@ export async function extractGenieZip(
 
 // ── Download ──────────────────────────────────────────────────────────────────
 
-export async function download(fetchImpl: FetchLike, url: string, onProgress: (received: number, total: number | null) => void): Promise<Buffer> {
+/**
+ * Download into memory. `maxBytes` defaults to MAX_ZIP_BYTES (the Genie maps);
+ * Da'Maps passes its own 1 GB (Sekmeht, v1.1.2: its repository zip carries the
+ * painted pictures and grows with them, B643). The 30 s stall timeout applies
+ * either way.
+ */
+export async function download(
+  fetchImpl: FetchLike,
+  url: string,
+  onProgress: (received: number, total: number | null) => void,
+  maxBytes = MAX_ZIP_BYTES,
+): Promise<Buffer> {
   const ctrl = new AbortController()
   let idle: ReturnType<typeof setTimeout> | null = null
   const arm = () => {
@@ -256,7 +267,7 @@ export async function download(fetchImpl: FetchLike, url: string, onProgress: (r
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
     const lenHeader = Number(res.headers.get('content-length'))
     const total = Number.isFinite(lenHeader) && lenHeader > 0 ? lenHeader : null
-    if (total !== null && total > MAX_ZIP_BYTES) throw new Error('the download is larger than Lichborne expects')
+    if (total !== null && total > maxBytes) throw new Error('the download is larger than Lichborne expects')
     if (!res.body) throw new Error('GitHub sent an empty reply')
     const reader = res.body.getReader()
     const chunks: Uint8Array[] = []
@@ -266,7 +277,7 @@ export async function download(fetchImpl: FetchLike, url: string, onProgress: (r
       const { done, value } = await reader.read()
       if (done) break
       received += value.length
-      if (received > MAX_ZIP_BYTES) { ctrl.abort(); throw new Error('the download is larger than Lichborne expects') }
+      if (received > maxBytes) { ctrl.abort(); throw new Error('the download is larger than Lichborne expects') }
       chunks.push(value)
       onProgress(received, total)
     }
