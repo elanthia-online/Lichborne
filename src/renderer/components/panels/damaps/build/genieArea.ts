@@ -78,7 +78,7 @@ export function buildGenieArea(
       x: n.x, y: n.y, size: GENIE_ROOM_SIZE,
       lx: 0, ly: 0,
       title: r ? lichTitle(r) : n.name.replace(/^\[+|\]+$/g, ''),
-      indoor: r ? isIndoor(r) : false,
+      indoor: r ? isIndoor(r) : !!n.indoor,
       category: tags.category,
       forage: tags.forage, hunting: tags.hunting, services: tags.services,
       exits,
@@ -89,12 +89,16 @@ export function buildGenieArea(
     }
     const desc = n.descriptions.map(d => d.trim()).filter(Boolean)
     if (desc.length) room.desc = desc
-    const aliases = (n.note ?? '').split('|').map(s => s.trim()).filter(s => s && !/\.xml$/i.test(s))
-    if (aliases.length && !stubTo) room.aliases = aliases
     rooms.push(room)
     byId.set(room.id, room)
     if (room.lich !== null && !byLich.has(room.lich)) byLich.set(room.lich, room)
   }
+
+  // A room Lich doesn't have takes the area most of this map's Lich rooms are in (Zoluren…).
+  const counts = new Map<string, number>()
+  for (const r of rooms) if (r.location) counts.set(r.location, (counts.get(r.location) ?? 0) + 1)
+  const usual = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+  if (usual) for (const r of rooms) if (r.lich === null && !r.stubTo && !r.location) r.location = usual
 
   // Lines, as the map's makers drew them (hidden arcs stay hidden).
   const seen = new Set<string>()

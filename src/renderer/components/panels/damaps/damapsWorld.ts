@@ -104,7 +104,7 @@ export function hydrateArea(a: DaWorldArea, lichDb: Map<number, LichRoom>): DaAr
   const rooms: DaRoom[] = []
   const byId = new Map<number, DaRoom>()
   const byLich = new Map<number, DaRoom>()
-  for (const [id, lid, x, y, fill, to, title, goTo, desc, aliases] of a.rooms) {
+  for (const [id, lid, x, y, fill, to, title, goTo, desc, indoor, area, exitList] of a.rooms) {
     const lr = lid ? lichDb.get(lid) : undefined
     const tags = splitTags(lr?.tags)
     const room: DaRoom = {
@@ -112,13 +112,13 @@ export function hydrateArea(a: DaWorldArea, lichDb: Map<number, LichRoom>): DaAr
       fill: fill || undefined, stubTo: to || undefined, goTo: (to && goTo) || undefined,
       x, y, size: DA_ROOM_SIZE, lx: 0, ly: 0,
       title: lr ? lichTitle(lr) : title,
-      indoor: lr ? isIndoor(lr) : false,
+      indoor: lr ? isIndoor(lr) : !!indoor,
       category: tags.category,
       forage: tags.forage, hunting: tags.hunting, services: tags.services,
-      exits: lr ? Object.values(lr.wayto ?? {}).filter((m): m is string => typeof m === 'string') : [],
+      exits: lr ? Object.values(lr.wayto ?? {}).filter((m): m is string => typeof m === 'string') : exitList ?? [],
       crossTo: to ? [to] : [],
-      label: '', building: null, location: lr?.location ?? '',
-      ...(desc?.length ? { desc } : {}), ...(aliases?.length ? { aliases } : {}),
+      label: '', building: null, location: lr?.location ?? area ?? '',
+      ...(desc?.length ? { desc } : {}),
     }
     rooms.push(room)
     byId.set(id, room)

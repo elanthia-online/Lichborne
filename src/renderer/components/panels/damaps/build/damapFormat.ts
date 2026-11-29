@@ -299,6 +299,7 @@ export function damapToZone(m: DaMapFile): GenieZone {
         arcs: r.exits.map(e => ({ exit: e.exit, move: e.move, destination: e.to, hidden: !!e.hidden })),
       }
       if (r.lich) n.lichId = r.lich
+      if (r.building) n.indoor = true
       return n
     }),
     labels: m.labels.map(l => ({ ...l })),
