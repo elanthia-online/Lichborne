@@ -104,7 +104,7 @@ export function hydrateArea(a: DaWorldArea, lichDb: Map<number, LichRoom>): DaAr
   const rooms: DaRoom[] = []
   const byId = new Map<number, DaRoom>()
   const byLich = new Map<number, DaRoom>()
-  for (const [id, lid, x, y, fill, to, title, goTo] of a.rooms) {
+  for (const [id, lid, x, y, fill, to, title, goTo, desc, aliases] of a.rooms) {
     const lr = lid ? lichDb.get(lid) : undefined
     const tags = splitTags(lr?.tags)
     const room: DaRoom = {
@@ -118,6 +118,7 @@ export function hydrateArea(a: DaWorldArea, lichDb: Map<number, LichRoom>): DaAr
       exits: lr ? Object.values(lr.wayto ?? {}).filter((m): m is string => typeof m === 'string') : [],
       crossTo: to ? [to] : [],
       label: '', building: null, location: lr?.location ?? '',
+      ...(desc?.length ? { desc } : {}), ...(aliases?.length ? { aliases } : {}),
     }
     rooms.push(room)
     byId.set(id, room)

@@ -87,6 +87,10 @@ export function buildGenieArea(
       building: null,
       location: r?.location ?? '',
     }
+    const desc = n.descriptions.map(d => d.trim()).filter(Boolean)
+    if (desc.length) room.desc = desc
+    const aliases = (n.note ?? '').split('|').map(s => s.trim()).filter(s => s && !/\.xml$/i.test(s))
+    if (aliases.length && !stubTo) room.aliases = aliases
     rooms.push(room)
     byId.set(room.id, room)
     if (room.lich !== null && !byLich.has(room.lich)) byLich.set(room.lich, room)

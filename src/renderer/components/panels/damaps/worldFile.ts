@@ -6,8 +6,9 @@
 
 export const DA_WORLD_VERSION = 1
 
-/** [id, lich id (0 = none), x, y, fill ('' = none), marker target area ('' = none), title, marker's go2 Lich room (0 = none)] */
-export type DaWorldRoom = [number, number, number, number, string, string, string, number?]
+/** [id, lich id (0 = none), x, y, fill ('' = none), marker target area ('' = none), title, marker's go2 Lich room (0 = none),
+ *   descriptions, other names] (the last two only when the map's maker wrote some) */
+export type DaWorldRoom = [number, number, number, number, string, string, string, number?, string[]?, string[]?]
 /** [from id, to id, 0 cardinal | 1 climb | 2 go] */
 export type DaWorldLine = [number, number, number]
 /** [name, x1, y1, x2, y2, room ids, 1 = draw its dotted outline] */

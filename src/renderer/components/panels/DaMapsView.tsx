@@ -195,6 +195,17 @@ const sectionHead: CSSProperties = {
 }
 const muted: CSSProperties = { color: 'var(--map-text-muted, #888)' }
 
+/** What the map's maker wrote for a room in the DaMaps Editor: its description(s) and other names. */
+function MakerNotes({ r }: { r: DaRoom }) {
+  if (!r.desc?.length && !r.aliases?.length) return null
+  return (
+    <>
+      {r.desc?.map((d, i) => <div key={i} style={{ marginTop: 6, fontSize: '0.91em', lineHeight: 1.35 }}>{d}</div>)}
+      {r.aliases?.length ? <div style={{ ...muted, marginTop: 6, fontSize: '0.91em' }}>Also called: {r.aliases.join(', ')}</div> : null}
+    </>
+  )
+}
+
 /** Black or white, whichever reads better on a square's fill colour. */
 function inkOn(fill: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(fill)
@@ -1101,6 +1112,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
       return (
         <>
           <div style={{ fontWeight: 'bold' }}>{r.title || '(unnamed room)'}</div>
+          <MakerNotes r={r} />
           <div style={{ ...muted, marginTop: 6 }}>
             Not in Lich's map yet. Right-click to walk there: go2 takes you as far as it can, then Lichborne walks the rest.
           </div>
@@ -1117,6 +1129,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         <div style={{ ...muted, fontSize: '0.91em' }}>
           Lich #{r.lich} · {r.indoor ? 'indoor' : 'outdoor'}{r.location ? ` · ${r.location}` : ''}
         </div>
+        <MakerNotes r={r} />
 
         <div style={sectionHead}>Forage</div>
         {foundItems.length === 0 && lichForage.length === 0 && <div style={muted}>Nothing known yet</div>}
