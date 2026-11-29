@@ -112,7 +112,7 @@ export function hydrateArea(a: DaWorldArea, lichDb: Map<number, LichRoom>): DaAr
       fill: fill || undefined, stubTo: to || undefined, goTo: (to && goTo) || undefined,
       x, y, size: DA_ROOM_SIZE, lx: 0, ly: 0,
       title: lr ? lichTitle(lr) : title,
-      indoor: lr ? isIndoor(lr) : !!indoor,
+      indoor: indoor !== undefined ? !!indoor : lr ? isIndoor(lr) : false,
       category: tags.category,
       forage: tags.forage, hunting: tags.hunting, services: tags.services,
       exits: lr ? Object.values(lr.wayto ?? {}).filter((m): m is string => typeof m === 'string') : exitList ?? [],

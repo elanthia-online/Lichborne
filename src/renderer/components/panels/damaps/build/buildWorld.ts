@@ -149,7 +149,7 @@ export function* buildWorldSteps({ damaps: texts, lichDb, genie: genieIn = [], s
         floors,
         rooms: a.rooms.map((r): DaWorldRoom => {
           const row: DaWorldRoom = [r.id, r.lich ?? 0, r1(r.x), r1(r.y), r.fill ?? '', r.stubTo ?? '', r.title, r.goTo ?? 0]
-          if (r.desc?.length || r.lich === null) row.push(r.desc ?? [], r.indoor ? 1 : 0, r.location, r.lich === null ? r.exits : [])
+          if (r.desc?.length || r.lich === null || r.indoorSet) row.push(r.desc ?? [], r.indoor ? 1 : 0, r.location, r.lich === null ? r.exits : [])
           return row
         }),
         lines: a.arcs.map(x => [x.a, x.b, x.cat === 'cardinal' ? 0 : x.cat === 'climb' ? 1 : 2]),

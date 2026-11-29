@@ -78,7 +78,7 @@ export function buildGenieArea(
       x: n.x, y: n.y, size: GENIE_ROOM_SIZE,
       lx: 0, ly: 0,
       title: r ? lichTitle(r) : n.name.replace(/^\[+|\]+$/g, ''),
-      indoor: r ? isIndoor(r) : !!n.indoor,
+      indoor: n.indoorSet ? !!n.indoor : r ? isIndoor(r) : !!n.indoor,
       category: tags.category,
       forage: tags.forage, hunting: tags.hunting, services: tags.services,
       exits,
@@ -89,6 +89,7 @@ export function buildGenieArea(
     }
     const desc = n.descriptions.map(d => d.trim()).filter(Boolean)
     if (desc.length) room.desc = desc
+    if (n.indoorSet) room.indoorSet = true
     rooms.push(room)
     byId.set(room.id, room)
     if (room.lich !== null && !byLich.has(room.lich)) byLich.set(room.lich, room)

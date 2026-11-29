@@ -73,8 +73,10 @@ export interface GenieNode {
   /** Da'Maps build only: a Lich room number set by hand in a .damap file
    *  (tools/damaps/damapFormat.ts), used instead of the automatic match */
   lichId?:      number
-  /** Da'Maps build only: the room has a roof in its .damap (it's indoors), for rooms Lich doesn't have */
+  /** Da'Maps build only: indoors. From the room's roof in its .damap (for rooms Lich doesn't
+   *  have), or set by hand in the editor (indoorSet), which beats Lich's map too. */
   indoor?:      boolean
+  indoorSet?:   boolean
 }
 
 // Free-floating text label on the map. Genie XML scatters these across
