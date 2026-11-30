@@ -564,7 +564,15 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
     // so keep the zoom and position (Kaesken: switching floors used to re-fit
     // each one and jump about). While following, just slide to keep you in view.
     if (sameMap) {
-      if (followPlayer && hereRoom) centerOn(hereRoom)
+      if (followPlayer && hereRoom) { centerOn(hereRoom); return }
+      // Not following: if none of this floor is on screen, slide (same zoom) to centre it.
+      const svg = svgRef.current, b = area.bbox
+      if (!svg) return
+      const W = svg.clientWidth, H = svg.clientHeight
+      setTransform(t => {
+        const on = b.x2 * t.scale + t.x >= 0 && b.x1 * t.scale + t.x <= W && b.y2 * t.scale + t.y >= 0 && b.y1 * t.scale + t.y <= H
+        return on ? t : { scale: t.scale, x: W / 2 - ((b.x1 + b.x2) / 2) * t.scale, y: H / 2 - ((b.y1 + b.y2) / 2) * t.scale }
+      })
       return
     }
     // A new map: centre on you at the opening zoom; if you're not on it, show it all.
