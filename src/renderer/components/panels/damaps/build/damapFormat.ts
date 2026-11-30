@@ -64,6 +64,9 @@ export interface DaMapRoom {
   lich?:        number
   /** part of a building in the map's picture: joined rooms with the same name share one roof */
   building?:    string
+  /** indoors (true) or outdoors (false), set by hand in the editor. Absent = automatic:
+   *  Lich's map says for a room it has, the roof decides for one it doesn't. */
+  indoor?:      boolean
   exits:        DaMapExit[]
 }
 
@@ -154,6 +157,7 @@ export function parseDamap(text: string): DaMapFile {
       if (str(r.linksTo).trim()) room.linksTo = str(r.linksTo).trim()
       if (num(r.lich) > 0) room.lich = Math.trunc(num(r.lich))
       if (str(r.building).trim()) room.building = str(r.building).trim()
+      if (typeof r.indoor === 'boolean') room.indoor = r.indoor
       return room
     }),
     labels: labels.map((l0): DaMapLabel => {
@@ -246,6 +250,7 @@ export function stringifyDamap(m: DaMapFile): string {
       if (r.linksTo) o.linksTo = r.linksTo
       if (r.lich) o.lich = r.lich
       if (r.building) o.building = r.building
+      if (r.indoor !== undefined) o.indoor = r.indoor
       return o
     }),
     labels: m.labels,
@@ -299,6 +304,7 @@ export function damapToZone(m: DaMapFile): GenieZone {
         arcs: r.exits.map(e => ({ exit: e.exit, move: e.move, destination: e.to, hidden: !!e.hidden })),
       }
       if (r.lich) n.lichId = r.lich
+      if (r.indoor !== undefined) { n.indoor = r.indoor; n.indoorSet = true } else if (r.building) n.indoor = true
       return n
     }),
     labels: m.labels.map(l => ({ ...l })),

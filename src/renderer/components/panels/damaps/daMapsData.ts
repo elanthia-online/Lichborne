@@ -106,6 +106,10 @@ export interface DaRoom {
   ly:       number
   building: number | null    // index into DaArea.buildings (indoor rooms only)
   location: string
+  /** the room's description(s) as the map's maker wrote them (DaMaps Editor) */
+  desc?:    string[]
+  /** indoor/outdoor was set by hand in the editor (so it beats Lich's map) */
+  indoorSet?: true
 }
 
 export interface DaArc { a: number; b: number; cat: DaArcCategory }

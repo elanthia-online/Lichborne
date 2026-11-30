@@ -195,6 +195,12 @@ const sectionHead: CSSProperties = {
 }
 const muted: CSSProperties = { color: 'var(--map-text-muted, #888)' }
 
+/** What the map's maker wrote for a room in the DaMaps Editor: its description(s). */
+function MakerNotes({ r }: { r: DaRoom }) {
+  if (!r.desc?.length) return null
+  return <>{r.desc.map((d, i) => <div key={i} style={{ marginTop: 6, fontSize: '0.91em', lineHeight: 1.35 }}>{d}</div>)}</>
+}
+
 /** Black or white, whichever reads better on a square's fill colour. */
 function inkOn(fill: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(fill)
@@ -558,7 +564,15 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
     // so keep the zoom and position (Kaesken: switching floors used to re-fit
     // each one and jump about). While following, just slide to keep you in view.
     if (sameMap) {
-      if (followPlayer && hereRoom) centerOn(hereRoom)
+      if (followPlayer && hereRoom) { centerOn(hereRoom); return }
+      // Not following: if none of this floor is on screen, slide (same zoom) to centre it.
+      const svg = svgRef.current, b = area.bbox
+      if (!svg) return
+      const W = svg.clientWidth, H = svg.clientHeight
+      setTransform(t => {
+        const on = b.x2 * t.scale + t.x >= 0 && b.x1 * t.scale + t.x <= W && b.y2 * t.scale + t.y >= 0 && b.y1 * t.scale + t.y <= H
+        return on ? t : { scale: t.scale, x: W / 2 - ((b.x1 + b.x2) / 2) * t.scale, y: H / 2 - ((b.y1 + b.y2) / 2) * t.scale }
+      })
       return
     }
     // A new map: centre on you at the opening zoom; if you're not on it, show it all.
@@ -1097,17 +1111,7 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         </>
       )
     }
-    if (r.lich === null) {
-      return (
-        <>
-          <div style={{ fontWeight: 'bold' }}>{r.title || '(unnamed room)'}</div>
-          <div style={{ ...muted, marginTop: 6 }}>
-            Not in Lich's map yet. Right-click to walk there: go2 takes you as far as it can, then Lichborne walks the rest.
-          </div>
-        </>
-      )
-    }
-    const found = obs.forage[r.lich] ?? {}
+    const found = r.lich !== null ? obs.forage[r.lich] ?? {} : {}
     const foundItems = Object.entries(found).sort((a, b) => b[1].n - a[1].n)
     const lichForage = r.forage.filter(f => !found[f.toLowerCase()])
     return (
@@ -1115,8 +1119,9 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         <div style={{ ...muted, fontSize: '0.91em' }}>{shownSource}</div>
         <div style={{ fontWeight: 'bold', marginTop: 2 }}>{r.title || '(unnamed room)'}</div>
         <div style={{ ...muted, fontSize: '0.91em' }}>
-          Lich #{r.lich} · {r.indoor ? 'indoor' : 'outdoor'}{r.location ? ` · ${r.location}` : ''}
+          {r.lich !== null ? `Lich #${r.lich}` : 'Lich UNKNOWN'} · {r.indoor ? 'indoor' : 'outdoor'}{r.location ? ` · ${r.location}` : ''}
         </div>
+        <MakerNotes r={r} />
 
         <div style={sectionHead}>Forage</div>
         {foundItems.length === 0 && lichForage.length === 0 && <div style={muted}>Nothing known yet</div>}
@@ -1154,7 +1159,9 @@ function DaMapsCanvas({ world: daWorld, lichDb, currentRoom, character, roomTitl
         <div style={sectionHead}>Exits</div>
         <div style={muted}>{r.exits.filter(e => !e.startsWith(';')).join(', ') || '—'}</div>
         <div style={{ ...muted, marginTop: 8, fontStyle: 'italic' }}>
-          Right-click: go2 here · Left-click: pin
+          {r.lich !== null
+            ? 'Right-click: go2 here · Left-click: pin'
+            : 'Right-click: go2 gets you close, Lichborne walks the rest · Left-click: pin'}
         </div>
       </>
     )
