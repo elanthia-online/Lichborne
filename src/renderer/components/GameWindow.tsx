@@ -93,6 +93,7 @@ import { EXPERIENCES, experienceById, experienceAvailable, defaultHiddenMap, loa
 import { parseCombatPosition, parseCombatBalance, parseCombatRange, parseAssessLine, RANGE_ORDER, parseFaceReply, mayBeEngagementLine, parseEngagementLine, applyEngagement, stepOutRange, balanceFromAssessStatus, mayBeStrikeLine, parseStrikeLine, type CombatRange, type AssessEntity, type Engagement, type EngagementEvent, type StrikeEvent } from '../../shared/combatExtract'
 import { guildToFocusOption } from '../focusTemplates'
 import { daMapsObserveCommand, daMapsObserveLine } from './panels/damaps/daMapsData'
+import { hasDrMaps } from '../mapFamily'
 import { showToast } from '../toasts'
 import { nanoid } from 'nanoid'
 import { loadFreeWindows, saveFreeWindows, freeLayoutSignatures, seedDefaultWindows, newFloatWindow, defaultWindowTitle, isDebugWindow, type FloatWindow, type FloatRect, type WinKind, type LayoutMode } from '../freeLayout'
@@ -710,6 +711,12 @@ export default function GameWindow({
   // PanelFrame/PanelManager (panelTypeAvailable) and MapPanel (Genie-view
   // gating) rather than re-derived at each use site.
   const gameFamily = useMemo(() => gameFamilyFromCode(session.game), [session.game])
+  // Genie, Graph and Da'Maps are DragonRealms features; a GemStone character
+  // gets the Lich Map only (mapFamily.ts). A ref too, for the handlers that are
+  // created once (noteSentRef, the game-event loop).
+  const drMaps = hasDrMaps(gameFamily)
+  const drMapsRef = useRef(drMaps)
+  drMapsRef.current = drMaps
   // What this character's data is filed under (DESIGN §56.7.3): its profile
   // YAML, every scopedKey, its Session Log folder. `session.character` stays
   // the NAME — for the game, Lich, contacts and anything shown.
@@ -1172,9 +1179,11 @@ export default function GameWindow({
   const routeRef = useRef<RouteRunner | null>(null)
   const routeSendingRef = useRef(false)
   const noteSentRef = useRef((cmd: string) => {
-    daMapsObserveCommand(profile, cmd)   // Da'Maps: FORAGE capture
     const m = /^\s*face\s+(?:#(\d+)|\S.*)$/i.exec(cmd)
     if (m) pendingFaceRef.current = { id: m[1] ?? null, at: Date.now() }
+    // Everything below is the DragonRealms maps (forage capture, walks, routes).
+    if (!drMapsRef.current) return
+    daMapsObserveCommand(profile, cmd)   // Da'Maps: FORAGE capture
     // Every send path comes through here (typed, macros, aliases, exit clicks,
     // the compass, triggers), so a step you take yourself ends a Genie map walk.
     if (!walkSendingRef.current && walkerRef.current?.active && isMovementCommand(cmd)) {
@@ -3333,10 +3342,10 @@ export default function GameWindow({
             // when RT-waiting trigger commands can judge the RT correctly.
             if (prompt) notePromptRef.current()
             // A Genie map walk reads the game's reply to each step (genieWalk.ts).
-            if (stream === 'main' && !prompt && !batch.replay && walkerRef.current?.active) walkerRef.current.onLine(lineText)
+            if (stream === 'main' && !prompt && !batch.replay && drMapsRef.current && walkerRef.current?.active) walkerRef.current.onLine(lineText)
             // Lich saying go2 finished: the route runner stops counting it as
             // walking (graphRoute.ts onGo2End). Read only while a go2 of ours may be.
-            if (stream === 'main' && !prompt && !batch.replay && routeRef.current?.go2Live) {
+            if (stream === 'main' && !prompt && !batch.replay && drMapsRef.current && routeRef.current?.go2Live) {
               const go2End = /^--- Lich: (?:custom\/)?go2 (has exited|was killed|does not appear to be running)/.exec(lineText)
               if (go2End) routeRef.current.onGo2End(go2End[1].startsWith('does'))
             }
@@ -3514,7 +3523,7 @@ export default function GameWindow({
               // the TOP of this case — before the log push — via suppressSync.)
               if (!suppressSync) {
                 processLineRef.current('main', lineText)
-                daMapsObserveLine(profile, lineText)   // Da'Maps: FORAGE capture
+                if (drMapsRef.current) daMapsObserveLine(profile, lineText)   // Da'Maps: FORAGE capture (DR only)
                 processHighlightSoundsRef.current(lineText)
                 logHighlightFiresRef.current(lineText, 'main')
               }
@@ -3705,7 +3714,7 @@ export default function GameWindow({
             // appearing where there was none is the same room getting its number.
             // The game's arrival tag: what a Genie map walk waits for (never a
             // replayed one — that walk happened before this window took over).
-            if (!batch.replay) { walkerRef.current?.onArrival(evt.roomId); routeRef.current?.onArrival(evt.roomId) }
+            if (!batch.replay && drMapsRef.current) { walkerRef.current?.onArrival(evt.roomId); routeRef.current?.onArrival(evt.roomId) }
             if (streamRoomRef.current.navId != null && evt.roomId !== streamRoomRef.current.navId) noteRoomChange()
             streamRoomRef.current = { ...streamRoomRef.current, navId: evt.roomId }
             roomUpdates.roomId = evt.roomId
@@ -6096,7 +6105,8 @@ export default function GameWindow({
   function runGoto(query: string) {
     const planners = gotoPlannersRef.current
     const planner = planners[planners.length - 1]
-    if (!query) emitClientLines(['#goto needs a place: a room number on the Graph map, or a room note such as "bank".'])
+    if (!drMaps) emitClientLines(['#goto works with the Graph map, which is for DragonRealms only.'])
+    else if (!query) emitClientLines(['#goto needs a place: a room number on the Graph map, or a room note such as "bank".'])
     else if (!planner) emitClientLines(['#goto works with the Graph map: open Maps (or a map panel) and choose Graph.'])
     else {
       const r = planner(query)
@@ -7411,6 +7421,7 @@ export default function GameWindow({
           character={profile}
           onChange={s => { setSettings(s); saveSettings(profile, s); scheduleProfileSave(session.account, profile, session.game, session.useLich) }}
           layoutMode={layoutMode}
+          gameFamily={gameFamily}
           simucoin={simucoin}
           jumpToSection={settingsJump}
           onClose={() => { setShowSettings(false); setSettingsJump(undefined) }}

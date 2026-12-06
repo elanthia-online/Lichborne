@@ -12344,6 +12344,19 @@ Planned in PR #7 and built in the order at the end (§56.7.4): the filter in #7,
 - The old-name map held in every window (#10). It only matters on a full localStorage, and was checked with two instances of the real modules.
 - The first release from the org has its own checks (#13).
 
+### 56.7.4 Maps by game family (v1.2.0, Sekmeht)
+
+The Lich Map is the one map supported on GemStone. The Genie maps, the Graph map (world view, Find, routes, room notes) and Da'Maps (paintings, forage notes) are DragonRealms features, and none of their data may reach a GemStone character. One function decides it: `hasDrMaps(family)` in [mapFamily.ts](../src/renderer/mapFamily.ts) (an absent family reads as DR, as `gameFamilyFromCode` does). Every gate calls it:
+
+| Where | What a GemStone character gets |
+|---|---|
+| MapPanel (`lichMapOnly`) | the Lich Map, whatever its saved view; no Graph button or "Open Graph" offers; neither map set loaded; no Da'Maps or Genie maps status read, so it never sets the app-wide Genie folder; no forage capture |
+| GameWindow (`drMaps` / `drMapsRef`) | no forage capture, no walker or route hooks on game lines and arrivals, a `#goto` that says Graph is for DragonRealms only |
+| Settings | no Map animations or Map walking rows (they only affect Graph) |
+| Profile Transfer | `viewPrefs` leaves out `DR_ONLY_MAP_KEYS` (`mapViewMode`, `graphMapPrefs`, `graphMapSet`) for a GemStone target; the Lich Map's own `lichMapScale` still comes across |
+
+Changing who gets which map is a change to `hasDrMaps` (or a second function beside it), never a new `=== 'GS4'` at a call site. One thing to settle first if Graph ever comes to GemStone: room notes are app-wide and keyed `lich:<id>`, and a Lich room id is only unique within one game's map, so the store would need the family in its key. Harness: `tmp-rules-harness` (the family rule and the Transfer filter, mutation-checked).
+
 ### 56.8 Vitals bar text: percentage, numbers or name only
 
 GemStone IV sends real numbers for its vitals (`310/355`), where DragonRealms sends a percentage. The vitals bar always showed a percentage. Wrayth lets the player pick, so Lichborne does too: **Settings → Layout → Vitals bar text** (`AppSettings.vitalsText`, per character).

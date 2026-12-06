@@ -41,6 +41,7 @@ import { showToast } from '../../toasts'
 import { IS_WINDOWS } from '../../lichSettings'
 import { useSessionLichPath } from '../../sessionLich'
 import LichSetupDialog from '../LichSetupDialog'
+import { hasDrMaps } from '../../mapFamily'
 import '../../styles/map-panel.css'
 
 interface Props {
@@ -398,7 +399,9 @@ export function GraphNeeds({ lich, lichError, lichRooms, genie, genieMaps, genie
 export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits, roomId, lichMapVersion = 0, onSendCommand, large = false, mapAnimations = false, gameFamily }: Props) {
   const character = useCharacter()
   const saveProfile = useProfileSaver()
-  const isGS4 = gameFamily === 'GS4'
+  // The Lich Map is the only map a GemStone character gets; Genie, Graph and
+  // Da'Maps are DragonRealms features (mapFamily.ts, the one rule).
+  const lichMapOnly = !hasDrMaps(gameFamily)
   // The install this character's session started from (DESIGN §56.7.1): a GS4
   // character on its own install reads that install's maps/.
   const lichPath = useSessionLichPath()
@@ -423,7 +426,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // The Da'Maps view went the same way: its maps are the ones Graph draws by
   // default, so a saved 'damaps' opens Graph too.
   const [viewMode, setViewMode] = useState<'image' | 'combined' | null>(() => {
-    if (isGS4) return 'image'
+    if (lichMapOnly) return 'image'
     try {
       const v = localStorage.getItem(scopedKey(character, 'mapViewMode'))
       if (v === 'image' || v === 'combined') return v
@@ -610,7 +613,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const [daMaps, setDaMaps] = useState<DaMapsStatus | null>(null)
   const [daJob, setDaJob] = useState<string | null>(null)
   useEffect(() => {
-    if (isGS4) return
+    if (lichMapOnly) return
     let live = true
     window.api.daMapsStatus().then(s => { if (live) setDaMaps(s) })
       .catch(() => { if (live) setDaMaps({ dir: '', installed: false, commit: null, installedAt: null, maps: null }) })
@@ -621,7 +624,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     // screen) have to be loaded again or a dead URL stays in use.
     const offUpdated = window.api.onDaMapsUpdated(s => { forgetDaZones(); forgetDaPictures(); setDaMaps(s); setDaReload(n => n + 1) })
     return () => { live = false; offProgress(); offUpdated() }
-  }, [isGS4])
+  }, [lichMapOnly])
 
   // ── Which set of maps Graph draws (v1.2.0) ──────────────────────────────────
   // Da'Maps (Damiza's own maps) when they are on this computer, Genie's as the
@@ -657,7 +660,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const daInstalled = !!daMaps?.installed
   // Each set falls back to the other when its own files can't be read, so a
   // bad folder is never a dead end while the other set is on the computer.
-  const activeSet: 'damaps' | 'genie' | null = isGS4 || daMaps === null ? null
+  const activeSet: 'damaps' | 'genie' | null = lichMapOnly || daMaps === null ? null
     : mapSetPref === 'genie' && genieMapsDir && !(genieStatus === 'error' && daInstalled && daSetStatus !== 'error') ? 'genie'
     : daInstalled && !(daSetStatus === 'error' && genieMapsDir) ? 'damaps'
     : 'genie'
@@ -697,7 +700,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     // GemStone uses Lich's map only (no Genie maps exist for it, Tysong): a GS4
     // panel never shows the Genie or Graph views, so it never loads them, even
     // with the app-wide Genie folder set by a DragonRealms character.
-    if (!dir || isGS4) return
+    if (!dir || lichMapOnly) return
     const gen = ++genieGenRef.current
     setGenieStatus('loading')
     setGenieProgress(null)
@@ -959,6 +962,9 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const [managedMaps, setManagedMaps] = useState<GenieMapsStatus | null>(null)
   const [genieJob, setGenieJob] = useState<string | null>(null)
   useEffect(() => {
+    // GemStone has no Genie maps: never read their status, and never let a
+    // GemStone panel choose the app-wide Genie folder for everyone else.
+    if (lichMapOnly) return
     let live = true
     window.api.genieMapsStatus().then(s => {
       if (!live) return
@@ -981,7 +987,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
       else genieLoadedDirRef.current = ''
     })
     return () => { live = false; offProgress(); offUpdated() }
-  }, [loadGenie])
+  }, [loadGenie, lichMapOnly])
 
   // "Update maps": both map sets, one after the other, into Lichborne's own
   // data folder. Each install keeps its own rule (the old copy is replaced only
@@ -1059,7 +1065,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     : genieMapsDir ? 'empty' : 'missing'
   // The set Graph draws, and whether it is here (v1.2.0).
   const mapZones = activeSet === 'damaps' ? (daSet?.zones ?? NO_ZONES) : genieZones
-  const mapsNeed: GenieNeed = activeSet === null ? (isGS4 ? 'missing' : 'loading')
+  const mapsNeed: GenieNeed = activeSet === null ? (lichMapOnly ? 'missing' : 'loading')
     : activeSet === 'damaps' ? (daSet ? 'ready' : daSetStatus === 'error' ? 'empty' : 'loading')
     : genieNeed
   // v1.2.0: Graph needs only a set of maps. Lich's map adds to it (your exact
@@ -1139,7 +1145,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // closes, so a find made after you walk on isn't filed under the last room
   // the map saw (it is skipped). Only while Graph is the view on screen: the
   // capture does nothing for a character with no room set.
-  const forageOpen = viewMode === 'combined' && !isGS4
+  const forageOpen = viewMode === 'combined' && !lichMapOnly
   const forageRoom = roomByNumber?.id ?? null
   const forageOwner = useRef({})   // this map view, so a second one (Maps window) is kept apart
   useEffect(() => {
@@ -1187,7 +1193,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
                 is greyed but still clickable, because the click is how you
                 find out what to add (the GraphNeeds checklist). The separate
                 Genie Maps button is gone (v1.2.0): this is that map. */}
-            {!isGS4 && (
+            {!lichMapOnly && (
               <button
                 className={`map-btn map-btn--sm${viewMode === 'combined' ? ' map-btn--active' : ''}${graphUsable ? '' : ' map-btn--locked'}`}
                 onClick={() => setViewMode('combined')}
@@ -1248,11 +1254,11 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
               <div className="map-empty-msg">The Lich Map needs Lich</div>
               <div className="map-empty-sub">
                 It's drawn from Lich's own map files, and Lich isn't set up on this computer.
-                {!isGS4 && ' The Graph map works without it.'}
+                {!lichMapOnly && ' The Graph map works without it.'}
               </div>
               <div className="genie-maps-actions">
                 <button className="map-btn map-btn--primary" onClick={() => setShowLichSetup(true)}>Lich Setup…</button>
-                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
+                {!lichMapOnly && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
               </div>
             </div>
           )}
@@ -1260,11 +1266,11 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
             <div className="map-empty">
               <div className="map-empty-icon">🗺</div>
               <div className="map-empty-msg">Lich's map file wasn't found</div>
-              <div className="map-empty-sub">Expected map-*.json in Lich's data/{isGS4 ? 'GS…' : 'DR…'} folder</div>
+              <div className="map-empty-sub">Expected map-*.json in Lich's data/{gameFamily === 'GS4' ? 'GS…' : 'DR…'} folder</div>
               <div className="genie-maps-actions">
                 <button className="map-btn" onClick={() => setShowLichSetup(true)}>Lich Setup…</button>
                 <button className="map-btn" onClick={() => loadLichDb(true)}>↺ Look again</button>
-                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
+                {!lichMapOnly && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
               </div>
             </div>
           )}
@@ -1290,7 +1296,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
           onSendCommand={onSendCommand}
           // DR only: there are no hand-drawn maps for GemStone, and this used
           // to let a GS4 character open the Genie view from the Lich Map.
-          onShowGraph={isGS4 ? undefined : () => setViewMode('combined')}
+          onShowGraph={lichMapOnly ? undefined : () => setViewMode('combined')}
         />
       )}
       {/* Graph map. With no maps on this computer it shows what's missing and

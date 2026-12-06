@@ -35,10 +35,11 @@ import { useEscapeClose } from '../hooks/useEscapeClose'
 import { pressable } from '../utils/pressable'
 import { confirmAction } from '../confirm'
 import { createPortal } from 'react-dom'
-import type { SessionLogDiskUsage, SimuCoinStatus } from '../../shared/types'
+import type { GameFamily, SessionLogDiskUsage, SimuCoinStatus } from '../../shared/types'
 import { FONT_FAMILIES, FONT_FAMILY_LABELS, DEFAULT_SETTINGS, FONT_SIZE_MIN, FONT_SIZE_MAX, clampFontSize, MAP_WALK_PAUSE_MAX, MAP_WALK_PAUSE_STEP, clampMapWalkAhead, clampMapWalkPause, resolveFontFamily, isFontPreset, type AppSettings } from '../settings'
 import { HIGHLIGHT_EFFECTS, type HighlightEffect } from '../highlights'
 import { IS_MAC } from '../lichSettings'
+import { hasDrMaps } from '../mapFamily'
 import NumberField from './NumberField'
 // The preview is painted by the SAME builder the app bar uses, so what you
 // pick here is exactly what you get up there (pitfall #127 / B281).
@@ -132,6 +133,9 @@ interface Props {
   character: string                 // the profile key (Name@SHARD, DESIGN §56.7.3): its settings and "Open Logs Folder"
   onChange: (s: AppSettings) => void
   layoutMode?: 'panels' | 'free'    // §33 — grey out panel-only toggles in Windowed Panels
+  // The character's game. The Graph map is DragonRealms-only (Sekmeht, v1.2.0),
+  // so its rows (map animations, map walking) are hidden for a GemStone character.
+  gameFamily?: GameFamily
   onClose: () => void
   // SimuCoin (F71, DESIGN §42) — app-level, per ACCOUNT, threaded down from App
   // via GameWindow. Setup lives HERE as of v0.18.1 (it used to be inline in the
@@ -298,7 +302,7 @@ function WindowZoomRow() {
   )
 }
 
-export default function SettingsPanel({ settings, character, onChange, layoutMode, onClose, simucoin, jumpToSection }: Props) {
+export default function SettingsPanel({ settings, character, onChange, layoutMode, onClose, simucoin, jumpToSection, gameFamily }: Props) {
   // Esc closes (B327/B341). While the search box holds text it consumes the
   // first Esc to clear itself; an empty search lets Esc fall through here.
   useEscapeClose(onClose)
@@ -668,8 +672,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
   const vAutoLink      = vis('Behavior', 'Auto-link URLs')
   const vWebSafety     = vis('Behavior', 'Web link safety', 'bounce')
-  const vMapAnim       = vis('Behavior', 'Map animations', 'genie', 'graph')
-  const vMapWalk       = vis('Behavior', 'Map walking: steps ahead', 'Map walking: pause after each room', 'Map walking: try a failed step once more', 'Map walking: show each step', 'genie', 'graph', 'automapper', 'walk', 'travel', 'right-click', 'goto', 'speed')
+  // Graph-only rows: absent for a GemStone character (mapFamily.ts, the one rule).
+  const graphRows      = hasDrMaps(gameFamily)
+  const vMapAnim       = graphRows && vis('Behavior', 'Map animations', 'genie', 'graph')
+  const vMapWalk       = graphRows && vis('Behavior', 'Map walking: steps ahead', 'Map walking: pause after each room', 'Map walking: try a failed step once more', 'Map walking: show each step', 'genie', 'graph', 'automapper', 'walk', 'travel', 'right-click', 'goto', 'speed')
   // The command-history row used to render whenever Behavior did, so a search
   // for "history" found nothing — and a search for "links" showed it anyway.
   const vCmdHist       = vis('Behavior', 'Remember commands of at least', 'command history', 'up-arrow', 'recall')

@@ -140,7 +140,7 @@ On a Mac, use `Cmd` for zoom. Set your own macro keys in **Automations**.
 
 - **No code signing yet.** That's why Windows shows SmartScreen and macOS needs the one-time command.
 - **macOS builds are for Apple Silicon only.** Need Intel? Ask on [Discord](https://discord.gg/ZDkXCeR72J).
-- **A few views are DragonRealms-only:** Moons, Spell Monitor and the Graph map. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
+- **A few views are DragonRealms-only:** Moons, Spell Monitor and the Graph map (with the Genie maps and Da'Maps). On GemStone IV the map is the Lich Map. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
 - **Maps follow what the game sends.** The Lich Map is the most accurate. If a map loses you, type `LOOK`.
 
 ---

@@ -27,6 +27,8 @@ The map bar is now just **Lich Map** and **Graph**. The **Genie Maps** and **Da'
 
 The settings rows are now called **Map animations** and **Map walking**.
 
+On GemStone IV the map is the **Lich Map**, as before. Graph, with the Genie maps and Da'Maps it draws, stays DragonRealms-only: a GemStone IV character doesn't see its button, its settings rows or its map downloads, `#goto` says it's for DragonRealms, and moving a DragonRealms character's map settings onto a GemStone IV one with **Transfer** leaves them behind.
+
 ### The Lich Scripts panel listens to Lich
 
 Lich 5.24 added a way to tell a front end whenever a script starts, stops, pauses or resumes. On Lich 5.24 or newer, the Lich Scripts panel now uses it, so it updates the moment something changes and its footer reads **live from Lich**.

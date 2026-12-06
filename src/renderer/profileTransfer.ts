@@ -34,7 +34,9 @@
 // NOT transferred until listed (the safe default: a forgotten key is a papercut,
 // never a target-breaker). See CLAUDE.md "Profile Transfer allowlist" rule.
 
-import { profileNameOf } from '../shared/profileKey'
+import { profileNameOf, profileShardOf } from '../shared/profileKey'
+import { gameFamilyFromCode } from '../shared/types'
+import { hasDrMaps, DR_ONLY_MAP_KEYS } from './mapFamily'
 import * as yaml from 'js-yaml'
 import { nanoid } from 'nanoid'
 import { scopedKey, GLOBAL_RULES_SCOPE, asGlobalRules } from './characterScope'
@@ -502,7 +504,14 @@ export async function applyProfileImport(
     switch (id) {
       case 'display':   applyDisplay(store, bag); break
       case 'layout':    applyLayout(store, bag); break
-      case 'viewPrefs': applyPlain(store, bag, TRANSFER_CATEGORIES.find(c => c.id === 'viewPrefs')!.suffixes); break
+      // A GemStone target gets the Lich Map only (mapFamily.ts): the DragonRealms
+      // map views' keys are left out, so a DR character's Graph state never lands there.
+      case 'viewPrefs': {
+        const all = TRANSFER_CATEGORIES.find(c => c.id === 'viewPrefs')!.suffixes
+        const drMaps = hasDrMaps(gameFamilyFromCode(profileShardOf(targetCharacter) ?? ''))
+        applyPlain(store, bag, drMaps ? all : all.filter(k => !DR_ONLY_MAP_KEYS.includes(k)))
+        break
+      }
       case 'theme': {
         const set = applyTheme(bag, isActive, inactiveProfile)
         if (set === 'app-wide') result.themeAppWideNote = true
