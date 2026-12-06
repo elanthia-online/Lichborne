@@ -12,14 +12,25 @@
 // player typed it — there is no "synthetic" side channel. Don't add anything
 // that would be injected unprompted; the auto-poll is gated for exactly this
 // reason (see pollScriptList in ./index.ts and pitfall #76).
+//
+// THE COMMAND CHARACTER (v1.1.3): Lich's is `;` unless the player changed it,
+// and with another one these commands would reach the game as plain text.
+// Lich's script-list feed reports the real one (`char` on `<lichScripts>`), so
+// LichBridge sets it here; without the feed nothing says, and `;` is used.
+export const DEFAULT_LICH_CHAR = ';'
+
 export class CommandInjector {
+  private lichChar = DEFAULT_LICH_CHAR
+
   constructor(private send: (cmd: string) => void) {}
 
-  pollScriptList()                        { this.send(';listall') }
-  pauseScript(name: string)               { this.send(`;pause ${name}`) }
-  resumeScript(name: string)              { this.send(`;unpause ${name}`) }
-  killScript(name: string)                { this.send(`;kill ${name}`) }
+  setLichChar(c: string)                  { this.lichChar = c }
+
+  pollScriptList()                        { this.send(`${this.lichChar}listall`) }
+  pauseScript(name: string)               { this.send(`${this.lichChar}pause ${name}`) }
+  resumeScript(name: string)              { this.send(`${this.lichChar}unpause ${name}`) }
+  killScript(name: string)                { this.send(`${this.lichChar}kill ${name}`) }
   startScript(name: string, args?: string) {
-    this.send(args ? `;${name} ${args}` : `;${name}`)
+    this.send(args ? `${this.lichChar}${name} ${args}` : `${this.lichChar}${name}`)
   }
 }

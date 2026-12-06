@@ -20,6 +20,12 @@
 //    (kill/restart cycles can straddle a poll boundary) — EXCEPT one the user
 //    killed here, which drops immediately (`killingRef`).
 // One `pending` flag + PENDING_TIMEOUT_MS stop polls stacking on a slow reply.
+//
+// THE FEED (v1.1.3): on a Lich with the script-list feed, main pushes Lich's
+// own list (`source: 'feed'`) whenever it changes. Then `live` is set, the
+// poll and refresh send nothing, and a missing script is dropped at once (the
+// feed is exact, and with no next list a lingering row would never clear). A
+// window that mounts later still asks once; main answers from its cache.
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { ScriptRecord, SessionId } from '../../shared/types'
@@ -35,6 +41,10 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
   const [scripts, setScripts]       = useState<ScriptRecord[]>([])
   const [lastUpdated, setLastUpdated] = useState(0)
   const [pending, setPending]       = useState(false)
+  // Lich's script-list feed is driving this session (v1.1.3): lists arrive
+  // on change, exact, and nothing is polled.
+  const [live, setLive]             = useState(false)
+  const liveRef                     = useRef(false)
 
   const firstSeenRef     = useRef<Map<string, number>>(new Map())
   const lastSeenRef      = useRef<Map<string, number>>(new Map())
@@ -64,6 +74,8 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
     if (!connected) {
       setScripts([])
       setLastUpdated(0)
+      setLive(false)
+      liveRef.current = false
       firstSeenRef.current.clear()
       lastSeenRef.current.clear()
       lastKnownRef.current.clear()
@@ -74,6 +86,12 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
     const unsub = window.api.onLichScriptsUpdate((payload) => {
       if (payload.sessionId !== sessionId) return
       const raw = payload.entries
+      // A feed list is EXACT and comes only when something changed, so a
+      // script missing from it has ended: no linger (with no next list to
+      // evict it, a lingering row would stay forever).
+      const exact = payload.source === 'feed'
+      liveRef.current = exact
+      setLive(exact)
       if (pendingTimerRef.current) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = null }
       pendingRef.current = false
       setPending(false)
@@ -95,7 +113,7 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
         const gone = !seen.has(name)
         const lingerExpired = now - ls > LINGER_MS
         const killedAndGone = gone && killingRef.current.has(name)
-        if (gone && (lingerExpired || killedAndGone)) {
+        if (gone && (exact || lingerExpired || killedAndGone)) {
           firstSeenRef.current.delete(name)
           lastSeenRef.current.delete(name)
           lastKnownRef.current.delete(name)
@@ -107,7 +125,7 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
       const merged = new Map<string, { paused: boolean }>()
       for (const r of raw) merged.set(r.name, { paused: r.paused })
       for (const [name, ls] of lastSeenRef.current.entries()) {
-        if (!merged.has(name) && now - ls <= LINGER_MS) {
+        if (!exact && !merged.has(name) && now - ls <= LINGER_MS) {
           merged.set(name, lastKnownRef.current.get(name) ?? { paused: false })
         }
       }
@@ -158,6 +176,7 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
       // interval still ticks but sends nothing while closed; opening the panel
       // fires one immediate seed via the caller's refresh().
       if (shouldPollRef && !shouldPollRef.current) return
+      if (liveRef.current) return     // the feed pushes changes; nothing to ask
       if (pendingRef.current) return  // skip if previous poll hasn't responded
       pendingRef.current = true
       setPending(true)
@@ -187,6 +206,7 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
     window.api.lichKillScript(sessionId, name)
   }, [sessionId])
   const refresh      = useCallback(() => {
+    if (liveRef.current) return       // already current (the feed)
     if (pendingRef.current) return
     pendingRef.current = true
     setPending(true)
@@ -197,5 +217,5 @@ export function useLichBridge(sessionId: SessionId, connected: boolean, shouldPo
     }, PENDING_TIMEOUT_MS)
   }, [sessionId])
 
-  return { scripts, lastUpdated, pending, pauseScript, resumeScript, killScript, refresh }
+  return { scripts, lastUpdated, pending, live, pauseScript, resumeScript, killScript, refresh }
 }

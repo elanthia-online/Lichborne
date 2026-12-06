@@ -17,8 +17,8 @@
 // you had exactly as they were (Principle #3). Only these three fixed paths
 // under userData are ever deleted.
 //
-// The app builds Da'Maps' map from these files and Lich's map
-// (renderer: damaps/damapsWorld.ts); main only fetches and reads them.
+// The Graph map draws these files as its zones (renderer:
+// damaps/damapZones.ts); main only fetches and reads them.
 //
 // Kept free of electron imports, like the Genie download, so a plain-node
 // harness can drive it with a fake fetch.

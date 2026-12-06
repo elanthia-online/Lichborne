@@ -389,6 +389,9 @@ export interface SessionLogExportResult {
 export interface LichScriptsUpdatePayload {
   sessionId: SessionId
   entries: Array<{ name: string; paused: boolean }>
+  // 'feed': Lich's pushed `<lichScripts>` list (exact, sent only on change);
+  // 'poll': a `;listall` reply. Absent = 'poll'.
+  source?: 'feed' | 'poll'
 }
 
 // --- Stream routing ---
@@ -1171,13 +1174,14 @@ export interface DaMapsFiles {
 // What Lich's own data files say is WHERE (main/lichMapData.ts), for the Graph
 // map's Find lens (v1.1.0). One row is one named thing and the Lich room ids
 // that have it. `rooms` are LICH ids (the map's `id`, not the game's uid).
-export type MapDataCategory = 'hunting' | 'forage' | 'town' | 'shrine' | 'mining' | 'lumber' | 'climbing' | 'swimming'
+export type MapDataCategory = 'hunting' | 'forage' | 'town' | 'shrine' | 'mining' | 'lumber' | 'climbing' | 'swimming' | 'crafting' | 'shop' | 'art'
 export interface MapDataRow {
   category: MapDataCategory
   name:     string
   town?:    string
   rooms:    number[]
   note?:    string      // a few words: a rank range, an NPC's name
+  target?:  string      // a climbing spot: what you climb ("oak tree"), from base-athletics.yaml
 }
 export interface MapDataFile {
   file:     string

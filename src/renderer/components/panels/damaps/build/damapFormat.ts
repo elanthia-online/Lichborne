@@ -5,15 +5,16 @@
 // JSON, one room per line, so a change shows up as a readable diff in a pull
 // request. The maps live in their own repository (github.com/Kaesken/Da-Maps,
 // `maps/`), which Lichborne downloads. The DaMaps Editor (a separate
-// map-making program, not in this repo) reads and writes them, and the
-// Da'Maps build (buildWorld.ts) reads every one. In the command-line build,
-// which can also read Genie map files, a .damap whose `file` names a Genie map
-// replaces it; any other .damap is added as a new map.
-// The build turns a .damap into the same in-memory shape a Genie XML file
-// becomes (`damapToZone`), so matching to Lich, building outlines and the
-// "?" room walks all work the same. Nothing here runs a Genie script.
+// map-making program, not in this repo) reads and writes them, and Lichborne
+// reads every one (damapZones.ts).
+// `damapToZone` turns a .damap into the same in-memory shape a Genie XML file
+// becomes, so the Graph map draws, matches to Lich and walks her maps exactly
+// as it does Genie's. Nothing here runs a Genie script.
+// `zoneToDamap` is the other direction, used by tools/damaps/export-damaps.ts
+// to make .damap files from a Genie maps folder.
 //
-// Pure, no Node or DOM: the build and the editor bundle the same code.
+// Pure, no Node or DOM: the app, the export tool and the editor bundle the
+// same code.
 
 import type { GenieZone, GenieNode } from '../../mapTypes'
 

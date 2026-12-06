@@ -20,6 +20,7 @@ import { lichTitle, bfsPath } from './mapTypes'
 import { scopedKey } from '../../characterScope'
 import { useCharacter } from '../../CharacterContext'
 import { useProfileSaver } from '../../hooks/useProfileSaver'
+import { MapIcon } from './GenieMapView'
 
 interface Props {
   lichDb:     Map<number, LichRoom>
@@ -29,8 +30,9 @@ interface Props {
   roomTitle:   string
   roomId?:     number
   onSendCommand: (cmd: string) => void
-  /** Switch the panel to the Genie map. Offered when a room has no Lich map image. */
-  onShowGenie?: () => void
+  /** Switch the panel to the Graph map (the hand-drawn one). Offered when a
+   *  room has no Lich map image; absent for GemStone, which has no such map. */
+  onShowGraph?: () => void
 }
 
 interface Transform { x: number; y: number; scale: number }
@@ -104,7 +106,7 @@ function tilePut(cache: Map<string, string>, key: string, value: string): void {
 }
 
 export default function MapImageView({
-  lichDb, imageIndex, mapsDir, currentRoom, roomTitle, roomId, onSendCommand, onShowGenie,
+  lichDb, imageIndex, mapsDir, currentRoom, roomTitle, roomId, onSendCommand, onShowGraph,
 }: Props) {
   const character    = useCharacter()
   const saveProfile  = useProfileSaver()
@@ -455,7 +457,7 @@ export default function MapImageView({
         <input className="map-search" placeholder="Search rooms…" value={searchText}
           onChange={e => setSearchText(e.target.value)} spellCheck={false} />
         {currentRoom && (
-          <button className="map-btn map-btn--sm" onClick={recenter} title="Re-center on current room">◆</button>
+          <button className="map-btn map-btn--sm" onClick={recenter} title="Take me to my room" aria-label="Take me to my room"><MapIcon kind="locate" /></button>
         )}
         {/* v0.8.2: stop-walking button removed — movement now delegates to
             `;go2`, which runs server-side; the user can stop it with
@@ -521,14 +523,14 @@ export default function MapImageView({
             <div className="map-empty-sub">
               Lich's map data has no picture for this room (banks and other interiors often don't).
             </div>
-            {onShowGenie && (
+            {onShowGraph && (
               <button
                 type="button"
                 className="map-btn map-btn--sm"
-                onClick={onShowGenie}
-                title="Show the Genie map, which covers many rooms the Lich map has no picture for"
+                onClick={onShowGraph}
+                title="Show the Graph map, which draws many rooms the Lich map has no picture for"
               >
-                Try Genie Maps
+                Open Graph
               </button>
             )}
           </div>

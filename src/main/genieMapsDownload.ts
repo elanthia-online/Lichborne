@@ -297,12 +297,15 @@ export async function download(
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
-/** Rename with a few retries: on Windows a virus scanner can hold a just-written file. */
+/** Rename with a few retries: on Windows a virus scanner can hold a just-written
+ *  file. On Linux and macOS these codes mean a real permissions problem (an open
+ *  folder can be renamed there), so the error is reported at once instead of
+ *  after ~5 s of retrying. */
 export async function renameRetrying(from: string, to: string): Promise<void> {
   for (let i = 0; ; i++) {
     try { await fsp.rename(from, to); return } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
-      if (i >= 8 || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES')) throw e
+      if (i >= 8 || process.platform !== 'win32' || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES')) throw e
       await sleep(150 * (i + 1))
     }
   }

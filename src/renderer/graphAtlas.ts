@@ -25,7 +25,7 @@ import type { LichRoom } from './components/panels/mapTypes'
 import type { MapDataCategory, MapDataRow } from '../shared/types'
 import { runSliced, runSync, type Steps } from './timeSlice'
 
-export type ThingCategory = MapDataCategory | 'tag'
+export type ThingCategory = MapDataCategory | 'tag' | 'alias'
 
 export interface Thing {
   id:       string
@@ -34,6 +34,8 @@ export interface Thing {
   town?:    string
   rooms:    number[]
   note?:    string
+  /** A climbing spot: what you climb ("oak tree"). */
+  target?:  string
 }
 
 export interface Atlas {
@@ -48,11 +50,13 @@ export interface Atlas {
 export const CATEGORY_LABEL: Record<ThingCategory, string> = {
   hunting: 'Hunting ground', forage: 'Forage', town: 'Town service', shrine: 'Shrine',
   mining: 'Mining', lumber: 'Lumber', climbing: 'Climbing', swimming: 'Swimming', tag: 'Lich tag',
+  crafting: 'Crafting', shop: 'Shop', art: 'Art to study', alias: 'Genie alias',
 }
 
 // Listing order when two things match a search equally well.
 const CATEGORY_RANK: Record<ThingCategory, number> = {
   town: 0, hunting: 1, forage: 2, shrine: 3, mining: 4, lumber: 5, climbing: 6, swimming: 7, tag: 8,
+  crafting: 9, shop: 10, art: 11, alias: 12,
 }
 
 /** One spelling for comparing names: lower case, "_" as a space, single spaces. */
@@ -77,7 +81,6 @@ function* atlasSteps(rows: readonly MapDataRow[], lichRooms: Iterable<LichRoom>)
   const byId = new Map<string, Thing>()
   const fromFiles = new Set<ThingCategory>()
   // Things a map tag may fold into: by name alone, town left out.
-  const foldable = new Map<string, Thing>()
   // Each thing's rooms as a set while building: a forage item lists a thousand
   // rooms, and checking an array for each one was quadratic.
   const roomSets = new Map<Thing, Set<number>>()
@@ -94,8 +97,7 @@ function* atlasSteps(rows: readonly MapDataRow[], lichRooms: Iterable<LichRoom>)
     const id = `${r.category}:${thingKey(r.town ?? '')}:${thingKey(r.name)}`
     let t = byId.get(id)
     if (!t) {
-      byId.set(id, t = { id, category: r.category, name: r.name, town: r.town, rooms: [], note: r.note })
-      if (r.category === 'forage' || r.category === 'hunting') foldable.set(thingKey(r.name), t)
+      byId.set(id, t = { id, category: r.category, name: r.name, town: r.town, rooms: [], note: r.note, ...(r.target ? { target: r.target } : {}) })
     }
     for (const room of r.rooms) addRoom(t, room)
     fromFiles.add(r.category)
@@ -115,11 +117,10 @@ function* atlasSteps(rows: readonly MapDataRow[], lichRooms: Iterable<LichRoom>)
   }
   for (const [key, e] of tagRooms) {
     if ((++step & 127) === 0) yield
-    const into = foldable.get(key)
-    if (into) {
-      for (const id of e.rooms) addRoom(into, id)
-      continue
-    }
+    // Every tag is its own entry, labelled Lich tag. None joins a file's entry
+    // (v1.2.0, Sekmeht): the card's rows are dr-scripts' files only, which the
+    // community keeps; Lich's tags are shown as written (the Lich tags row) and
+    // found by Find.
     const id = `tag::${key}`
     byId.set(id, { id, category: 'tag', name: e.name, rooms: [...e.rooms] })
   }
@@ -249,3 +250,220 @@ export function travelTimes(lichById: Map<number, LichRoom>, fromId: number, opt
   return { seconds, skipped }
 }
 
+// ── What's in a room, grouped (v1.2.0, the room card's rows) ──────────────────
+// The room card used to list everything in the room as one "Here" row. Forage
+// is 94% of it (measured: 102,056 of 108,523 items on the full map), so the
+// bank, the empath and the hunting ground with its ranks were buried behind
+// "and 48 more". The card now shows one labelled row per kind.
+//
+// The rows come ONLY from dr-scripts' data files, by their category (Sekmeht,
+// v1.2.0: "decouple the lich map tags completely"; the files are what the
+// community keeps). A Lich map tag is never sorted into a row: the card shows
+// tags as written in the Lich tags row, and Find finds them. Until then a tag
+// was sorted by what it looked like (a service word, a hunting ground's name,
+// a forage word), which put ~450 tag entries in Services alone.
+
+export type HereGroup = 'services' | 'sells' | 'hunting' | 'training' | 'crafting' | 'gathering' | 'forage' | 'other'
+export const HERE_GROUPS: HereGroup[] = ['services', 'sells', 'hunting', 'training', 'crafting', 'gathering', 'forage', 'other']
+
+/** One name for a service that has several spellings, so a room lists it once
+ *  (the town file's name where it has one). Lower case in, display name out. */
+const SERVICE_NAME: Record<string, string> = {
+  bank: 'Deposit', deposit: 'Deposit', depost: 'Deposit', teller: 'Deposit', premiumbank: 'Deposit',
+  'gem shop': 'Gemshop', gemshop: 'Gemshop', pawn: 'Pawnshop', pawnshop: 'Pawnshop',
+  'weapon shop': 'Weaponshop', weaponshop: 'Weaponshop', 'armor shop': 'Armorshop', armorshop: 'Armorshop',
+  stables: 'Stable', stable: 'Stable', npchealer: 'Healer', healer: 'Healer', debt: 'Debt office',
+  mail: 'Post office', postoffice: 'Post office', 'post office': 'Post office', familyvault: 'Family vault',
+  'premium exchange': 'Premium exchange', premiumexchange: 'Premium exchange',
+  'npc empath': 'Empath (healer)',
+}
+/** What a room's service is called on the card: the town file's name, one
+ *  spelling for several ("Deposit"), a guild leader with his name. */
+export function serviceName(t: Thing): string {
+  // base-town's guild leaders: "Barbarian guild leader: Stumara".
+  const leader = t.category === 'town' ? /^Guild leaders: (.+)$/.exec(t.name) : null
+  if (leader) return `${leader[1]} guild leader${t.note ? `: ${t.note}` : ''}`
+  const k = thingKey(t.name).replace(/\s*\d+$/, '')
+  return SERVICE_NAME[k] ?? t.name
+}
+// Town services that are really places to train.
+const TRAINING_TOWN = new Set([
+  'agility', 'charisma', 'discipline', 'intelligence', 'reflex', 'stamina', 'strength', 'wisdom',
+  'attunement rooms', 'perceive health rooms',
+])
+
+export interface HereVocab {
+  /** Forage items by name, and by their last word ("stick", "limb", "coin"). */
+  forage: Set<string>
+  forageLast: Set<string>
+  /** A tag's row, worked out once. */
+  cache: Map<Thing, HereGroup>
+}
+
+const singular = (w: string) => w.replace(/ies$/, 'y').replace(/ie$/, 'y').replace(/(?<=[sxz]|ch|sh)es$/, '').replace(/(?<!s)s$/, '')
+
+/** Built once per atlas: the forage words the Lich tags row leaves out (a field
+ *  room carries forty), and each entry's row, worked out once. */
+export function hereVocabulary(atlas: Atlas): HereVocab {
+  const forage = new Set<string>(), forageLast = new Set<string>()
+  for (const t of atlas.things) {
+    if (t.category !== 'forage') continue
+    const k = thingKey(t.name)
+    forage.add(singular(k))
+    const last = k.split(' ').pop()!
+    if (last.length >= 3) forageLast.add(singular(last))
+  }
+  return { forage, forageLast, cache: new Map() }
+}
+
+/** "Wood Trolls1" → ["wood", "troll"]: lower case, singular, a trailing number dropped. */
+function words(k: string): string[] {
+  return thingKey(k).replace(/\s*\d+$/, '').split(' ').filter(Boolean).map(singular)
+}
+
+/** Which row a thing belongs in. */
+export function hereGroup(t: Thing, v: HereVocab): HereGroup {
+  let g = v.cache.get(t)
+  if (!g) v.cache.set(t, g = groupOf(t))
+  return g
+}
+
+function groupOf(t: Thing): HereGroup {
+  const k = thingKey(t.name)
+  switch (t.category) {
+    // "Agility", and its sub-entries ("Agility: Outer room").
+    case 'town': return TRAINING_TOWN.has(k.split(':')[0].trim()) ? 'training' : 'services'
+    case 'shrine': return 'services'
+    case 'hunting': return 'hunting'
+    case 'climbing': case 'swimming': case 'art': return 'training'
+    case 'crafting': return 'crafting'
+    // A Genie alias is for Find only: the card has its own Genie aliases row.
+    case 'alias': return 'other'
+    case 'shop': return 'sells'
+    case 'mining': case 'lumber': return 'gathering'
+    case 'forage': return 'forage'
+  }
+  // A Lich map tag (or a Genie alias, above): never a row. The rows are
+  // dr-scripts' files only; the card shows tags as written in Lich tags.
+  return 'other'
+}
+
+/** A room's things, by row, in the order the card shows them. Within a row the
+ *  same thing named twice ("Gemshop" from the town file and the "gem shop"
+ *  tag, "Wood trolls" and the "wood trolls1" tag) is listed once. */
+export function groupHere(things: readonly Thing[], v: HereVocab): Map<HereGroup, Thing[]> {
+  const out = new Map<HereGroup, Thing[]>()
+  const seen = new Map<HereGroup, Set<string>>()
+  for (const t of things) {
+    const g = hereGroup(t, v)
+    const name = g === 'services' ? serviceName(t) : t.name
+    // Singular words, no number or apostrophe: "dust bunnie" is "dust bunny",
+    // "wood trolls1" is "wood trolls", "muspar'i" is "muspari".
+    const same = words(name).join('').replace(/'/g, '')
+    let s = seen.get(g)
+    if (!s) seen.set(g, s = new Set())
+    if (s.has(same)) continue
+    s.add(same)
+    let l = out.get(g)
+    if (!l) out.set(g, l = [])
+    l.push(t)
+  }
+  return out
+}
+
+// ── A room's own Lich tags, for the room card ─────────────────────────────────
+// The words Lich's map knows a room by: `;go2 <tag>` walks to the nearest room
+// with that tag, and dr-scripts read them. Shown as written, like a Genie
+// alias. Left out: Lich's bookkeeping (`meta:…`, `silver-cost:…`, map and
+// urchin markers), scraps of script stored as tags, and forage items, which
+// have the Forage row (a busy field room carries forty of them).
+const BOOKKEEPING_TAG = /^(meta:|silver-cost:|lich-map-|urchin-)/i
+
+export function roomTags(tags: readonly unknown[] | undefined, v: HereVocab): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of tags ?? []) {
+    if (typeof raw !== 'string') continue
+    const tag = raw.trim()
+    if (!tag || BOOKKEEPING_TAG.test(tag)) continue
+    const k = thingKey(tag)
+    if (!/^[a-z0-9' -]+$/.test(k) || seen.has(k)) continue
+    const parts = k.split(' ')
+    if (v.forage.has(singular(k)) || v.forageLast.has(singular(parts[parts.length - 1]))) continue
+    seen.add(k)
+    out.push(tag)
+  }
+  return out
+}
+
+// ── Find by more than one entry (v1.2.0) ──────────────────────────────────────
+// A Find target is an entry's id, or:
+//   `name:<thingKey>`  every dr-scripts entry of that name in any category:
+//                      "jadice flower" is the forage AND every shop that sells
+//                      it (never a Lich tag or Genie alias of that name);
+//   `svc:<service>`    every entry the room card calls that service: "Deposit"
+//                      is the town file's banks and every bank tag.
+// The room card's links use these (Sekmeht: a forage or Sells item lights every
+// room that has it). One answer per atlas and key, so the identity is stable
+// (Find's memos key on it).
+const findCache = new WeakMap<Atlas, Map<string, Thing | null>>()
+
+export function findKeyFor(t: Thing, group?: HereGroup): string {
+  return group === 'services' ? `svc:${serviceName(t)}` : `name:${thingKey(t.name)}`
+}
+
+export function resolveFind(atlas: Atlas, v: HereVocab | null, key: string): Thing | undefined {
+  const svc = key.startsWith('svc:')
+  if (!svc && !key.startsWith('name:')) return atlas.byId.get(key)
+  let cache = findCache.get(atlas)
+  if (!cache) findCache.set(atlas, cache = new Map())
+  if (cache.has(key)) return cache.get(key) ?? undefined
+  const want = key.slice(svc ? 4 : 5)
+  const parts: Thing[] = []
+  for (const t of atlas.things) {
+    // dr-scripts' entries only: a Lich tag or a Genie alias of the same name is
+    // never evidence of what a room has (Sekmeht: Lich tags are only kept up
+    // for travel, so what they say a room yields is wildly out of date). Find a
+    // tag itself from the Find box; that's travel.
+    if (t.category === 'tag' || t.category === 'alias') continue
+    if (svc ? (v != null && hereGroup(t, v) === 'services' && serviceName(t) === want) : thingKey(t.name) === want) parts.push(t)
+  }
+  let out: Thing | null = null
+  if (parts.length === 1) out = parts[0]
+  else if (parts.length) {
+    const rooms = new Set<number>()
+    for (const t of parts) for (const r of t.rooms) rooms.add(r)
+    // The best-ranked entry names it (atlas.things is in category order).
+    out = { id: key, category: parts[0].category, name: svc ? want : parts[0].name, rooms: [...rooms] }
+  }
+  // A key with no entries yet (Lich's map still loading) is not remembered.
+  if (out || v) cache.set(key, out)
+  return out ?? undefined
+}
+
+// ── Genie aliases in Find (v1.2.0) ─────────────────────────────────────────────
+// The atlas Find searches, with the map set's Genie aliases added (Sekmeht):
+// one entry per alias name, holding the Lich rooms of every room it's on. A
+// room not matched to Lich's map ("?") has no Lich room, so its alias can't be
+// lit by Find (#goto still reaches it). A new atlas object; the base one, which
+// the room card reads, is untouched. Lich tags are in the base atlas already.
+export function withAliases(atlas: Atlas, entries: readonly { name: string; lich: number }[]): Atlas {
+  if (!entries.length) return atlas
+  const byKey = new Map<string, { t: Thing; seen: Set<number> }>()
+  for (const e of entries) {
+    const k = thingKey(e.name)
+    if (!k) continue
+    let x = byKey.get(k)
+    if (!x) byKey.set(k, x = { t: { id: `alias::${k}`, category: 'alias', name: e.name.trim(), rooms: [] }, seen: new Set() })
+    if (!x.seen.has(e.lich)) { x.seen.add(e.lich); x.t.rooms.push(e.lich) }
+  }
+  // Sorted by the key already worked out (thingKey per comparison was ~80k
+  // calls for ~3,400 aliases, 20 ms on the window's thread).
+  const added = [...byKey].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([, x]) => x.t)
+  const byId = new Map(atlas.byId)
+  for (const t of added) byId.set(t.id, t)
+  // Category order is the atlas's sort order; aliases rank last, so they go on
+  // the end. `inRoom` stays the base atlas's: Find reads an entry's own rooms,
+  // and the room card (which reads inRoom) has its own Genie aliases row.
+  return { things: [...atlas.things, ...added], byId, inRoom: atlas.inRoom, fromFiles: atlas.fromFiles }
+}

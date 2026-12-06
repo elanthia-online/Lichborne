@@ -1,4 +1,6 @@
 // Da'Maps — fold Genie sub-maps into the map they belong to.
+// (Used by export-damaps.ts only, since v1.2.0: the app reads .damap files
+// that already have their side maps folded in.)
 //
 // The Genie maps split a town into a main map plus sub-maps for buildings and
 // side areas ("Map1m_Crossing_Jadewater_Mansion" belongs to "Map1_Crossing"),
@@ -19,8 +21,12 @@
 //
 // Pure; returns new zone objects and leaves the input untouched.
 
-import type { GenieZone, GenieNode, GenieArc } from '../../mapTypes'
-import { isStub } from './genieMatch'
+import type { GenieZone, GenieNode, GenieArc } from '../../src/renderer/components/panels/mapTypes'
+
+/** A boundary marker standing in for a room on another Genie map. */
+function isStub(n: GenieNode): boolean {
+  return !!n.note && /\.xml\b/i.test(n.note)
+}
 
 const SUBMAP_ID = /^(\d+)([a-z]+)$/i
 const PAD = 14          // clear space kept round a sub-map

@@ -248,6 +248,7 @@ interface Props {
   lichScripts?:      ScriptRecord[]
   lichLastUpdated?:  number
   lichPending?:      boolean
+  lichLive?:         boolean   // v1.1.3: the list comes from Lich's script-list feed
   onLichPause?:      (name: string) => void
   onLichResume?:     (name: string) => void
   onLichKill?:       (name: string) => void
@@ -305,7 +306,7 @@ export default function PanelFrame({
   discoveredStreams = [], streamTitles = {}, unreadIds,
   streamTimestamps = {}, onToggleTimestamp, lichMapVersion,
   mapAnimations = false, compactExp = false,
-  lichScripts = [], lichLastUpdated = 0, lichPending = false,
+  lichScripts = [], lichLastUpdated = 0, lichPending = false, lichLive = false,
   onLichPause, onLichResume, onLichKill, onLichRefresh,
   getPanelFontSize, onAdjustPanelFontSize,
   reorderTabs = false,
@@ -611,7 +612,7 @@ export default function PanelFrame({
           fireLog ?? EMPTY_ARRAY, onClearFireLog ?? NOOP, onGotoFireRule,
           onClearStream ?? NOOP, onHighlight, onTrigger, onMute, onSubstitute, onShowInLog, injuryState,
           streamTimestamps, onToggleTimestamp, autoLinkUrls, webLinkSafety, lichMapVersion,
-          lichScripts, lichLastUpdated, lichPending,
+          lichScripts, lichLastUpdated, lichPending, lichLive,
           onLichPause ?? NOOP, onLichResume ?? NOOP,
           onLichKill ?? NOOP, onLichRefresh ?? NOOP,
           mapAnimations, compactExp,
@@ -958,6 +959,7 @@ function renderPanel(
   lichScripts: ScriptRecord[] = [],
   lichLastUpdated = 0,
   lichPending = false,
+  lichLive = false,
   onLichPause: (name: string) => void = () => {},
   onLichResume: (name: string) => void = () => {},
   onLichKill: (name: string) => void = () => {},
@@ -1042,7 +1044,7 @@ function renderPanel(
     case 'debug':         return <DebugPanel events={debugEvents} onClear={onClearDebug} rawXmlLines={rawXmlLines} onClearRawXml={onClearRawXml} fireLog={fireLog} onClearFireLog={onClearFireLog} onGotoFireRule={onGotoFireRule}
       onCloseTab={onCloseStream ? () => onCloseStream(tab.id) : undefined} sessionId={sessionId} />
     case 'log':           return sp('log',           streamLines.log           ?? EMPTY_ARRAY)
-    case 'lichScripts':   return <ScriptListPanel scripts={lichScripts} lastUpdated={lichLastUpdated} pending={lichPending} onPause={onLichPause} onResume={onLichResume} onKill={onLichKill} onRefresh={onLichRefresh} />
+    case 'lichScripts':   return <ScriptListPanel scripts={lichScripts} lastUpdated={lichLastUpdated} pending={lichPending} live={lichLive} onPause={onLichPause} onResume={onLichResume} onKill={onLichKill} onRefresh={onLichRefresh} />
     case 'combat':        return sp('combat',        streamLines.combat        ?? EMPTY_ARRAY)
     case 'map':           return <MapPanel roomTitle={roomState.title} roomDesc={roomState.desc} roomExits={roomState.exits} roomId={roomState.roomId} lichMapVersion={lichMapVersion} onSendCommand={onSendCommand} mapAnimations={mapAnimations} gameFamily={gameFamily} />
     case 'custom':        return (

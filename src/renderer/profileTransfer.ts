@@ -51,13 +51,14 @@ import { loadMacros, saveMacros, loadAliases, saveAliases } from './macros'
 import { loadMutes, saveMutes } from './mutes'
 import { loadSubstitutes, saveSubstitutes } from './substitutes'
 import type { CharacterProfile } from './profile-types'
+import { loadRoomNotes, storeRoomNotes, coerceRoomNotes, mergeRoomNotes } from './roomNotes'
 
 // ── Categories ────────────────────────────────────────────────────────────────
 
 export type TransferCategoryId =
   | 'display' | 'layout' | 'viewPrefs' | 'theme' | 'colors'
   | 'highlights' | 'triggers' | 'macros' | 'aliases' | 'mutes' | 'substitutes'
-  | 'groupsModes' | 'contacts' | 'experiences' | 'globalRules'
+  | 'groupsModes' | 'contacts' | 'experiences' | 'globalRules' | 'roomNotes'
 
 export type CategoryKind = 'config' | 'rules'
 
@@ -108,7 +109,7 @@ export const TRANSFER_CATEGORIES: TransferCategory[] = [
     desc: 'Map view mode & zoom, the Graph map’s lens and toggles, per-stream timestamps, script palette, Exp panel focus/sort options, the Overview card’s stream.',
     suffixes: [
       // graphMapPrefs (v1.1.0): the Graph map's world/zone level, lens and toggles.
-      'mapViewMode', 'graphMapPrefs', 'lichMapScale', 'streamTimestamps', 'scriptPalette',
+      'mapViewMode', 'graphMapPrefs', 'graphMapSet', 'lichMapScale', 'streamTimestamps', 'scriptPalette',
       'focus', 'expPins', 'expSort', 'expSortDesc', 'expFocusMode', 'rxpCapMin',
       // v0.19.0 Views: which stream that character's Overview card shows. It is
       // a panel view preference like the rest, so it belongs here — and Transfer
@@ -148,6 +149,11 @@ export const TRANSFER_CATEGORIES: TransferCategory[] = [
     id: 'globalRules', label: 'Global Rules (All Characters)', kind: 'rules',
     desc: 'Your All-Characters highlights, triggers, macros, aliases, mutes, and substitutes (F37). App-wide, like Named Colors — importing MERGES them into this machine’s All Characters rules regardless of the Append/Replace choice, and rules that already exist there are skipped, never duplicated (and listed, if yours is set up differently).',
     suffixes: [], // special-cased (shared _global store, not per-character state)
+  },
+  {
+    id: 'roomNotes', label: 'Room Notes', kind: 'config',
+    desc: 'The notes you typed about rooms on the Graph map. Shared by all characters — importing ADDS them to this machine’s notes; where both have a note for the same room, the newer one is kept.',
+    suffixes: [], // special-cased (shared roomNotes store, not per-character state)
   },
 ]
 
@@ -221,6 +227,14 @@ export async function buildProfileExport(
       // below does the same).
       const customColors = loadCustomColors()
       if (customColors.length > 0) categories.colors = { customColors }
+      continue
+    }
+
+    if (cat.id === 'roomNotes') {
+      // Shared data, like Named Colors: the exporter's app-wide room notes.
+      // None carries nothing, so the category is left out of the file.
+      const notes = loadRoomNotes()
+      if (Object.keys(notes).length > 0) categories.roomNotes = { notes }
       continue
     }
 
@@ -332,6 +346,7 @@ function countCategory(id: TransferCategoryId, bag: Record<string, unknown>): nu
     case 'contacts':   return arrLen(bag.contacts) + arrLen(bag['contact-templates'])
     case 'globalRules': return arrLen(bag.highlights) + arrLen(bag.triggers) + arrLen(bag.macros) + arrLen(bag.aliases) + arrLen(bag.mutes) + arrLen(bag.substitutes)
     case 'theme':      return 1
+    case 'roomNotes':  return bag.notes && typeof bag.notes === 'object' ? Object.keys(bag.notes as object).length : 0
     default:           return Object.keys(bag).length // config: number of keys present
   }
 }
@@ -473,7 +488,7 @@ export async function applyProfileImport(
   // a category missing from this list silently no-ops on import (the v0.14.0
   // Experiences category shipped exactly that bug, caught v0.14.6).
   const order: TransferCategoryId[] =
-    ['display', 'layout', 'viewPrefs', 'theme', 'colors', 'globalRules', 'highlights', 'triggers', 'macros', 'aliases', 'mutes', 'substitutes', 'groupsModes', 'contacts', 'experiences']
+    ['display', 'layout', 'viewPrefs', 'theme', 'colors', 'globalRules', 'highlights', 'triggers', 'macros', 'aliases', 'mutes', 'substitutes', 'groupsModes', 'contacts', 'experiences', 'roomNotes']
   // globalRules runs BEFORE the per-character rule categories so the
   // global-awareness filter below sees the freshly-merged global store —
   // otherwise a bundle carrying the same rule as both a global AND a
@@ -513,6 +528,14 @@ export async function applyProfileImport(
       // B(v0.14.0 latent, fixed v0.14.6): experiences exported but never
       // applied — it was missing from `order` + this switch.
       case 'experiences': applyPlain(store, bag, TRANSFER_CATEGORIES.find(c => c.id === 'experiences')!.suffixes); break
+      // Shared data (v1.2.0): merged into this machine's notes, newer wins per
+      // room. Target-character-independent and idempotent, so running once per
+      // target is fine; the modal's post-import _shared.yaml flush saves it.
+      case 'roomNotes': {
+        const merged = mergeRoomNotes(loadRoomNotes(), coerceRoomNotes(bag.notes))
+        if (merged.changed > 0) storeRoomNotes(merged.notes)
+        break
+      }
     }
     result.appliedCategories.push(id)
   }

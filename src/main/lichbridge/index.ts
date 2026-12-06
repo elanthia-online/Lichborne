@@ -16,10 +16,18 @@
 // output disappears. The renderer's useLichBridge hook drives that poll on a
 // 5s interval, gated on a Lich Scripts panel actually being open.
 //
+// THE FEED (v1.1.3, Lich 5.24.0+): when ConnectionManager declared
+// `script_list`, Lich pushes `<lichScripts v="1" … list="…"/>` on a line of its
+// own whenever the list changes. The first one switches this bridge to the
+// feed for the rest of the connection: payloads go out with `source: 'feed'`,
+// pollScriptList() re-sends the cached list instead of injecting, and `;listall`
+// replies stop feeding the panel (they include hidden scripts; the feed, like
+// `;list`, leaves them out — Sekmeht's call). resetFeed() on a re-attach.
+//
 // SCRIPT_LIST_RE is pinned to Lich core's exact `;listall` format — keep it
 // narrow; every other `--- Lich:` message must pass through untouched.
 import type { BrowserWindow } from 'electron'
-import { CommandInjector } from './commandInjector'
+import { CommandInjector, DEFAULT_LICH_CHAR } from './commandInjector'
 import type { LichScriptsUpdatePayload, SessionId } from '../../shared/types'
 
 // Matches ONLY the `;listall` response format from Lich core (global_defs.rb:2286).
@@ -52,25 +60,73 @@ export class LichBridge {
   // it expires so a lost response can't silently eat a later manual list.
   private expectAutoListUntil = 0
 
+  // The script-list feed (v1.1.3, Lich 5.24.0+): set once Lich has sent a
+  // `<lichScripts>` tag on this connection, with the list it carried. While
+  // set, nothing injects `;listall` and the feed is the panel's ONLY source.
+  private feedEntries: Array<{ name: string; paused: boolean }> | null = null
+
   constructor(send: (cmd: string) => void) {
     this.injector = new CommandInjector(send)
+  }
+
+  // A re-attach reuses the Session (and this bridge) for a new connection,
+  // which may reach a Lich without the feed. Forget it until a tag arrives.
+  resetFeed(): void {
+    this.feedEntries = null
+    this.injector.setLichChar(DEFAULT_LICH_CHAR)
   }
 
   // Auto-poll entry point — arms the silent-consume window, then issues
   // `;listall`. Used by the 5s panel refresh. Player-typed list commands
   // do NOT go through here, so their responses stay visible.
-  pollScriptList(): void {
+  //
+  // With the feed live it injects NOTHING and re-sends the last list instead:
+  // a window that mounted after Lich sent it (every login — the tag answers
+  // the declaration, before the game window exists) pulls it this way.
+  pollScriptList(sessionId: SessionId, win: BrowserWindow | null): void {
+    if (this.feedEntries) {
+      this.push(sessionId, win, this.feedEntries, 'feed')
+      return
+    }
     this.expectAutoListUntil = Date.now() + 4000
     this.injector.pollScriptList()
+  }
+
+  private push(sessionId: SessionId, win: BrowserWindow | null,
+               entries: Array<{ name: string; paused: boolean }>, source: 'feed' | 'poll'): void {
+    const payload: LichScriptsUpdatePayload = { sessionId, entries, source }
+    win?.webContents.send('lich:scripts-update', payload)
   }
 
   // Returns false when the line was consumed and should be skipped by the parser.
   // Returns true when the line should proceed through normal parsing.
   interceptLine(line: string, sessionId: SessionId, win: BrowserWindow | null): boolean {
+    if (line.includes('<lichScripts')) {
+      const entries = parseScriptListTag(line)
+      if (entries) {
+        this.feedEntries = entries
+        // The tag carries Lich's command character; the panel's buttons use it.
+        this.injector.setLichChar(parseScriptListChar(line) ?? DEFAULT_LICH_CHAR)
+        this.push(sessionId, win, entries, 'feed')
+      }
+      // Lich writes the tag on a line of its own (puts_main_stream, deferred
+      // while a game stream is open). Consume that line; anything else on it
+      // goes on to the parser, which drops the unknown tag.
+      return !/^\s*<lichScripts\b[^>]*\/?>\s*$/.test(line)
+    }
+
     if (!line.startsWith('--- Lich: ')) return true
 
     const m = SCRIPT_LIST_RE.exec(line)
     if (!m) return true  // unrecognised format — let it through
+
+    const ours = Date.now() < this.expectAutoListUntil
+    if (ours) this.expectAutoListUntil = 0  // disarm — one poll, one consumed response
+    // With the feed live, a `;listall` reply is not a panel source: it
+    // includes hidden scripts the feed leaves out, so mixing the two would
+    // flicker them in and out. Still hide our own late reply (a poll sent
+    // just before the first tag arrived); a typed one shows as usual.
+    if (this.feedEntries) return !ours
 
     // m[1] is undefined when "no active scripts" matched (it's in the non-capturing branch)
     const body = (m[1] ?? '').trim()
@@ -88,16 +144,50 @@ export class LichBridge {
 
     // Always refresh the panel — a player-typed `;list` is just as good
     // a source of truth as our auto-poll.
-    const payload: LichScriptsUpdatePayload = { sessionId, entries }
-    win?.webContents.send('lich:scripts-update', payload)
+    this.push(sessionId, win, entries, 'poll')
 
     // Consume (hide) the line ONLY if this response is from our own
     // auto-poll. A response arriving with the window disarmed is a
     // player-typed list command — let it through so they see output.
-    if (Date.now() < this.expectAutoListUntil) {
-      this.expectAutoListUntil = 0  // disarm — one poll, one consumed response
-      return false
-    }
-    return true
+    return !ours
   }
+}
+
+// The command character a `<lichScripts>` tag carries (`char`, percent-encoded),
+// or null when it is missing, undecodable, empty or contains whitespace (a
+// command built on it would not reach Lich). Exported for the harness.
+export function parseScriptListChar(line: string): string | null {
+  const tag = /<lichScripts\b([^>]*)>/.exec(line)
+  if (!tag) return null
+  const m = /\bchar\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag[1])
+  if (!m) return null
+  let c: string
+  try { c = decodeURIComponent(m[1] ?? m[2] ?? '') } catch { return null }
+  return c && !/\s/.test(c) ? c : null
+}
+
+// `<lichScripts v="1" char="%3B" list="bigshot:0,go2:1"/>` → entries, or null
+// for a tag we don't understand (another version, or no `list`), which leaves
+// the panel on the `;listall` poll. Names are percent-encoded (`,` and `:`
+// included), so splitting on the raw separators is safe. Exported for the
+// harness.
+export function parseScriptListTag(line: string): Array<{ name: string; paused: boolean }> | null {
+  const tag = /<lichScripts\b([^>]*)>/.exec(line)
+  if (!tag) return null
+  const attrs = new Map<string, string>()
+  for (const a of tag[1].matchAll(/([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    attrs.set(a[1], a[2] ?? a[3] ?? '')
+  }
+  if (attrs.get('v') !== '1' || !attrs.has('list')) return null
+  const list = attrs.get('list')!
+  const entries: Array<{ name: string; paused: boolean }> = []
+  if (!list) return entries
+  for (const part of list.split(',')) {
+    const colon = part.lastIndexOf(':')
+    if (colon <= 0) continue
+    let name: string
+    try { name = decodeURIComponent(part.slice(0, colon)) } catch { continue }
+    if (name) entries.push({ name, paused: part.slice(colon + 1) === '1' })
+  }
+  return entries
 }

@@ -56,6 +56,7 @@ import { wrapExternalLink } from '../utils/renderSegment'
 import { ContactsContext } from '../ContactsContext'
 import { HighlightsContext, useCompiledHighlights } from '../HighlightsContext'
 import { GenieWalker, planGenieWalk, isMovementCommand, parseGotoLine, type WalkStatus } from '../genieWalk'
+import { RouteRunner, type RoutePlan, type RouteStatus } from '../graphRoute'
 import { GenieWalkContext, type GenieWalkApi, type GotoPlanner } from '../GenieWalkContext'
 import { loadContacts, loadContactTemplates, saveContacts, saveContactTemplates, newContact, findContactByName, type Contact } from '../contacts'
 import { confirmDelete } from '../confirm'
@@ -1167,6 +1168,9 @@ export default function GameWindow({
   // so the movement check below can tell its steps from yours.
   const walkerRef = useRef<GenieWalker | null>(null)
   const walkSendingRef = useRef(false)
+  // v1.2.0: the route runner (graphRoute.ts), created with the walker below.
+  const routeRef = useRef<RouteRunner | null>(null)
+  const routeSendingRef = useRef(false)
   const noteSentRef = useRef((cmd: string) => {
     daMapsObserveCommand(profile, cmd)   // Da'Maps: FORAGE capture
     const m = /^\s*face\s+(?:#(\d+)|\S.*)$/i.exec(cmd)
@@ -1175,6 +1179,13 @@ export default function GameWindow({
     // the compass, triggers), so a step you take yourself ends a Genie map walk.
     if (!walkSendingRef.current && walkerRef.current?.active && isMovementCommand(cmd)) {
       walkerRef.current.stop('you took a step yourself')
+    }
+    // A route's go2 leg (graphRoute.ts): nothing of ours is walking, so the
+    // route has to hear your own step too. Its own `;go2` and the walker's
+    // steps are marked, so they don't count as yours.
+    if (!walkSendingRef.current && !routeSendingRef.current) {
+      if (isMovementCommand(cmd)) routeRef.current?.onUserMove()
+      else if (cmd.trimStart().startsWith(';')) routeRef.current?.onUserLich(cmd)
     }
   })
   // ASSESS — the per-creature tactical snapshot (facing/flank/behind + range +
@@ -1241,7 +1252,7 @@ export default function GameWindow({
   // `lichScriptsOpen` (below the layout state) keeps it in sync and fires one
   // immediate seed poll on open. Closed → zero `;listall` injected.
   const lichPollRef = useRef(false)
-  const { scripts: lichScripts, lastUpdated: lichLastUpdated, pending: lichPending,
+  const { scripts: lichScripts, lastUpdated: lichLastUpdated, pending: lichPending, live: lichLive,
           pauseScript, resumeScript, killScript, refresh: refreshScripts } = useLichBridge(session.sessionId, !dropped, lichPollRef, lichPath)
 
   // Layout sizes
@@ -3323,6 +3334,12 @@ export default function GameWindow({
             if (prompt) notePromptRef.current()
             // A Genie map walk reads the game's reply to each step (genieWalk.ts).
             if (stream === 'main' && !prompt && !batch.replay && walkerRef.current?.active) walkerRef.current.onLine(lineText)
+            // Lich saying go2 finished: the route runner stops counting it as
+            // walking (graphRoute.ts onGo2End). Read only while a go2 of ours may be.
+            if (stream === 'main' && !prompt && !batch.replay && routeRef.current?.go2Live) {
+              const go2End = /^--- Lich: (?:custom\/)?go2 (has exited|was killed|does not appear to be running)/.exec(lineText)
+              if (go2End) routeRef.current.onGo2End(go2End[1].startsWith('does'))
+            }
             // The prompt that closes an assess block. Empty ⇒ combat is over:
             // queue a disengage IN ORDER with this batch's other engagement
             // lines, and clear the snapshot and the range below.
@@ -3688,7 +3705,7 @@ export default function GameWindow({
             // appearing where there was none is the same room getting its number.
             // The game's arrival tag: what a Genie map walk waits for (never a
             // replayed one — that walk happened before this window took over).
-            if (!batch.replay) walkerRef.current?.onArrival(evt.roomId)
+            if (!batch.replay) { walkerRef.current?.onArrival(evt.roomId); routeRef.current?.onArrival(evt.roomId) }
             if (streamRoomRef.current.navId != null && evt.roomId !== streamRoomRef.current.navId) noteRoomChange()
             streamRoomRef.current = { ...streamRoomRef.current, navId: evt.roomId }
             roomUpdates.roomId = evt.roomId
@@ -6016,20 +6033,54 @@ export default function GameWindow({
   }
   // Stop quietly when the character goes away; a reconnect-in-place gets a new
   // sessionId without a remount (pitfall #69), and a walk must not carry over.
-  useEffect(() => () => walkerRef.current?.stop(), [])
+  // The route is ABANDONED, not stopped: stopping one sends `;kill go2`, which
+  // must never go to a session that didn't start it.
+  useEffect(() => () => { routeRef.current?.abandon(); walkerRef.current?.stop() }, [])
   const walkSessionRef = useRef(session.sessionId)
   useEffect(() => {
     if (walkSessionRef.current !== session.sessionId) {
       walkSessionRef.current = session.sessionId
+      routeRef.current?.abandon()
       walkerRef.current?.stop()
     }
   }, [session.sessionId])
-  const startGenieWalk = useCallback((moves: string[], label: string, onEnd?: (arrived: boolean) => void) => {
+  const walkRaw = useCallback((moves: string[], label: string, onEnd?: (arrived: boolean) => void) => {
     const s = walkSettingsRef.current
     walkerRef.current!.start(planGenieWalk(moves), label,
       { ahead: s.mapWalkAhead, retryOnce: s.mapWalkRetry, pauseMs: s.mapWalkPauseMs }, onEnd)
   }, [])
-  const stopGenieWalk = useCallback(() => walkerRef.current?.stop('you stopped it'), [])
+  // A walk asked for by the player (right-click on the map, #goto) takes over
+  // from a route: only one thing walks you.
+  const startGenieWalk = useCallback((moves: string[], label: string, onEnd?: (arrived: boolean) => void) => {
+    // A go2 leg under way is stopped first, and given a moment (handOver).
+    if (routeRef.current) routeRef.current.handOver(() => walkRaw(moves, label, onEnd))
+    else walkRaw(moves, label, onEnd)
+  }, [walkRaw])
+  // ── Routes (v1.2.0, graphRoute.ts): `;go2` as far as Lich knows, then the
+  // walker. One runner per character, here and not in the map, so a route keeps
+  // going when the Maps window that started it is closed.
+  const [routeStatus, setRouteStatus] = useState<RouteStatus | null>(null)
+  if (!routeRef.current) {
+    routeRef.current = new RouteRunner({
+      // The echoing, logging send, as a typed command goes (pitfall #86: by
+      // sessionIdRef inside it). Marked, so the movement check knows it's ours.
+      send: cmd => { routeSendingRef.current = true; try { sendCommand(cmd) } finally { routeSendingRef.current = false } },
+      say: text => walkSayRef.current(text),
+      walk: (moves, label, onEnd) => walkRaw(moves, label, onEnd),
+      stopWalk: () => walkerRef.current?.stop(),
+      walking: () => !!walkerRef.current?.active,
+      status: setRouteStatus,
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: h => clearTimeout(h as ReturnType<typeof setTimeout>),
+    })
+  }
+  const startRoute = useCallback((plan: RoutePlan) => routeRef.current!.start(plan), [])
+  // ■ on the map: a route under way is stopped as a whole (Lich's go2 or our
+  // walk leg), else the plain walk.
+  const stopGenieWalk = useCallback(() => {
+    if (routeRef.current?.stoppable) routeRef.current.stop('you stopped it')
+    else walkerRef.current?.stop('you stopped it')
+  }, [])
   // Every mounted Genie map registers; the newest answers. A list, not one
   // slot: closing the Maps overlay must hand #goto back to a map panel that is
   // still open.
@@ -6039,14 +6090,14 @@ export default function GameWindow({
     return () => { gotoPlannersRef.current = gotoPlannersRef.current.filter(f => f !== fn) }
   }, [])
   const genieWalkCtx = useMemo<GenieWalkApi>(
-    () => ({ start: startGenieWalk, stop: stopGenieWalk, status: walkStatus, registerGoto }),
-    [startGenieWalk, stopGenieWalk, walkStatus, registerGoto])
+    () => ({ start: startGenieWalk, stop: stopGenieWalk, status: walkStatus, registerGoto, startRoute, routeStatus }),
+    [startGenieWalk, stopGenieWalk, walkStatus, registerGoto, startRoute, routeStatus])
   /** `#goto <room number | note>` typed in the command bar. */
   function runGoto(query: string) {
     const planners = gotoPlannersRef.current
     const planner = planners[planners.length - 1]
-    if (!query) emitClientLines(['#goto needs a place: a room number on the Genie map, or a room note such as "bank".'])
-    else if (!planner) emitClientLines(['#goto works with the Genie map: open Maps (or a map panel) and choose Genie Maps.'])
+    if (!query) emitClientLines(['#goto needs a place: a room number on the Graph map, or a room note such as "bank".'])
+    else if (!planner) emitClientLines(['#goto works with the Graph map: open Maps (or a map panel) and choose Graph.'])
     else {
       const r = planner(query)
       if ('error' in r) emitClientLines([r.error])
@@ -6130,7 +6181,7 @@ export default function GameWindow({
     unreadIds: unreadStreams,
     streamTimestamps,
     onToggleTimestamp: toggleStreamTimestamp,
-    lichScripts, lichLastUpdated, lichPending,
+    lichScripts, lichLastUpdated, lichPending, lichLive,
     onLichPause:   pauseScript,
     onLichResume:  resumeScript,
     onLichKill:    killScript,

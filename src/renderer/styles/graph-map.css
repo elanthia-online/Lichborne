@@ -94,13 +94,21 @@
 .gx-toggle--on::before { opacity: 1; }
 .gx-seg .map-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .gx-seg .map-btn:last-child  { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+/* The two buttons share a border (the second sits 1px over the first), so the
+   lit one, and a focused one, is lifted above its neighbour: otherwise the
+   second, drawn later, covers the first's lit right edge (Sekmeht: "the
+   Da'Maps button's right border glow is missing"; World had the same). */
+.gx-seg .map-btn { position: relative; }
+.gx-seg .map-btn--active { z-index: 1; }
+.gx-seg .map-btn:focus-visible { z-index: 2; }
 
 /* The Find box takes the row, up to a readable width; the chip and Go follow it. */
 .gx-find { position: relative; flex: 1 1 15em; min-width: 9em; max-width: 26em; }
 .gx-find-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 2px 6px;
+  /* Room for the magnifier on the left and the clear ✕ on the right. */
+  padding: 2px 18px 2px 21px;
   font: inherit;
   font-size: 11px;
   line-height: 1.4;
@@ -112,6 +120,40 @@
 .gx-find-input::placeholder { color: var(--map-text-muted); }
 .gx-find-input:focus { outline: none; border-color: var(--accent); }
 .gx-find-input:disabled { opacity: 0.5; }
+.gx-find-icon {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--map-text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.gx-find:focus-within .gx-find-icon { stroke: color-mix(in srgb, var(--accent) 60%, var(--map-text)); }
+/* The magnifier comes before the input, so a sibling selector can't reach it. */
+.gx-find:has(.gx-find-input:disabled) .gx-find-icon { opacity: 0.5; }
+.gx-find-clear {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--map-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.gx-find-clear:hover, .gx-find-clear:focus-visible { color: var(--map-text); background: color-mix(in srgb, var(--map-text) 14%, transparent); outline: none; }
 
 /* The result list's length is data: bounded and scrollable (pitfall #109). */
 .gx-find-list, .gx-layers-list {
@@ -198,6 +240,11 @@
    with their faintness. */
 .gx-layers--ctl { order: -1; display: flex; flex-direction: column; }
 .gx-layers--ctl .gx-cog { width: 100%; }
+/* The first selector repeats the panel's own hover so it outranks
+   panel-frame.css's 60% rule by specificity, never by bundle order: an open
+   list was drawn at 60% whenever the pointer was over the map, which is
+   always while you read it (Sekmeht). */
+.panel-frame-body:hover .panel-font-controls:has(.gx-layers--open),
 .panel-font-controls:has(.gx-layers--open) { opacity: 1; pointer-events: auto; }
 .gx-root { position: relative; }
 .gx-layers--float {
@@ -205,11 +252,15 @@
   right: 18px;
   bottom: 4px;
   z-index: 6;
-  opacity: 0.15;
+  /* Full strength (v1.2.0, Sekmeht: "controls you can find"): Update maps and
+     the layers live here. It was 15% to match the panel's A− / A+. */
+  opacity: 1;
   transition: opacity 0.15s ease;
 }
 .gx-root:hover .gx-layers--float { opacity: 0.6; }
-.gx-layers--float:hover, .gx-layers--float.gx-layers--open, .gx-layers--float:focus-within { opacity: 1; }
+/* `.gx-root` in front makes these as specific as the 60% rule above, so they
+   win by coming later (the same fix as the panel's column). */
+.gx-root .gx-layers--float:hover, .gx-root .gx-layers--float.gx-layers--open, .gx-root .gx-layers--float:focus-within { opacity: 1; }
 .gx-cog { position: relative; }
 .gx-cog .gx-layers-dot { position: absolute; top: -3px; right: -3px; margin: 0; }
 /* The list opens UP, right-aligned with the button. */
@@ -482,3 +533,422 @@
   left: 6px;
   max-width: calc(100% - 50px);
 }
+
+/* ── Map data, the ⚙ list's second part (v1.2.0) ─────────────────────────────
+   Which map sets are on this computer, how fresh, and ONE Update button. It
+   sits under the layer toggles inside the same bounded, scrollable list
+   (pitfall #109). On a popover (--bg-raised) labels are --text-secondary, not
+   the muted map text, which fades out there on light themes (pitfall #150). */
+.gx-data {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px 6px;
+  min-width: 17em;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+/* Only a divider when toggles sit above it. */
+.gx-layers-item + .gx-data { margin-top: 2px; border-top: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.gx-data-head {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.gx-data-btn { align-self: stretch; justify-content: center; text-align: center; margin: 1px 0 2px; }
+.gx-data-line { display: flex; gap: 8px; justify-content: space-between; white-space: nowrap; }
+.gx-data-k { color: var(--text-secondary); }
+.gx-data-v { color: var(--text-primary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.gx-data-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 2px; }
+.gx-data-link {
+  padding: 1px 0;
+  font: inherit;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.gx-data-link:hover, .gx-data-link:focus-visible { text-decoration: underline; outline: none; }
+/* The ⚙ list now holds the layers AND Map data: taller than the Find list's
+   cap, so the world view's eight layers don't push Map data under a scroll.
+   Still bounded (pitfall #109): a short window scrolls it. */
+/* A ceiling; the component lowers it to the room above the ⚙ (inline
+   max-height), so in a short panel the list scrolls instead of being cut. */
+.gx-layers-list { max-height: min(34em, 72vh); overflow-y: auto; overscroll-behavior: contain; }
+/* The "Layers" heading over the ticks: the Map data heading's look, with the
+   list's own left edge (the ticks start at 6px). */
+.gx-layers-head { padding: 5px 8px 2px; font-size: 10px; line-height: 1.35; }
+/* "Graph settings": the list's one title. Its two parts (Layers, Map data)
+   keep the small muted headings, so the hierarchy reads title → sections. */
+.gx-set-title {
+  padding: 5px 8px 4px;
+  font-size: 11px;
+  font-weight: var(--ui-bold-weight, 600);
+  line-height: 1.35;
+  color: var(--text-primary);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+}
+
+/* ── "?" rooms: on the map, not matched to Lich's map (v1.2.0) ───────────────
+   A dashed outline round the room and a "?" on it, the way Da'Maps marks them.
+   The outline keeps its width at any zoom (non-scaling stroke); the "?" is in
+   map units, so it grows with the room. The mark is drawn twice: a wider
+   stroke in the map's background colour under it makes it readable on any
+   room colour and on every theme (both colours come from the map's own vars). */
+.genie-graph-unknown-frame {
+  fill: none;
+  stroke: color-mix(in srgb, var(--map-text) 75%, transparent);
+  stroke-width: 1px;
+  stroke-dasharray: 2.5 2;
+}
+.genie-graph-unknown-mark {
+  fill: none;
+  stroke: var(--map-text);
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.genie-graph-unknown-mark--under { stroke: var(--map-bg); stroke-width: 1.7; }
+
+/* ── The docked side panel: Room / Notes / Legend (v1.2.0) ───────────────────
+   It takes its own space beside the map (wide) or under it (narrow), so the
+   room you clicked and the legend never float over the map (Sekmeht; Da'Maps
+   had one). `.gx-panel` is the slot the Graph map lays out; the Genie view
+   draws `.genie-panel` into it. */
+.gx-stage--side { flex-direction: row; }
+.gx-stage--side > :first-child, .gx-stage--bottom > :first-child { min-width: 0; min-height: 0; }
+.gx-panel {
+  flex-shrink: 0;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--map-chrome-bg);
+  color: var(--map-text);
+}
+/* 270px at the default font, wider as the font grows (the panel's text is on the
+   panel font chain), and at most 40% of the map so the map keeps the room
+   (the 270px floor wins below a 675px stage, where it is 40–44%). */
+.gx-stage--side > .gx-panel {
+  width: clamp(270px, calc(var(--panel-font-size, var(--game-font-size, 12px)) * 22.5), 40%);
+  border-left: 1px solid var(--map-border);
+}
+/* Never more than a bit over half the stage: in a short docked map the 110px
+   floor used to leave the map a sliver. */
+.gx-stage--bottom > .gx-panel { height: 42%; min-height: min(110px, 55%); max-height: 260px; border-top: 1px solid var(--map-border); }
+.genie-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; line-height: 1.35; }
+/* The tabs: at the bottom, in the look of every Lichborne panel's tabs
+   (panel-frame.css `.panel-frame-tabs` / `.panel-tab`: a sunken strip with a
+   hairline above it, muted labels, the open tab lit with an accent line on
+   top). Equal widths, as the Da'Maps view had them. The right end is left
+   clear for the ⚙ / A− / A+ column that sits in that corner of the panel. */
+.genie-panel-tabs {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  padding-right: 44px;
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--border-subtle);
+}
+.genie-panel-tab {
+  /* Sized to its word, sharing what's left (v1.2.0: five tabs, Found and
+     Places added, cut every label to "Fou…" at 1 1 0 with 9px sides). */
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 5px;
+  font: inherit;
+  font-size: 0.93em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-top: 2px solid transparent;
+  border-right: 1px solid var(--border-faint);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+/* A tab you can open: neutral hover. The open one keeps its look (pitfall #107). */
+.genie-panel-tab:not(.genie-panel-tab--on):hover { color: var(--text-secondary); background: var(--bg-hover); }
+.genie-panel-tab--on { color: var(--text-primary); background: var(--bg-active); border-top-color: var(--accent-dim); }
+.genie-panel-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+/* Close: floated in the body's top corner, so text wraps round it. */
+.genie-panel .genie-panel-x {
+  /* Floated, so text wraps round it; sticky, so a long tab can't scroll it away. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  float: right;
+  margin: -2px -4px 2px 6px;
+  background: var(--map-chrome-bg);
+}
+.genie-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 9px 10px; user-select: text; }
+.genie-panel-src {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 0.88em;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--map-text-muted);
+}
+.genie-panel-src { flex-wrap: wrap; row-gap: 2px; }
+.genie-panel-src .genie-card-act { text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.genie-panel-empty { color: var(--map-text-muted); }
+/* The room card, drawn in the panel: plain content, no box of its own. */
+.genie-card.genie-card--docked {
+  position: static;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  pointer-events: auto;
+  overflow: visible;
+}
+/* Notes: a box to type in. A text field, so the input fill and a clear focus edge. */
+.genie-note { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.genie-note-box {
+  width: 100%;
+  min-height: 7em;
+  resize: vertical;
+  padding: 5px 7px;
+  font: inherit;
+  line-height: 1.35;
+  color: var(--map-text);
+  background: var(--map-bg);
+  border: 1px solid var(--map-border);
+  border-radius: var(--radius-sm);
+}
+.genie-note-box:focus { outline: none; border-color: var(--accent); }
+.genie-note-box::placeholder { color: var(--map-text-muted); }
+.genie-note-hint { font-size: 0.88em; color: var(--map-text-muted); }
+
+/* Rooms over a painting (Da'Maps). A dark rim under each room and a pale edge
+   on top, so a grey square doesn't sink into grey stone. Fixed colours on
+   purpose: they sit on a painted picture, whose own colours are fixed
+   (Damiza's values, from the Da'Maps view of v1.1.2). */
+.genie-on-art-rim { fill: none; stroke: rgba(0, 0, 0, 0.7); stroke-width: 3; }
+.genie-on-art-edge { fill: none; stroke: rgba(235, 235, 235, 0.85); stroke-width: 1; }
+.genie-on-art-edge--fill { stroke: rgba(255, 255, 255, 0.45); }
+
+/* ── The Room tab (v1.2.0, Sekmeht) ───────────────────────────────────────────
+   The room's name is drawn by the game's own line renderer (GenieMapView's
+   RoomNameLine), so its colour, font and effects are the player's Room name
+   text style and highlights, not ours. We only give it room. */
+.genie-card-roomname { line-height: 1.3; overflow-wrap: anywhere; }
+.genie-card--docked .genie-card-roomname { margin-bottom: 1px; }
+/* The room's three numbers. A hairline ring, never a fill under the text
+   (pitfall #150). */
+.genie-ids { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.genie-id {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  color: var(--map-text);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--map-text) 22%, transparent);
+  cursor: pointer;
+}
+button.genie-id:hover, button.genie-id:focus-visible { background: color-mix(in srgb, var(--map-text) 10%, transparent); outline: none; }
+.genie-id-k { font-size: 0.82em; letter-spacing: 0.05em; text-transform: uppercase; color: var(--map-text-muted); }
+.genie-id-v { font-variant-numeric: tabular-nums; }
+/* All three chips look alike. Lich's used to wear the accent, but in Graph an
+   accent ring means "selected / on" (World and Zone, Da'Maps and Genie), so
+   it read as the chosen number (Sekmeht: "why is the lich # always
+   highlighted?"). Its tooltip says it is the one go2 and scripts use. */
+.genie-id--none { cursor: default; box-shadow: none; outline: 1px dashed color-mix(in srgb, var(--map-text) 35%, transparent); outline-offset: -1px; }
+/* Walk here: the right-click, as a button you can see. */
+/* The size of the number chips above it (Sekmeht: "it's just giant"): an
+   accent ring, never a fill under the text (pitfall #150). Not shown in your
+   own room: the panel's heading says "You are here". */
+.genie-walk { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 5px; }
+.genie-walk-btn {
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--accent) 60%, var(--map-text));
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--map-text));
+  cursor: pointer;
+}
+.genie-walk-btn:hover:not(:disabled), .genie-walk-btn:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: none;
+}
+.genie-walk-btn:disabled { cursor: default; }
+.genie-walk-btn:disabled { opacity: 0.55; }
+
+/* ── The legend (v1.2.0 polish) ───────────────────────────────────────────────
+   Was a pile of inline styles (UX #11). Its headings now take the panel's own
+   section-label look, the one the Room tab's labels have (small, spaced,
+   uppercase, muted), so the three tabs read as one design (UX #5). Sized in em
+   off the panel font, so the A− / A+ buttons and the font setting reach it. */
+.genie-legend { line-height: 1.35; }
+.genie-legend-set {
+  margin-bottom: 2px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--map-border-subtle);
+  color: var(--map-text-muted);
+}
+.genie-legend-head {
+  margin: 10px 0 4px;
+  font-size: 0.86em;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--map-text-muted);
+}
+.genie-legend > .genie-legend-head:first-child { margin-top: 0; }
+.genie-legend-row { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
+.genie-legend-mark { flex-shrink: 0; align-self: center; }
+.genie-legend-swatch {
+  flex-shrink: 0;
+  align-self: center;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--map-border);
+}
+.genie-legend-text { flex: 1; min-width: 0; }
+.genie-legend-name { font-weight: var(--ui-bold-weight, 600); }
+.genie-legend-desc { color: var(--map-text-muted); }
+
+/* The id chip's label and its copied ✓ share one grid cell (no width change). */
+.genie-id-k { display: inline-grid; }
+.genie-id-say { grid-area: 1 / 1; text-align: center; }
+.genie-id-say[aria-hidden="true"] { visibility: hidden; }
+.genie-id--copied { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, var(--map-text)); }
+.genie-id--copied .genie-id-k { color: color-mix(in srgb, var(--accent) 60%, var(--map-text)); }
+
+/* Lich tags on the kept card: each word its own hover (";go2 bank walks you
+   to the nearest room tagged bank"). Plain text with a faint ring, never a
+   link: a tag names a kind of room, not this one (pitfall #150: no fill). */
+.genie-tags { display: inline-flex; flex-wrap: wrap; gap: 2px 4px; }
+.genie-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--map-text) 20%, transparent);
+  cursor: help;
+}
+/* Clickable (an alias that walks here; a tag Lich can go2): a link. */
+.genie-tag--go {
+  font: inherit;
+  color: color-mix(in srgb, var(--accent) 55%, var(--map-text));
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.genie-tag--go:hover, .genie-tag--go:focus-visible {
+  color: var(--map-text);
+  background: color-mix(in srgb, var(--map-text) 10%, transparent);
+  outline: none;
+}
+/* The hover card: plain labels, no "?" cursor (it can't be pointed into). */
+.genie-tags--still .genie-tag { cursor: default; }
+.genie-tags-more { color: var(--map-text-muted); font-size: 0.92em; align-self: center; }
+
+/* A room-number chip on the hover card: a label, not a button. */
+.genie-id--still { cursor: default; }
+
+/* Forage and Foraged as bulleted lists (Damiza). Bullets flow into a second
+   column when the row is wide enough; each item stays whole. */
+.genie-bullets-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.genie-bullets-head { color: var(--map-text-muted); }
+.genie-bullets {
+  margin: 0;
+  padding: 0 0 0 1.1em;
+  list-style: disc;
+  column-width: 7em;
+  column-gap: 1.4em;
+  align-self: stretch;
+}
+.genie-bullets li { break-inside: avoid; line-height: 1.35; }
+/* Phrases (Training): one column, so each reads on its own line. */
+.genie-bullets--one { column-width: auto; columns: 1; }
+.genie-bullets li::marker { color: var(--map-text-muted); }
+.genie-bullets-more { color: var(--map-text-muted); font-size: 0.92em; }
+/* The room's description, folded under the map line (side panel only). */
+.genie-desc { margin: 3px 0 0; }
+.genie-desc > summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--map-text-muted);
+  font-size: 0.88em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.genie-desc > summary:hover, .genie-desc > summary:focus-visible { color: var(--map-text); outline: none; }
+.genie-desc > p { margin: 3px 0 2px; line-height: 1.4; color: var(--map-text); }
+
+/* A room card item as a link: Find it everywhere (v1.2.0). Text-coloured until
+   pointed at, so a card full of links still reads as a card; the accent and a
+   dotted underline say it can be clicked. */
+.genie-link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  text-decoration: underline dotted color-mix(in srgb, var(--map-text) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.genie-link:hover, .genie-link:focus-visible {
+  color: color-mix(in srgb, var(--accent) 60%, var(--map-text));
+  text-decoration-color: currentColor;
+  outline: none;
+}
+
+/* The side panel's Found and Places tabs (v1.2.0): rooms by map, each opening
+   on the map, with Go beside it. The map's name is the panel's section-label
+   look, as the Room tab's labels are. */
+.gx-tab { display: flex; flex-direction: column; gap: 6px; }
+.gx-tab-head { font-weight: var(--ui-bold-weight, 600); color: var(--map-text); }
+.gx-tab-more { font-size: 0.9em; color: var(--map-text-muted); }
+.gx-tab-count { text-transform: none; letter-spacing: 0; }
+.gx-tab-group { display: flex; flex-direction: column; gap: 2px; }
+.gx-tab-group-name {
+  margin-top: 2px;
+  font-size: 0.82em;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--map-text-muted);
+  border-top: 1px solid color-mix(in srgb, var(--map-text) 14%, transparent);
+  padding-top: 4px;
+}
+.gx-tab-row { display: flex; flex-direction: column; gap: 1px; }
+.gx-tab-line { display: flex; align-items: baseline; gap: 6px; }
+.gx-tab-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.gx-tab-id { flex-shrink: 0; font-size: 0.85em; color: var(--map-text-muted); font-variant-numeric: tabular-nums; }
+.gx-tab-tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 0.82em;
+  border-radius: 3px;
+  color: var(--map-text-muted);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--map-text) 25%, transparent);
+}
+.gx-tab-go { margin-top: 0; flex-shrink: 0; }
+.gx-tab-note { font-size: 0.9em; color: var(--map-text-muted); overflow-wrap: anywhere; }
+
+/* The map's settings column at full strength, docked too (v1.2.0): the ⚙ is
+   where Update maps and the layers are, and at 15% nobody found it. Both
+   selectors, so the panel's 60%-on-hover rule (0,3,0) can't win. A map
+   panel's A− / A+ come along: they are the same column. */
+.panel-frame-body:hover .panel-font-controls:has(.gx-layers--ctl),
+.panel-font-controls:has(.gx-layers--ctl) { opacity: 1; pointer-events: auto; }

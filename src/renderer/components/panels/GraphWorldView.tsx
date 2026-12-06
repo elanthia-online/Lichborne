@@ -24,12 +24,14 @@
 //     for the zone you point at, or the map is a hairball.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { GraphWorld, WorldZone, LinkKind } from '../../graphWorld'
 import { zonesApart, directionTo, worldRoads, stopOf, type WorldRoad } from '../../graphWorld'
 import {
   PROVINCE_OUTLINES, PROVINCE_NAMES, PROVINCE_LABEL_POS, WORLD_PLACES, squareByKey, wikiUrl, placeById,
   type Province, type WorldPlace,
 } from '../../worldData'
+import { MapIcon } from './GenieMapView'
 
 const W = 1000, H = 922            // world units; the official map's shape (1500 x 1383)
 const MIN_K = 0.8, MAX_K = 14
@@ -48,7 +50,9 @@ const BUBBLE_GROWTH = 0.35
 export interface WorldLayers {
   roads: boolean; boats: boolean; sideMaps: boolean; towns: boolean; mapNames: boolean; water: boolean; provinces: boolean; key: boolean
 }
-export const DEFAULT_WORLD_LAYERS: WorldLayers = { roads: true, boats: true, sideMaps: true, towns: true, mapNames: true, water: true, provinces: true, key: true }
+// Every layer starts on except Side maps (Sekmeht, v1.2.0): the world reads as
+// towns and roads first; the ⚙ list turns the small maps back on.
+export const DEFAULT_WORLD_LAYERS: WorldLayers = { roads: true, boats: true, sideMaps: false, towns: true, mapNames: true, water: true, provinces: true, key: true }
 export const WORLD_LAYER_LIST: readonly { id: keyof WorldLayers; label: string; title: string }[] = [
   { id: 'roads',     label: 'Roads',            title: 'The roads between towns, and (zoomed in) the roads inside a town' },
   { id: 'boats',     label: 'Boats & rides',    title: 'Ferries, ships, the gondola, the airship, portals and other rides (portals only show when you point at a map)' },
@@ -70,6 +74,10 @@ interface Props {
   lit?:        Map<string, number> | null
   litLabel?:   string
   onOpenZone:  (zoneId: string) => void
+  /** The Graph map's bar: the "Elsewhere" list and ⊡ go there, in the places
+   *  the Zone view's zone list and buttons take, so the two views share one
+   *  row of controls. Absent, they float over the map's top corners. */
+  navSlot?:    HTMLElement | null
 }
 
 const KIND_LABEL: Record<LinkKind, string> = {
@@ -80,7 +88,7 @@ const PROVINCES = Object.keys(PROVINCE_OUTLINES) as Province[]
 
 const fontPx0 = (box: { font: number } | null): number => box?.font ?? 11
 
-export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYERS, hereZoneId, lit = null, litLabel, onOpenZone }: Props) {
+export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYERS, hereZoneId, lit = null, litLabel, onOpenZone, navSlot = null }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const [box, setBox] = useState<{ w: number; h: number; font: number } | null>(null)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
@@ -103,10 +111,11 @@ export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYE
   }, [])
 
   // Fit the world in the box, centred; `view` pans and zooms on top of that.
-  // Room is kept clear at the top (the "Elsewhere" list) and bottom (the key,
-  // which a narrow panel drops: every line still says what it is on hover).
+  // Room is kept clear at the bottom for the key (which a narrow panel drops:
+  // every line still says what it is on hover), and at the top for the
+  // "Elsewhere" list only when it floats over the map (no bar to go in).
   const showKey = !!box && box.w >= 520 && layers.key
-  const padTop = world.shelf.length ? fontPx0(box) * 2.6 : 6, padBottom = showKey ? fontPx0(box) * 2.4 : 6
+  const padTop = world.shelf.length && !navSlot ? fontPx0(box) * 2.6 : 6, padBottom = showKey ? fontPx0(box) * 2.4 : 6
   const fit = box ? Math.min(box.w / W, Math.max(40, box.h - padTop - padBottom) / H) : 1
   const scale = fit * view.k
   const ox = box ? (box.w - W * fit) / 2 : 0
@@ -185,6 +194,24 @@ export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYE
   const endDrag = () => { if (dragRef.current?.moved) panEndedRef.current = true; dragRef.current = null }
   const wasPan = (): boolean => { const p = panEndedRef.current; panEndedRef.current = false; return p }
   const reset = () => setView({ x: 0, y: 0, k: 1 })
+  const inBar = !!navSlot
+  const resetBtn = (
+    <button className={`map-btn ${inBar ? 'gx-reset--bar' : 'gx-reset'}`} onClick={reset}
+      title="Show the whole world (undo pan and zoom)" aria-label="Show the whole world"><MapIcon kind="fit" /></button>
+  )
+  const shelf = world.shelf.length > 0 && (
+    <select className={`map-select ${inBar ? 'gx-zone-select' : 'gx-shelf'}`} value="" aria-label="Maps that are not on the land"
+      title="Maps with no place on the land: event grounds, arenas, and the Transports map that carries the boats. Pick one to open it."
+      onMouseDown={e => e.stopPropagation()}
+      onChange={e => { if (e.target.value) onOpenZone(e.target.value) }}>
+      <option value="">Elsewhere ({world.shelf.length})…</option>
+      {world.shelf.map(id => {
+        const z = world.zones.get(id) as WorldZone
+        const n = lit?.get(id) ?? 0
+        return <option key={id} value={id}>{z.name}{lit && n ? `  (${n} here)` : ''}</option>
+      })}
+    </select>
+  )
 
   const allPlaced = useMemo(() => [...world.zones.values()].filter(z => z.pos), [world])
   // With "Side maps" off only the stops are drawn (towns and big maps), but a
@@ -356,7 +383,7 @@ export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYE
             {[hoverZone.province ? PROVINCE_NAMES[hoverZone.province] : null,
               hoverZone.square ? `zone ${hoverZone.square} (${squareByKey(hoverZone.square)?.name})` : null].filter(Boolean).join(' · ')}
           </div>
-          <div className="gx-card-line">{hoverZone.rooms} rooms on the Genie map</div>
+          <div className="gx-card-line">{hoverZone.rooms} rooms on this map</div>
           {here?.pos && hoverZone.pos && here.zoneId !== hoverZone.zoneId && (() => {
             const n = zonesApart(here.pos!, hoverZone.pos!)
             return <div className="gx-card-line">{n === 0 ? 'In your zone' : `${n} zone${n === 1 ? '' : 's'} away`}, to the {directionTo(here.pos!, hoverZone.pos!)}</div>
@@ -375,7 +402,7 @@ export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYE
         <div className="gx-key" title="Roads between towns, drawn once per pair. Point at a zone to see all of its own links, portals included; zoom in to see the roads inside a town.">
           {/* What the circles are: a map (sized by rooms, coloured by province),
               an island (land drawn as a circle, its town's map on top), you. */}
-          <span className="gx-key-item" title="Each bubble is one Genie map. The more rooms it has, the bigger it is; its colour is its province. Click one to open it.">
+          <span className="gx-key-item" title="Each bubble is one map. The more rooms it has, the bigger it is; its colour is its province. Click one to open it.">
             <svg width={22} height={12}><circle className="gx-zone gx-zone--zoluren" cx={5} cy={7} r={2.5} /><circle className="gx-zone gx-zone--zoluren" cx={15} cy={6} r={5} /></svg>Map (bigger = more rooms)
           </span>
           <span className="gx-key-item" title="An island: land drawn as a circle. A town on the island sits on it as its own map bubble.">
@@ -390,23 +417,11 @@ export default memo(function GraphWorldView({ world, layers = DEFAULT_WORLD_LAYE
           ))}
         </div>
       )}
-      <button className="map-btn gx-reset" onClick={reset} title="Show the whole world" aria-label="Show the whole world">⊡</button>
-
-      {/* Maps with no place on the land. One compact list, the same size in a
-          wide panel and a narrow one, however many there are. */}
-      {world.shelf.length > 0 && (
-        <select className="map-select gx-shelf" value="" aria-label="Maps that are not on the land"
-          title="Maps with no place on the land: event grounds, arenas, and the Transports map that carries the boats. Pick one to open it."
-          onMouseDown={e => e.stopPropagation()}
-          onChange={e => { if (e.target.value) onOpenZone(e.target.value) }}>
-          <option value="">Elsewhere ({world.shelf.length})…</option>
-          {world.shelf.map(id => {
-            const z = world.zones.get(id) as WorldZone
-            const n = lit?.get(id) ?? 0
-            return <option key={id} value={id}>{z.name}{lit && n ? `  (${n} here)` : ''}</option>
-          })}
-        </select>
-      )}
+      {/* Maps with no place on the land (one compact list, the same size
+          however many there are), then ⊡. In the Graph map's bar when there is
+          one, in the places the Zone view's zone list and ⊡ take; otherwise
+          floating over the map's top corners. */}
+      {navSlot ? createPortal(<>{shelf}{resetBtn}</>, navSlot) : <>{resetBtn}{shelf}</>}
     </div>
   )
 })

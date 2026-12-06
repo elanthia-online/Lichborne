@@ -37,7 +37,7 @@ import { AttachConnection } from './AttachConnection'
 import { SGEConnection } from './SGEConnection'
 import { gameFamilyFromCode, gameFamilyName, type AttachCredentials, type LoginCredentials } from '../../shared/types'
 import { profileKey } from '../../shared/profileKey'
-import { FRONTEND_CAPS_LINE, shouldDeclareRichStream } from './frontendCaps'
+import { frontendCapsLine, shouldDeclareRichStream, shouldDeclareScriptList } from './frontendCaps'
 
 const CLIENT_ID = 'FE:WRAYTH /VERSION:1.0.1.22 /P:WIN_UNKNOWN /XML'
 
@@ -169,12 +169,12 @@ export class ConnectionManager extends EventEmitter {
     // adapt_for_frontend is a no-op — it sends links and bold under any
     // client), so for GS4 the line did nothing but print a "DragonRealms'
     // rich stream" status.
-    if (gameFamilyFromCode(creds.game) === 'DR' && shouldDeclareRichStream(creds.richStream, creds.lichPath)) {
-      this.lich.send(FRONTEND_CAPS_LINE)
-      this.emit('status', 'Connected via Lich, with the rich stream.')
-      return
-    }
-    this.emit('status', 'Connected via Lich.')
+    // v1.1.3: the same line also asks for the script-list feed (any game —
+    // the feed is Lich's own, not DragonRealms').
+    const rich = gameFamilyFromCode(creds.game) === 'DR' && shouldDeclareRichStream(creds.richStream, creds.lichPath)
+    const caps = frontendCapsLine(rich, shouldDeclareScriptList(creds.lichPath))
+    if (caps) this.lich.send(caps)
+    this.emit('status', rich ? 'Connected via Lich, with the rich stream.' : 'Connected via Lich.')
   }
 
   // eaccess.play.net authentication — yields the per-character login key Lich
@@ -274,9 +274,9 @@ export class ConnectionManager extends EventEmitter {
     // The rich stream (DESIGN §55.11). Straight after connecting, as Lich's
     // doc asks, and before the `look`, so the room comes back rich. A
     // declaration is per connection, so a re-attach sends it again.
-    if (gameFamilyFromCode(creds.game) === 'DR' && shouldDeclareRichStream(creds.richStream, creds.lichPath, creds.host)) {
-      this.attach.send(FRONTEND_CAPS_LINE)
-    }
+    const rich = gameFamilyFromCode(creds.game) === 'DR' && shouldDeclareRichStream(creds.richStream, creds.lichPath, creds.host)
+    const caps = frontendCapsLine(rich, shouldDeclareScriptList(creds.lichPath, creds.host))
+    if (caps) this.attach.send(caps)
     this.emit('status', step(2, ATTACH_STEPS, 'Attached — requesting a room refresh…'))
     this.attach.send('look')
 

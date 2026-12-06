@@ -43,6 +43,12 @@
 }
 
 .panel-frame-body:hover .panel-font-controls { opacity: 0.6; pointer-events: auto; }
+/* Pointing at the buttons themselves: full strength. The selector carries the
+   panel body so it is as specific as the 60% rule above and wins by coming
+   later. Written as plain `.panel-font-controls:hover` it was (0,2,0) against
+   (0,3,0) and never applied, because pointing at the buttons is also pointing
+   at the panel (pitfall #107). */
+.panel-frame-body .panel-font-controls:hover,
 .panel-font-controls:hover { opacity: 1; pointer-events: auto; }
 
 /* B372 (docked half): an Experience tab's cluster is THREE buttons (A− / A+ /

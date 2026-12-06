@@ -44,6 +44,7 @@ import { loadBulkSets, saveBulkSets } from './bulkSets'
 import { loadCommandHistorySettings, saveCommandHistorySettings } from './commandHistorySettings'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from './characterNotices'
 import { loadCharacterColors, storeCharacterColors, coerceCharacterColors } from './characterColors'
+import { loadRoomNotes, storeRoomNotes, coerceRoomNotes } from './roomNotes'
 import { getOverviewPersisted, applyOverviewState } from './overviewStore'
 import { loadSessionLogSettings, saveSessionLogSettings, DEFAULT_SESSION_LOG_SETTINGS } from './sessionLogSettings'
 import { loadAIConfig, saveAIConfig, DEFAULT_AI_CONFIG } from './aiConfig'
@@ -154,6 +155,7 @@ export function buildSharedProfile(): SharedProfile {
     commandHistory: loadCommandHistorySettings(),
     characterNotices: loadCharacterNoticesEnabled(),
     characterColors: loadCharacterColors(),
+    roomNotes:  loadRoomNotes(),
     overview:   getOverviewPersisted(),
     bulkSets:   loadBulkSets(),
     customColors: loadCustomColors(),
@@ -479,6 +481,12 @@ export async function importSharedProfile(): Promise<void> {
   // and only when present, so an older file never wipes colours set since.
   if (data.characterColors && typeof data.characterColors === 'object') {
     storeCharacterColors(coerceCharacterColors(data.characterColors))
+  }
+
+  // Room notes: coerced, and only when present, so an older file (or one from
+  // before the feature) never wipes notes typed since.
+  if (data.roomNotes && typeof data.roomNotes === 'object') {
+    storeRoomNotes(coerceRoomNotes(data.roomNotes))
   }
 
   // Overview options (v0.19.0 Views). applyOverviewState REBUILDS the record

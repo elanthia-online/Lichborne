@@ -1,4 +1,9 @@
-// Genie Maps view — the SVG graph renderer behind MapPanel's "Genie Maps" mode.
+// Genie map view — the SVG renderer of the hand-drawn map. Since v1.2.0 it is
+// mounted only inside the Graph map (GraphMapView), which passes everything it
+// adds through `overlay`. The separate "Genie Maps" mode it used to be is
+// gone, and so are its own toolbar, setup screens and footer: the host draws
+// the bar (this view portals its zone list and ◆ ⊡ ▤ into `overlay.navSlot`),
+// the footer and the side panel's slot, and owns getting and choosing maps.
 // Draws one zone at a time at the hand-curated coordinates in the Genie XML
 // (no auto-layout, no BFS placement, no zone stitching), with Genie's own
 // rendering rules mirrored from MapForm.cs (8×8 rects CENTRED on the XML
@@ -33,37 +38,23 @@
 //     and it always SNAPS (the glide was removed in v0.20.5, see the note at
 //     the pan group); a `ResizeObserver` recentres when a hidden (0×0) tab
 //     regains its size.
-//   • "Memoized SVG layers" — every hook MUST sit above the "Render guards"
-//     early returns (hook order is load-bearing, React #310). Per-colour
+//   • "Memoized SVG layers" — every hook sits above the "Render" section
+//     (it had early returns until v1.2.0; keep the order). Per-colour
 //     category effects render only while `showEffects` (still + animations
 //     on) and only for the `EFFECT_CAP` nearest rooms; the pan group wears
 //     ONE of two freeze classes — `genie-anim-off` (setting off) or
 //     `genie-pan-dragging` (drag / motion / zoom).
-import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
+import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
+import { useHighlights } from '../../HighlightsContext'
+import { useContacts } from '../../ContactsContext'
+import { useTextStylesVersion } from '../../textStyles'
+import { renderHighlightedLine } from '../../utils/renderSegmentFull'
 import { createPortal } from 'react-dom'
+import { getRoomNote, setRoomNote, ROOM_NOTES_EVENT, ROOM_NOTE_MAX } from '../../roomNotes'
+import { scheduleSharedProfileSave } from '../../profile'
 import type { GenieZone, GenieNode } from './mapTypes'
 import { noteAliases, COLOR_LEGEND, normalizeDesc, normalizeMatchKey } from './mapTypes'
 import { useGenieWalk, type GotoResult } from '../../GenieWalkContext'
-import type { GenieMapsStatus } from '../../../shared/types'
-
-const GENIE_MAPS_REPO = 'https://github.com/GenieClient/Maps'
-
-/** A running download as a button label: "Downloading… 1.4 MB" while there's
- *  a number to show, plain "Downloading…" for starting/unpacking/finishing. */
-function busyText(verb: string, job: string): string {
-  return /\d/.test(job) ? `${verb}… ${job}` : `${verb}…`
-}
-
-/** "updated Nov 7, 2026 (6dd281b)" for the downloaded copy, or '' when unknown. */
-function managedMapsAge(m: GenieMapsStatus | null): string {
-  if (!m?.installed) return ''
-  const when = m.installedAt
-    ? new Date(m.installedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-    : ''
-  const sha = m.commit ? m.commit.slice(0, 7) : ''
-  if (when && sha) return `updated ${when} (${sha})`
-  return when ? `updated ${when}` : sha
-}
 
 // ── Genie Map view ────────────────────────────────────────────────────────────
 //
@@ -106,19 +97,6 @@ interface Props {
    *  Owned by MapPanel (one per character — never share across sessions);
    *  mutated in place, so writing to it never triggers a render. */
   persist?: { zoneId: string; level: number; prev: GenieMatch | null; scale?: number }
-  // Genie folder picker — surfaced inline so the view is usable standalone
-  // when no folder is configured yet.
-  genieMapsDir:        string
-  genieLoading:        boolean
-  genieReady:          boolean
-  genieProgress:       { loaded: number; total: number } | null
-  onPickGenieFolder:   () => void
-  onClearGenieFolder:  () => void
-  // Genie maps download (v1.0.2): Lichborne's own copy in {userData}/GenieMaps.
-  managedMaps?:        GenieMapsStatus | null
-  usingManagedMaps?:   boolean          // the folder in use IS that copy
-  genieJob?:           string | null    // a download in progress, as a few words
-  onDownloadGenieMaps?: () => void
   // Genie Map Animations toggle (Settings). When false the map
   // permanently wears the animation pause, so the room effects stop. The
   // camera never glides either way (v0.20.5).
@@ -138,6 +116,246 @@ export type GenieMapViewProps = Props
  *  are ignored while another zone is showing, so a stale set can never paint on
  *  the wrong map. Callbacks are read through a ref: they may change identity
  *  every render without rebuilding anything here. */
+/** Something a room card's row can do ("Clear finds"). Shown only on the
+ *  card kept open by a left-click: a hover card can't be pointed into. */
+export interface CardAction { label: string; title: string; run: () => void }
+
+/** A room's name the way the GAME WINDOW draws one (Sekmeht): "[Name]" as a
+ *  room-name line, through the same renderer as a line of game text. So it
+ *  wears your Room name text style (font, size, weight, case, effect), the
+ *  theme's room-name colour, and any highlight or contact that would paint it
+ *  in the game. Memoized on the name: the card around it redraws on every pan
+ *  frame, and this runs the highlight rules. */
+const RoomNameLine = memo(function RoomNameLine({ name }: { name: string }) {
+  const { matchRules, lineRules } = useHighlights()
+  const { contacts, templates, nameRegex } = useContacts()
+  useTextStylesVersion()   // a preset's effect changed: draw again
+  const { style, nodes } = renderHighlightedLine([{ text: `[${name}]`, preset: 'roomname' }],
+    { matchRules, lineRules, contacts, templates, nameRegex, autoLinkUrls: false, webLinkSafety: false })
+  return <div className="genie-card-roomname" style={style ?? undefined}>{nodes}</div>
+})
+
+/** One of a room's numbers, as a chip: click copies it. */
+/** The bar's icons, drawn (they take the button's colour, unlike a glyph,
+ *  and say what they do where ◆ ⊡ ▤ didn't: Sekmeht, "controls you can find").
+ *  `locate` = take me to my room, `fit` = the whole map, `panel` = the side
+ *  panel. One width, so the bar keeps its size (pitfall #170). */
+export function MapIcon({ kind }: { kind: 'locate' | 'fit' | 'panel' }) {
+  return (
+    <svg className="map-icon" viewBox="0 0 16 16" aria-hidden="true">
+      {kind === 'locate' ? <>
+        <circle cx="8" cy="8" r="4.6" /><circle cx="8" cy="8" r="1.3" className="map-icon-fill" />
+        <path d="M8 1v2.4M8 12.6V15M1 8h2.4M12.6 8H15" />
+      </> : kind === 'fit' ? (
+        <path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5" />
+      ) : <>
+        <rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.2" /><path d="M9.6 2.6v10.8" />
+      </>}
+    </svg>
+  )
+}
+
+/** What the map view lets its host do (overlay.api). */
+export interface GenieMapApi {
+  /** Open that map on the room's floor, centre it, and select the room (the
+   *  side panel's Room tab shows it when you go there). */
+  showRoom: (zoneId: string, nodeId: number) => void
+}
+
+// A bulleted list in a card row (Damiza's Da'Maps look): a count above, the
+// items as bullets that flow into a second column when the row is wide enough,
+// then "and N more" or the row's button.
+/** An item on the room card: words, a link (`run`: Find it everywhere), or a
+ *  bullet of several links after a label ("Forging: anvil, grindstone"). */
+export type CardLink = { text: string; run?: () => void; title?: string }
+export type CardItem = CardLink | { prefix: string; parts: CardLink[] }
+
+/** One item's words as a link (a button that reads as text), or plain words on
+ *  the hover card, which can't be pointed into. */
+function CardText({ link, still }: { link: CardLink; still: boolean }) {
+  if (!link.run || still) return <>{link.text}</>
+  return <button type="button" className="genie-link" title={link.title} onClick={link.run}>{link.text}</button>
+}
+function CardItemView({ item, still }: { item: CardItem; still: boolean }) {
+  if (!('parts' in item)) return <CardText link={item} still={still} />
+  return <>{item.prefix}{item.parts.map((p, i) => <Fragment key={`${i}:${p.text}`}>{i > 0 && ', '}<CardText link={p} still={still} /></Fragment>)}</>
+}
+
+function BulletList({ head, items, more, action, oneColumn = false, inline = false, still = false }: { head: string; items: CardItem[]; more: number; action: React.ReactNode; oneColumn?: boolean; inline?: boolean; still?: boolean }) {
+  const key = (it: CardItem, i: number) => `${i}:${'parts' in it ? it.prefix : it.text}`
+  // Inline (Services, Hunting, Gathering): a comma-separated line of links.
+  if (inline) return (
+    <span>
+      {items.map((it, i) => <Fragment key={key(it, i)}>{i > 0 && ', '}<CardItemView item={it} still={still} /></Fragment>)}
+      {more > 0 && <span className="genie-bullets-more">, and {more} more</span>}
+      {action && <> {action}</>}
+    </span>
+  )
+  return (
+    <span className="genie-bullets-wrap">
+      {head && <span className="genie-bullets-head">{head}</span>}
+      <ul className={`genie-bullets${oneColumn ? ' genie-bullets--one' : ''}`}>
+        {items.map((it, i) => <li key={key(it, i)}><CardItemView item={it} still={still} /></li>)}
+      </ul>
+      {more > 0 && <span className="genie-bullets-more">and {more} more</span>}
+      {action}
+    </span>
+  )
+}
+
+// A row of words, each a chip: Genie aliases and Lich tags. A chip with `run`
+// is a link (a button); without, a label with its tooltip. On the hover card
+// (`still`) every chip is a plain label: that card can't be pointed into.
+function WordChips({ chips, still, more }: { chips: { text: string; title: string; run?: () => void }[]; still: boolean; more?: number }) {
+  return (
+    <span className={`genie-tags${still ? ' genie-tags--still' : ''}`}>
+      {/* Keyed by place too: a Genie room can list the same alias twice. */}
+      {chips.map((c, i) => c.run
+        ? <button key={`${i}:${c.text}`} type="button" className="genie-tag genie-tag--go" title={c.title} onClick={c.run}>{c.text}</button>
+        : <span key={`${i}:${c.text}`} className="genie-tag" title={c.title}>{c.text}</span>)}
+      {more ? <span className="genie-tags-more">+{more} more</span> : null}
+    </span>
+  )
+}
+
+function RoomIdChip({ kind, label, value, title, still = false }: { kind: 'map' | 'lich' | 'game'; label: string; value: number; title: string; still?: boolean }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1100)
+    return () => clearTimeout(t)
+  }, [copied])
+  // On the hover card: the same look, but not a button (it can't be clicked,
+  // and a button there would be a Tab stop on a card that comes and goes).
+  if (still) return (
+    <span className={`genie-id genie-id--still genie-id--${kind}`}>
+      <span className="genie-id-k">{label}</span>
+      <span className="genie-id-v">{value}</span>
+    </span>
+  )
+  return (
+    <button type="button" className={`genie-id genie-id--${kind}${copied ? ' genie-id--copied' : ''}`} title={`${title} Click to copy the number.`}
+      onClick={() => { window.api.writeClipboard(String(value)); setCopied(true) }}>
+      {/* Copied: the label turns into a ✓ in place (both share one grid cell,
+          so the chip keeps its width and the chips after it don't move) and the
+          ring takes the accent for a moment. */}
+      <span className="genie-id-k"><span className="genie-id-say" aria-hidden={copied}>{label}</span><span className="genie-id-say" aria-hidden={!copied} title="Copied">✓</span></span>
+      <span className="genie-id-v">{value}</span>
+    </button>
+  )
+}
+
+/** The Notes tab: a box to type about one room. The text is a draft while
+ *  you type and is saved a moment after you stop, when you click away, and
+ *  when the panel moves to another room, so nothing typed is lost and a save
+ *  doesn't happen on every key. Module scope, keyed by the room, so the draft
+ *  survives the map's re-renders and never carries from one room to the next. */
+function RoomNoteEditor({ noteKey, oldKey, roomName, onEditing }: { noteKey: string; oldKey?: string; roomName: string; onEditing?: () => void }) {
+  const [draft, setDraft] = useState(() => getRoomNote(noteKey, oldKey))
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const boxRef = useRef<HTMLTextAreaElement | null>(null)
+  // DIRTY: you have typed here since the box last matched the stored note.
+  // Only a dirty editor ever writes. Without it, an editor that was never
+  // touched wrote its (possibly stale) text back when it went away, and so
+  // deleted or reverted a note typed in another editor for the same room: a
+  // second character standing in that room, the Maps window beside the docked
+  // map, another window (found in the v1.2.0 bug check).
+  const dirtyRef = useRef(false)
+  const commit = useCallback((text?: string) => {
+    if (!dirtyRef.current) return
+    dirtyRef.current = false
+    const next = text ?? draftRef.current
+    if (setRoomNote(noteKey, next, oldKey)) scheduleSharedProfileSave()
+    // Not stored (the browser store is full; safeSetItem has said so): still
+    // yours, so it is tried again on the next pause or blur.
+    else if (next.slice(0, ROOM_NOTE_MAX) !== getRoomNote(noteKey, oldKey) && next.trim()) dirtyRef.current = true
+  }, [noteKey, oldKey])
+  // Saved a moment after typing stops, and when this room's editor goes away.
+  useEffect(() => {
+    if (!dirtyRef.current) return
+    const t = setTimeout(() => commit(), 900)
+    return () => clearTimeout(t)
+  }, [draft, commit])
+  useEffect(() => () => commit(), [commit])
+  // A note changed elsewhere (another editor, another window, a Transfer):
+  // show it, unless you are in the middle of typing in THIS box.
+  useEffect(() => {
+    const on = () => {
+      if (dirtyRef.current && document.activeElement === boxRef.current) return
+      dirtyRef.current = false
+      setDraft(getRoomNote(noteKey, oldKey))
+    }
+    window.addEventListener(ROOM_NOTES_EVENT, on)
+    return () => window.removeEventListener(ROOM_NOTES_EVENT, on)
+  }, [noteKey, oldKey])
+  return (
+    <div className="genie-note">
+      <textarea className="genie-note-box" ref={boxRef} value={draft} maxLength={ROOM_NOTE_MAX} spellCheck={false}
+        aria-label={`Your notes about ${roomName}`} placeholder={`Your notes about ${roomName}…`}
+        onFocus={onEditing}
+        onChange={e => { dirtyRef.current = true; setDraft(e.target.value) }} onBlur={e => commit(e.currentTarget.value)}
+        // Keys typed here are yours: a macro key or the type-anywhere handler
+        // must not take them. Esc is let through, so it still closes the Maps
+        // window, and so are Ctrl+Tab and Ctrl+1–9 (switching character);
+        // stopping the rest at React's root keeps them from the document-level
+        // key handler.
+        onKeyDown={e => {
+          if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && (e.key === 'Tab' || /^[1-9]$/.test(e.key)))) return
+          e.stopPropagation()
+        }} />
+      <div className="genie-note-hint">
+        Saved as you type. Notes are yours, shared by all your characters, and go with Transfer (Room Notes).
+      </div>
+    </div>
+  )
+}
+
+/** One layer's entry in the legend: which mark to draw beside it, and its words. */
+export interface GraphLegendItem {
+  key:  string
+  mark: 'link' | 'link-cond' | 'beyond' | 'unknown' | 'painting' | 'lit'
+  name: string
+  desc: string
+}
+
+/** The small sample drawn beside a layer's legend entry. Each uses the SAME
+ *  classes as the layer on the map, so the sample can't drift from the thing. */
+function LegendMark({ mark }: { mark: GraphLegendItem['mark'] }) {
+  const box = { flexShrink: 0, alignSelf: 'center' as const }
+  if (mark === 'link' || mark === 'link-cond') return (
+    <svg width={14} height={10} style={box} aria-hidden="true">
+      <line className={`genie-graph-link${mark === 'link-cond' ? ' genie-graph-link--cond' : ''}`} x1={1} y1={5} x2={13} y2={5} />
+    </svg>
+  )
+  if (mark === 'beyond') return (
+    <svg width={14} height={14} style={box} aria-hidden="true">
+      <g className="genie-graph-beyond">
+        <rect className="genie-graph-beyond-frame" x={2} y={4} width={8} height={8} rx={1.5} />
+        <circle cx={10.5} cy={4} r={2.6} />
+      </g>
+    </svg>
+  )
+  if (mark === 'unknown') return (
+    <svg width={14} height={14} style={box} aria-hidden="true">
+      <rect className="genie-graph-unknown-frame" x={2} y={2} width={10} height={10} />
+      <path className="genie-graph-unknown-mark" transform="translate(7 7)" d="M-1.4,-1.3c0,-1.7 2.8,-1.7 2.8,0c0,1.1 -1.4,1 -1.4,2.1M0,2.3h0.01" />
+    </svg>
+  )
+  if (mark === 'lit') return (
+    <svg width={14} height={14} style={box} aria-hidden="true">
+      <rect className="genie-graph-tint" x={3} y={3} width={8} height={8} style={{ fill: 'var(--gx-find)' }} />
+    </svg>
+  )
+  // painting: a brush stroke of the map's own text colour, toned down
+  return (
+    <svg width={14} height={10} style={box} aria-hidden="true">
+      <path d="M1,7c3,-5 5,3 8,-2s3,1 4,-1" fill="none" strokeWidth={3} strokeLinecap="round"
+        style={{ stroke: 'color-mix(in srgb, var(--map-text, #ddd) 45%, var(--map-bg, #1a1a1a))' }} />
+    </svg>
+  )
+}
+
 export interface GenieOverlay {
   /** The player's room by the GAME's room number, when Lich knows it and the
    *  bridge maps it to one node. Replaces the title/description/exits matching
@@ -152,22 +370,65 @@ export interface GenieOverlay {
   links?:   readonly { from: number; to: number; conditional: boolean }[] | null
   /** Rooms Lich knows beyond this map: node id → how many hang off it. */
   beyond?:  Map<number, number> | null
+  /** The docked side panel (v1.2.0, Sekmeht: the floating kept card "gets
+   *  stuck where it's really hard to see behind it"; Da'Maps had a docked panel
+   *  with tabs). When given, the room you left-click and the legend are drawn
+   *  INTO `slot` (an element the Graph map lays out beside or under the map)
+   *  instead of floating over it, under Room and Legend tabs; ▤ opens and
+   *  closes it, and a left-click on a room opens it. */
+  panel?: { slot: HTMLElement | null; open: boolean; setOpen: (open: boolean) => void } | null
+  /** Which stored note belongs to a room (roomNotes.ts). With it, the side
+   *  panel has a Notes tab where the player types about the room it shows. */
+  noteKey?: (zone: GenieZone, node: GenieNode) => { key: string; old?: string } | null
+  /** The room's Lich room number and the game's own number(s), for the Room
+   *  tab's chips. Null: not matched to Lich's map (or no Lich map). */
+  roomIds?: (zone: GenieZone, node: GenieNode) => { lich: number; game: number[]; environment?: string | null; description?: string } | null
+  /** What the legend (▤) says beyond the map's own colours and lines (v1.2.0,
+   *  Sekmeht: "the legend should pertain to items selected"): which set of maps
+   *  is drawn, and one entry for each layer that is ON and has something on the
+   *  map on screen. A layer that is off, or draws nothing here, has no entry. */
+  legend?: { title: string; items: readonly GraphLegendItem[] } | null
+  /** Da'Maps is the set drawn: floors follow Damiza's rules (v1.2.0, Sekmeht).
+   *  A floor is a level with real rooms on it (one holding only doorways isn't
+   *  a floor); the ground floor comes first and is the one a map opens on; the
+   *  chips read "Ground, +1, −1"; and switching floors keeps the zoom and
+   *  position, because a map's floors share one set of coordinates (and her
+   *  paintings line up floor to floor). Off, the Genie rules stand: every
+   *  level is listed lowest first as "z: 0 1", and a map opens on its lowest. */
+  daFloors?: boolean
+  /** Which map set this is ("Da'Maps", "Genie Maps"): Graph settings' Drawn from. Named on the room card's map line. */
+  setName?: string
+  /** More side panel tabs, drawn by the host (Graph map: Found, Places), placed
+   *  between Notes and Legend. A tab that goes away falls back to Room. */
+  tabs?: { id: string; label: string; title: string; body: React.ReactNode }[]
+  /** Filled in by the map view, so the host's tabs can open a room on the map. */
+  api?: { current: GenieMapApi | null }
+  /** Go to this side panel tab, if the panel is open; a new seq is a new ask
+   *  (a Find just started: its Found list). */
+  showTab?: { id: string; seq: number }
+  /** A painted picture of the floor on screen (Da'Maps, v1.2.0), in map units:
+   *  drawn under everything else, only while its zone and level are showing. */
+  picture?: { href: string; x: number; y: number; w: number; h: number; zoneId: string; level: number } | null
+  /** Rooms with no Lich room matched to them: drawn with a dashed outline and
+   *  a "?" (v1.2.0, the way Da'Maps marks rooms Lich doesn't know). */
+  unknown?: ReadonlySet<number> | null
   /** Right-click on a room. Return true when handled (the Graph map sends
-   *  `;go2`); false falls through to the Genie walker. */
-  walkTo?:  (zone: GenieZone, node: GenieNode) => boolean
+   *  `;go2`, or starts a route that ends with a walk); false falls through to
+   *  the Genie walker. `loc` is where this map has placed you, which it knows
+   *  on a room Lich doesn't. The handler stops a walk under way itself. */
+  walkTo?:  (zone: GenieZone, node: GenieNode, loc: GenieMatch | null) => boolean
   /** Extra facts for a room's hover card, each a short label and its value
-   *  (drawn as a second labelled block under the Genie facts). */
-  hoverLines?: (zone: GenieZone, node: GenieNode) => { label: string; text: string }[]
+   *  (drawn as a second labelled block under the Genie facts). `full`: the
+   *  card is the kept-open one, so lists are given whole, not trimmed. */
+  hoverLines?: (zone: GenieZone, node: GenieNode, full?: boolean, pinned?: boolean) => { label: string; text: string; title?: string; quiet?: boolean; action?: CardAction; chips?: { text: string; title: string; run?: () => void }[]; chipsMore?: number; list?: CardItem[]; listMore?: number; listHead?: string; listOneColumn?: boolean; listInline?: boolean }[]
   /** What right-click does, when it isn't the Genie walk ("Lich walks you here…"). */
   walkHint?: (zone: GenieZone, node: GenieNode) => string | null
   /** Told which zone and level are showing, so the layers can be built for it. */
   onZone?:  (zoneId: string, level: number) => void
   /** Ask the view to show a zone (the world view's click). A new `seq` repeats the ask. */
   showZone?: { zoneId: string; seq: number } | null
-  /** Drawn inside the Graph map: no toolbar, subbar or footer of our own. The
-   *  zone list and navigation buttons are portaled into `navSlot` (the Graph
-   *  map's bar) once it exists. */
-  embedded?: boolean
+  /** Where the zone list and the navigation buttons are drawn: the host's
+   *  bar. This view has no toolbar or footer of its own. */
   navSlot?:  HTMLElement | null
 }
 
@@ -192,6 +453,8 @@ const MAX_SCALE = 6
 // position, which is the rect center. So arc endpoints are `(node.x,
 // node.y)`, NOT `(node.x + radius, node.y + radius)`.
 const NODE_SIZE = 8
+/** How close a room card may come to the map's edge, in px. */
+const CARD_PAD = 6
 const NODE_RADIUS = NODE_SIZE / 2
 
 // Label glyph offset. Genie's label drawing (MapForm.cs:1901–1924) sets
@@ -295,6 +558,20 @@ export type GenieMatch = { zone: GenieZone; node: GenieNode; isStub: boolean }
 // zone's .xml file. Pure — only depends on the node.
 function isStubNodeFn(n: GenieNode): boolean {
   return noteAliases(n.note).some(a => a.toLowerCase().endsWith('.xml'))
+}
+
+/** A floor's chip: Genie's bare number, or Da'Maps' "Ground", "+1", "-1" (as her view wrote them). */
+const floorChip = (z: number, da: boolean): string => (!da ? String(z) : z === 0 ? 'Ground' : z > 0 ? `+${z}` : String(z))
+
+/** The floors of a map, in the order they are offered. Genie's rule: every
+ *  level that has anything on it, lowest first. Da'Maps' rule (`da`): only
+ *  levels with real rooms, the ground floor (0) first, then the rest upward
+ *  from the lowest (her build's `genieLevels`). */
+function floorsOf(zone: GenieZone, da: boolean): number[] {
+  const s = new Set<number>()
+  for (const n of zone.nodes) if (!da || !isStubNodeFn(n)) s.add(n.z)
+  if (!s.size) s.add(0)
+  return [...s].sort((a, b) => (da ? (a === 0 ? -1 : b === 0 ? 1 : a - b) : a - b))
 }
 
 // B110: how many consecutive different-zone-but-low-confidence titles we hold
@@ -663,14 +940,12 @@ export function planGenieGoto(query: string, loc: GenieMatch | null, zones: Map<
       return { error: `#goto: "${query.trim()}" is on ${other.name}. #goto only walks within the map you're on (${zone.name}).` }
     }
   }
-  return { error: `#goto: no room on ${zone.name} has a note starting "${query.trim()}". Hover a room on the Genie map to see its notes.` }
+  return { error: `#goto: no room on ${zone.name} has a note starting "${query.trim()}". Point at a room on the Graph map to see its notes.` }
 }
 
 export default function GenieMapView({
   zones, roomTitle, roomDesc = '', roomExits, onSendCommand,
-  genieMapsDir, genieLoading, genieReady, genieProgress,
-  onPickGenieFolder, onClearGenieFolder, mapAnimations = false, persist,
-  managedMaps = null, usingManagedMaps = false, genieJob = null, onDownloadGenieMaps,
+  mapAnimations = false, persist,
   overlay,
 }: Props) {
   // The overlay's callbacks, read at call time (see GenieOverlay).
@@ -698,6 +973,22 @@ export default function GenieMapView({
   const [selectedId,    setSelectedId]    = useState<number | null>(null)
   const [hoveredId,     setHoveredId]     = useState<number | null>(null)
   const [tooltipPos,    setTooltipPos]    = useState<{ x: number; y: number } | null>(null)
+  // The room whose card is kept open (left-click), and where the pointer was.
+  const [kept, setKept] = useState<{ id: number; x: number; y: number } | null>(null)
+  // The side panel's Description fold: stays as you left it from room to room.
+  const [descOpen, setDescOpen] = useState(false)
+  const tooltipPosRef = useRef(tooltipPos)
+  tooltipPosRef.current = tooltipPos
+  const hoverCardRef = useRef<HTMLDivElement | null>(null)
+  const keptCardRef  = useRef<HTMLDivElement | null>(null)
+  const keptRef = useRef(kept)
+  keptRef.current = kept
+  // The docked side panel (Graph map): which tab it shows. The panel itself
+  // (open or closed, and where it sits) belongs to the Graph map.
+  // 'room' | 'notes' | 'legend', or one of the host's tabs (overlay.tabs).
+  const [panelTab, setPanelTab] = useState<string>('room')
+  const panelRef = useRef(overlay?.panel ?? null)
+  panelRef.current = overlay?.panel ?? null
   const [isDragging,    setIsDragging]    = useState(false)
   const [showLegend,    setShowLegend]    = useState(false)
   // Follow mode: when true, the camera keeps the current room centered
@@ -993,10 +1284,51 @@ export default function GenieMapView({
       return
     }
     setCurrentZoneId(zoneId)
-    const levels = z.nodes.map(n => n.z)
-    setCurrentLevel(levels.length ? Math.min(...levels) : 0)
+    // Genie's rule: the lowest level. Da'Maps': the ground floor (her maps of
+    // Shard and Riverhaven have floors below ground, and the lowest level
+    // opened the town on its sewers).
+    setCurrentLevel(floorsOf(z, !!overlayRef.current?.daFloors)[0])
   }
   const centerOnCurrentRef = useRef<() => void>(() => {})
+
+  // ── Opening a room (overlay.api.showRoom) ─────────────────────────────────
+  // The Graph map's Found and Places tabs: open the room's map on its floor,
+  // centred on it, selected (pinned path, the Room tab shows it). On another
+  // map or floor the switch happens first and the framing step below
+  // (frameNowRef) finishes the job, so the map's usual framing doesn't land on
+  // its middle room instead.
+  const pendingShowRef = useRef<{ zoneId: string; nodeId: number } | null>(null)
+  const selectAndCenterRef = useRef<(n: GenieNode) => void>(() => {})
+  selectAndCenterRef.current = (n: GenieNode) => {
+    setKept({ id: n.id, x: 0, y: 0 })
+    setSelectedId(n.id)
+    const svg = svgRef.current
+    const w = svg?.clientWidth, h = svg?.clientHeight
+    if (!w || !h) return
+    setTransform(prev => ({ ...prev, x: w / 2 - n.x * prev.scale, y: h / 2 - n.y * prev.scale }))
+  }
+  const showRoomRef = useRef<(zoneId: string, nodeId: number) => void>(() => {})
+  showRoomRef.current = (zoneId: string, nodeId: number) => {
+    const n = zones.get(zoneId)?.nodes.find(x => x.id === nodeId)
+    if (!n) return
+    setFollowPlayer(false)
+    if (zoneId === currentZoneId && n.z === currentLevel) { selectAndCenterRef.current(n); return }
+    pendingShowRef.current = { zoneId, nodeId }
+    setCurrentZoneId(zoneId)
+    setCurrentLevel(n.z)
+  }
+  // The host asked for a tab (a Find just started: Found). Only an open panel
+  // switches: opening a closed one would take map space nobody asked to give.
+  const tabAsk = overlay?.showTab
+  useEffect(() => {
+    if (tabAsk && overlayRef.current?.panel?.open) setPanelTab(tabAsk.id)
+  }, [tabAsk?.seq]) // eslint-disable-line react-hooks/exhaustive-deps -- a new seq is the ask
+  const api = overlay?.api
+  useEffect(() => {
+    if (!api) return
+    api.current = { showRoom: (zoneId, nodeId) => showRoomRef.current(zoneId, nodeId) }
+    return () => { api.current = null }
+  }, [api])
 
   const askedZone = overlay?.showZone?.zoneId, askedSeq = overlay?.showZone?.seq
   useEffect(() => {
@@ -1075,12 +1407,8 @@ export default function GenieMapView({
   const activeZone = currentZoneId ? zones.get(currentZoneId) : undefined
 
   // Levels available in the active zone (for the floor-select chips).
-  const zoneLevels = useMemo(() => {
-    if (!activeZone) return []
-    const s = new Set<number>()
-    for (const n of activeZone.nodes) s.add(n.z)
-    return [...s].sort((a, b) => a - b)
-  }, [activeZone])
+  const daFloors = !!overlay?.daFloors
+  const zoneLevels = useMemo(() => (activeZone ? floorsOf(activeZone, daFloors) : []), [activeZone, daFloors])
 
   // Nodes visible on the current floor — index by id for arc destination lookup.
   const visibleNodes = useMemo(() => {
@@ -1205,6 +1533,13 @@ export default function GenieMapView({
   // the map has a size (latest closure, so setSvgRef stays []-stable).
   const frameNowRef = useRef<() => void>(() => {})
   frameNowRef.current = () => {
+    // A room asked for (showRoom): centre on it and select it.
+    const p = pendingShowRef.current
+    if (p && p.zoneId === currentZoneId) {
+      pendingShowRef.current = null
+      const n = zones.get(p.zoneId)?.nodes.find(x => x.id === p.nodeId)
+      if (n && n.z === currentLevel) { selectAndCenterRef.current(n); return }
+    }
     const playerHere = currentLocation
       && currentLocation.zone.id === currentZoneId
       && currentLocation.node.z === currentLevel
@@ -1215,7 +1550,14 @@ export default function GenieMapView({
   useEffect(() => {
     const key = `${currentZoneId}:${currentLevel}`
     if (lastFitRef.current === key) return
+    // Da'Maps: another floor of the SAME map keeps the zoom and position (the
+    // floors are drawn in the same place; Kaesken: re-framing each floor
+    // "jumped about"). Your own floor is still centred on you, below.
+    const sameMap = lastFitRef.current.slice(0, lastFitRef.current.lastIndexOf(':')) === currentZoneId
     lastFitRef.current = key
+    const onMyFloor = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.z === currentLevel
+    // (A room asked for on another floor is still framed: showRoom.)
+    if (daFloors && sameMap && !onMyFloor && !pendingShowRef.current) return
     // Wait a frame so the SVG has its layout dimensions.
     const t = setTimeout(() => {
       // Still no size (the map view just mounted, e.g. coming from the Graph
@@ -1245,7 +1587,7 @@ export default function GenieMapView({
       frameNowRef.current()
     }, 0)
     return () => clearTimeout(t)
-  }, [currentZoneId, currentLevel, fitToView, centerOnCurrent, currentLocation])
+  }, [currentZoneId, currentLevel, fitToView, centerOnCurrent, currentLocation, daFloors])
 
   // Follow-the-player: when in follow mode, every walk re-centers the
   // viewport on the current room. useLayoutEffect (not useEffect) so the
@@ -1449,6 +1791,7 @@ export default function GenieMapView({
 
   const onMouseDown = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     if (e.button !== 0) return
+    downAtRef.current = { x: e.clientX, y: e.clientY }
     dragRef.current = { ox: e.clientX, oy: e.clientY, tx: transform.x, ty: transform.y }
     setIsDragging(true)
     // Manual drag disables follow-mode so the camera doesn't snap back
@@ -1553,7 +1896,22 @@ export default function GenieMapView({
       setFollowPlayer(false)
       return
     }
-    // Regular node: toggle the pinned path. Same-node click clears.
+    // Regular node: toggle the pinned path. Same-node click clears. The
+    // room's card stays open with the pin (read through a ref: this callback
+    // is a dep of the room layer and must keep its identity, pitfall #106).
+    nodeClickedRef.current = true
+    const at = tooltipPosRef.current
+    const panel = panelRef.current
+    if (panel) {
+      // Docked panel: the room is shown in the panel, which opens (on Room)
+      // if it was closed; an open panel stays on the tab you were reading, so
+      // clicking from room to room on Notes stays on Notes. Clicking the same
+      // room again lets go of it, but only while the panel is open to show
+      // that: with it closed, the click opens it on that room.
+      const was = keptRef.current?.id === node.id && panel.open
+      setKept(was ? null : { id: node.id, x: at?.x ?? 0, y: at?.y ?? 0 })
+      if (!panel.open) { setPanelTab('room'); panel.setOpen(true) }
+    } else setKept(k => (k?.id === node.id || !at ? null : { id: node.id, x: at.x, y: at.y }))
     setSelectedId(prev => prev === node.id ? null : node.id)
   }, [isStubNode, sourceFileToZoneId, zones, activeZone])
 
@@ -1599,15 +1957,21 @@ export default function GenieMapView({
   const onNodeContextMenu = useCallback((node: GenieNode, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    walkToNode(node)
+  }, [])
+  // The walk itself: right-click on a room, and the Room tab's Walk here
+  // button and alias links. Reads its inputs from the ref, so its identity
+  // (and the room layer's, pitfall #106) never changes.
+  const walkToNode = useCallback((node: GenieNode) => {
     const { activeZone: zone, currentLocation: loc, currentZoneId: zoneId, sendWalkPath: walk } =
       walkCtxRef.current
-    // Graph map: Lich walks it (`;go2`) when it knows the room. That works from
-    // anywhere, so it is asked before the "are you on this map" checks below.
-    // A Genie walk already running is stopped: two walkers must not both steer.
-    if (zone && overlayRef.current?.walkTo?.(zone, node)) {
-      if (walkApiRef.current?.status) walkApiRef.current.stop()
-      return
-    }
+    // Graph map: Lich walks it (`;go2`) when it knows the room, and a room it
+    // doesn't know gets a route (go2 to the nearest room it does, then the
+    // walker). That works from anywhere, so it is asked before the "are you on
+    // this map" checks below. Whatever it starts stops a walk already under
+    // way itself (the route runner does); stopping one HERE, after the call,
+    // would stop a route whose first leg is a walk.
+    if (zone && overlayRef.current?.walkTo?.(zone, node, loc)) return
     if (!loc) return
     if (loc.zone.id !== zoneId) return
     if (loc.node.id === node.id) return
@@ -1638,6 +2002,59 @@ export default function GenieMapView({
     setHoveredId(null)
     setTooltipPos(null)
   }, [])
+
+  // The kept card closes when you click its room again, on ✕, on Esc, on a
+  // click on empty map, and when the map or floor on screen changes. It is NOT
+  // tied to the pin: the pin clears itself the moment its room is where you
+  // stand, so a card tied to it could never be kept for your own room, and it
+  // closed as you arrived at a room you had walked to (Sekmeht: "I'd like my
+  // own room to be able to be clicked too"). Esc is consumed, so it can't also
+  // close the Maps window behind (pitfall #141); a card in a hidden tab has no
+  // layout box and leaves Esc alone.
+  useEffect(() => { setKept(null) }, [currentZoneId, currentLevel])
+  const keptOpen = !!kept
+  useEffect(() => {
+    if (!keptOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      // (A docked panel has no floating card: keptCardRef is empty, so Esc is
+      // left for the Maps window.)
+      if (e.key !== 'Escape' || e.defaultPrevented || !keptCardRef.current?.offsetParent) return
+      e.preventDefault()
+      setKept(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [keptOpen])
+  // A click on the map that wasn't on a room and wasn't the end of a drag.
+  const nodeClickedRef = useRef(false)
+  const downAtRef = useRef<{ x: number; y: number } | null>(null)
+  const onMapClick = useCallback((e: React.MouseEvent) => {
+    if (nodeClickedRef.current) { nodeClickedRef.current = false; return }
+    const d = downAtRef.current
+    if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return
+    // With the docked panel the room stays selected until you click it again:
+    // nothing is covering the map, so there is nothing to click away.
+    if (!panelRef.current) setKept(null)
+  }, [])
+
+  // Room card placement. The card's height is only known once it has rendered,
+  // so each is measured here, before paint, and moved to fit inside the map:
+  // under the pointer when there is room, else above it, else as low as fits.
+  // No deps on purpose (it must follow every render that could change a
+  // card's content); it does nothing unless a card is on screen, and it writes
+  // a style only when the answer changed.
+  useLayoutEffect(() => {
+    const canvasH = svgRef.current?.clientHeight
+    if (!canvasH) return
+    for (const el of [hoverCardRef.current, keptCardRef.current]) {
+      if (!el) continue
+      const y = Number(el.dataset.y), h = el.offsetHeight
+      const below = y + 12, above = y - 12 - h
+      const top = below + h <= canvasH - CARD_PAD ? below : above >= CARD_PAD ? above : Math.max(CARD_PAD, canvasH - CARD_PAD - h)
+      const css = `${Math.round(top)}px`
+      if (el.style.top !== css) el.style.top = css
+    }
+  })
 
   // Hovered node lookup for the tooltip body.
   const hoveredNode = useMemo(
@@ -1692,7 +2109,7 @@ export default function GenieMapView({
   // early-return guards below, or the hook count changes between renders and
   // React throws error #310 ("Rendered more hooks than during the previous
   // render"). This file's hook order is load-bearing — please keep new hooks
-  // above the `if (!genieMapsDir) ...` early returns.
+  // above the Render section (which had early returns until v1.2.0).
   //
   // `vectorEffect="non-scaling-stroke"` tells SVG to keep stroke widths
   // constant in screen space regardless of the parent transform's scale,
@@ -2439,7 +2856,46 @@ export default function GenieMapView({
   // hover, pin and walk still land on the room underneath. Nothing here
   // animates. With no overlay all three are null.
   const ov = overlay && overlay.zoneId === currentZoneId ? overlay : undefined
-  const ovLinks = ov?.links, ovTints = ov?.tints, ovBeyond = ov?.beyond, ovFade = !!ov?.fade
+  const ovLinks = ov?.links, ovTints = ov?.tints, ovBeyond = ov?.beyond, ovFade = !!ov?.fade, ovUnknown = ov?.unknown
+  // The floor's painting: ONE <image>, its own memo, so a room change or a
+  // hover never rebuilds it. It never takes pointer events and never animates.
+  // Its own zone and floor only: the host clears a picture one render after
+  // the zone changes, and two ground floors share a level.
+  const ovPicture = ov?.picture && ov.picture.zoneId === currentZoneId && ov.picture.level === currentLevel ? ov.picture : null
+  const graphPicture = useMemo(() => ovPicture && (
+    <image href={ovPicture.href} x={ovPicture.x} y={ovPicture.y} width={ovPicture.w} height={ovPicture.h}
+      preserveAspectRatio="none" pointerEvents="none" />
+  ), [ovPicture])
+  // Rooms over a painting (Damiza's rule, from the Da'Maps view of v1.1.2): a
+  // grey square can sink into grey stone, so every room gets a dark rim under
+  // it and a pale edge on top. It reads on light pavement and dark roofs
+  // alike, on the picture as painted and on its brightened light-theme copy,
+  // and nothing changes on a floor with no picture. Three <path>s for the
+  // whole floor, beside the room layer, so `nodeRects` is not rebuilt when a
+  // picture arrives (pitfall #106). Doorways to other maps keep their own
+  // dashed edge. The colours are fixed on purpose: they sit on a painted
+  // picture, whose colours are fixed too (Principle #4's baked-art exception).
+  const hasPicture = !!ovPicture
+  const graphOnArt = useMemo(() => {
+    if (!hasPicture) return null
+    const sq = (n: GenieNode) => `M${n.x - NODE_RADIUS},${n.y - NODE_RADIUS}h${NODE_SIZE}v${NODE_SIZE}h${-NODE_SIZE}z`
+    let all = '', plain = '', filled = ''
+    for (const n of visibleNodes) {
+      all += sq(n)
+      if (isStubNode(n)) continue
+      if (n.color) filled += sq(n); else plain += sq(n)
+    }
+    if (!all) return null
+    return {
+      rim: <path d={all} className="genie-on-art-rim" vectorEffect="non-scaling-stroke" pointerEvents="none" />,
+      edge: (
+        <g pointerEvents="none">
+          {plain && <path d={plain} className="genie-on-art-edge" vectorEffect="non-scaling-stroke" />}
+          {filled && <path d={filled} className="genie-on-art-edge genie-on-art-edge--fill" vectorEffect="non-scaling-stroke" />}
+        </g>
+      ),
+    }
+  }, [hasPicture, visibleNodes, isStubNode])
   const graphLinks = useMemo(() => {
     if (!ovLinks?.length) return null
     let plain = '', cond = ''
@@ -2510,10 +2966,36 @@ export default function GenieMapView({
     return marks.length ? <g pointerEvents="none">{marks}</g> : null
   }, [ovBeyond, visibleById])
 
+  // Rooms Lich doesn't know (v1.2.0). THREE paths for the whole zone, however
+  // many rooms: every dashed outline in one, and the "?"s in two (a dark
+  // under-stroke, then the mark, so it reads on a red room and a pale one).
+  // Drawn as shapes, never as the "?" character: text inside the zoomed map is
+  // re-shaped on every zoom step (pitfall #204).
+  const graphUnknown = useMemo(() => {
+    if (!ovUnknown?.size) return null
+    let frames = '', marks = ''
+    for (const id of ovUnknown) {
+      const n = visibleById.get(id)
+      if (!n) continue
+      frames += `M${n.x - NODE_RADIUS - 1},${n.y - NODE_RADIUS - 1}h${NODE_SIZE + 2}v${NODE_SIZE + 2}h${-NODE_SIZE - 2}z`
+      // The hook of the "?", then its dot (a zero-length line with round caps).
+      marks += `M${n.x - 1.4},${n.y - 1.3}c0,-1.7 2.8,-1.7 2.8,0c0,1.1 -1.4,1 -1.4,2.1M${n.x},${n.y + 2.3}h0.01`
+    }
+    if (!frames) return null
+    return (
+      <g pointerEvents="none">
+        <path d={frames} className="genie-graph-unknown-frame" vectorEffect="non-scaling-stroke" />
+        <path d={marks} className="genie-graph-unknown-mark genie-graph-unknown-mark--under" />
+        <path d={marks} className="genie-graph-unknown-mark" />
+      </g>
+    )
+  }, [ovUnknown, visibleById])
+
   // Selected-room outline — a single overlay <rect> drawn on top of
   // nodeRects. Re-renders only when `selectedId` or the underlying node
   // moves, not on every walk step.
   const selectedNode = selectedId != null ? visibleById.get(selectedId) : undefined
+  const keptNode = kept ? visibleById.get(kept.id) : undefined
   const selectedIndicator = selectedNode && (
     <rect
       x={selectedNode.x - NODE_RADIUS}
@@ -2720,104 +3202,401 @@ export default function GenieMapView({
     </g>
   )
 
-  // ── Render guards ──────────────────────────────────────────────────────
-  if (!genieMapsDir) {
-    return (
-      <div className="map-canvas-wrap">
-        {/* First-run setup (v1.0.2): a newcomer doesn't know what "Genie maps"
-            are, so this screen says what they get and offers ONE obvious
-            action. Downloading sets the shared folder (MapPanel), and the map
-            loads straight from it. Using an existing Genie folder is the quiet
-            second choice, for players who already run Genie. */}
-        <div className="map-empty genie-setup">
-          <div className="map-empty-icon">🗺</div>
-          <div className="map-empty-msg genie-setup-title">Set up Genie Maps</div>
-          <div className="genie-setup-what">
-            A map of DragonRealms that follows you as you move.
-            <br />
-            Right-click any room to walk there.
-          </div>
-          <button className="map-btn map-btn--primary genie-setup-btn" onClick={onDownloadGenieMaps}
-            disabled={!!genieJob || !onDownloadGenieMaps}
-            title="Download the Genie maps from GitHub into Lichborne's own folder and open the map">
-            {genieJob ? busyText('Downloading', genieJob) : '⇩ Download and set up Genie maps'}
-          </button>
-          <div className="genie-setup-note">
-            {genieJob
-              ? 'The map opens as soon as it finishes.'
-              : <>
-                  About 4 MB, from the Genie maps team at{' '}
-                  {/* Opened in the system browser via openUrl (the About dialog's pattern):
-                      main has no window-open handler, so a bare target=_blank would
-                      open an Electron window inside Lichborne (B525). */}
-                  <a href={GENIE_MAPS_REPO} onClick={e => { e.preventDefault(); window.api.openUrl(GENIE_MAPS_REPO) }}>github.com/GenieClient/Maps</a>.
-                  {' '}Get the latest any time with ↻ Refresh maps on the map toolbar.
-                </>}
-          </div>
-          {!genieJob && (
-            <button className="genie-setup-alt" onClick={onPickGenieFolder}
-              title="Use a Genie maps folder you already have, such as Genie's own Maps folder">
-              Already use Genie? Pick its Maps folder instead…
-            </button>
-          )}
-        </div>
-      </div>
-    )
-  }
+  // ── Render ───────────────────────────────────────────────────────────
+  // No early returns: the host (the Graph map) mounts this view only once a
+  // set of maps is loaded, and shows its own screen until then. The stand-
+  // alone setup, loading and "no zones" screens went with the Genie Maps
+  // mode (v1.2.0). Keep every hook above this line all the same.
 
-  if (genieLoading) {
-    return (
-      <div className="map-canvas-wrap">
-        <div className="map-overlay">
-          <span className="map-loading">
-            Loading Genie maps{genieProgress ? ` (${genieProgress.loaded}/${genieProgress.total})` : '…'}
+  // ── The legend's content ────────────────────────────────────────────────
+  // One function, drawn in the floating box (no side panel) or in the docked
+  // panel's Legend tab. Built only when it is shown.
+  const renderLegendBody = () => (
+    <div className="genie-legend">
+    {/* Layout pattern for every row: swatch / icon on the left, all
+        text in a single flex-1 column on the right. Putting name +
+        description inside one container lets the text reflow as one
+        wrapped block instead of fighting each other as siblings. */}
+
+    {/* Which set of maps this is (Graph map): the legend is about
+        the map on screen, and the two sets are different maps. */}
+    {overlay?.legend && (
+      <div className="genie-legend-set">
+        {overlay.legend.title}
+      </div>
+    )}
+    {/* Room colors */}
+    {zoneColors.length > 0 && (
+      <>
+        <div className="genie-legend-head">
+          Room colors
+        </div>
+        {zoneColors.map(color => {
+          const entry = COLOR_LEGEND[color]
+          return (
+            <div key={color} className="genie-legend-row">
+              <span className="genie-legend-swatch" style={{ background: color }} />
+              <span className="genie-legend-text">
+                <span className="genie-legend-name">{entry?.name}</span>
+                <span className="genie-legend-desc"> — {entry?.desc}</span>
+              </span>
+            </div>
+          )
+        })}
+      </>
+    )}
+
+    {/* Arc colors */}
+    {arcCategories.length > 0 && (
+      <>
+        <div className="genie-legend-head">
+          Arc types
+        </div>
+        {arcCategories.map(cat => (
+          <div key={cat} className="genie-legend-row">
+            <svg width={14} height={10} className="genie-legend-mark">
+              <line x1={1} y1={5} x2={13} y2={5} stroke={ARC_COLOR_VAR[cat]} strokeWidth={1.5} />
+            </svg>
+            <span className="genie-legend-text">
+              <span className="genie-legend-name">
+                {cat === 'cardinal' ? 'Cardinal' : cat === 'climb' ? 'Climb' : 'Go / Door / Up / Down'}
+              </span>
+              <span className="genie-legend-desc">
+                {cat === 'cardinal' ? ' — north/south/east/west/etc.'
+                : cat === 'climb'    ? ' — ladders, stairs, climb exits'
+                :                       ' — go-target rooms (doors, portals)'}
+              </span>
+            </span>
+          </div>
+        ))}
+      </>
+    )}
+
+    {/* Cross-zone stub marker */}
+    {hasStubs && (
+      <>
+        <div className="genie-legend-head">
+          Cross-zone exits
+        </div>
+        <div className="genie-legend-row">
+          <svg width={14} height={14} className="genie-legend-mark">
+            <rect x={2} y={2} width={10} height={10} fill="none"
+                  stroke="var(--map-arc-special, #ffb74d)" strokeWidth={1} strokeDasharray="2 1.5" />
+            <text x={7} y={11} fontSize={9} fill="var(--map-arc-special, #ffb74d)" textAnchor="middle">↗</text>
+          </svg>
+          <span className="genie-legend-text genie-legend-desc">
+            Left-click: switch to that zone · Right-click: walk to boundary
           </span>
         </div>
-      </div>
-    )
-  }
+      </>
+    )}
 
-  if (!genieReady || zones.size === 0) {
-    return (
-      <div className="map-canvas-wrap">
-        <div className="map-empty">
-          <div className="map-empty-icon">🗺</div>
-          <div className="map-empty-msg">No zones loaded</div>
-          <div className="map-empty-sub">
-            Folder: <code>{genieMapsDir}</code>
-            <br />
-            No <code>.xml</code> files were parsed.
+    {/* Room glyphs — small icons rendered ON the rect for
+        specific gathering categories. Listed only when those
+        rooms actually appear on the current floor (same
+        contextual gating as the color/arc sections). */}
+    {(() => {
+      const showPickaxe = visibleNodes.some(n => n.color === '#993300')
+      const showAxe     = visibleNodes.some(n => n.color === '#008000')
+      if (!showPickaxe && !showAxe) return null
+      return (
+        <>
+          <div className="genie-legend-head">
+            Room glyphs
           </div>
-          <div className="genie-maps-actions">
-            <button className="map-btn map-btn--primary" onClick={onDownloadGenieMaps}
-              disabled={!!genieJob || !onDownloadGenieMaps}
-              title={usingManagedMaps
-                ? 'Get a fresh copy of the Genie maps from GitHub. The whole folder is replaced'
-                : "Download the Genie maps from GitHub into Lichborne's own folder and use them"}>
-              {genieJob
-                ? busyText(usingManagedMaps ? 'Refreshing' : 'Downloading', genieJob)
-                : usingManagedMaps ? '↻ Refresh maps' : '⇩ Download Genie maps'}
-            </button>
-            <button className="map-btn" onClick={onPickGenieFolder}>
-              📁 Pick a different folder…
-            </button>
-          </div>
+          {showPickaxe && (
+            <div className="genie-legend-row">
+              <svg width={12} height={12} viewBox="-3 -3 6 6" className="genie-legend-mark" aria-hidden="true">
+                <ToolIcon kind="pickaxe" x={0} y={0} color="var(--map-text, #ddd)" />
+              </svg>
+              <span className="genie-legend-text">
+                <span className="genie-legend-name">Pickaxe</span>
+                <span className="genie-legend-desc"> — Mining room</span>
+              </span>
+            </div>
+          )}
+          {showAxe && (
+            <div className="genie-legend-row">
+              <svg width={12} height={12} viewBox="-3 -3 6 6" className="genie-legend-mark" aria-hidden="true">
+                <ToolIcon kind="axe" x={0} y={0} color="var(--map-text, #ddd)" />
+              </svg>
+              <span className="genie-legend-text">
+                <span className="genie-legend-name">Axe</span>
+                <span className="genie-legend-desc"> — Lumberjacking room</span>
+              </span>
+            </div>
+          )}
+        </>
+      )
+    })()}
+
+    {/* Graph map: one entry per layer that is on and draws something
+        on this map (Lich links, rooms beyond the map, "?" rooms, the
+        painting, what Find lit). Off, or nothing here: no entry. */}
+    {!!overlay?.legend?.items.length && (
+      <>
+        <div className="genie-legend-head">
+          Layers
         </div>
-      </div>
-    )
+        {overlay.legend.items.map(it => (
+          <div key={it.key} className="genie-legend-row">
+            <LegendMark mark={it.mark} />
+            <span className="genie-legend-text">
+              <span className="genie-legend-name">{it.name}</span>
+              <span className="genie-legend-desc"> — {it.desc}</span>
+            </span>
+          </div>
+        ))}
+      </>
+    )}
+    </div>
+  )
+
+  // ── The room card ───────────────────────────────────────────────────────
+  // One function, drawn twice: at the pointer while you hover a room, and for
+  // the room you left-clicked, where it stays open (`keep`): every item listed,
+  // scrollable, and it takes the pointer, so a long list can be read (Sekmeht:
+  // "Here: … and 4 more" had no way to see the four).
+  const renderRoomCard = (cardNode: GenieNode, posIn: { x: number; y: number } | null, keep: boolean, docked = false) => {
+    const pos = posIn ?? { x: 0, y: 0 }
+      const stub        = isStubNode(cardNode)
+      const stubXml     = stub ? noteAliases(cardNode.note).find(a => a.toLowerCase().endsWith('.xml')) : undefined
+      const stubTarget  = stubXml ? sourceFileToZoneId.get(stubXml.toLowerCase()) : undefined
+      const stubZone    = stubTarget ? zones.get(stubTarget) : undefined
+      const aliasNotes  = noteAliases(cardNode.note).filter(a => !a.toLowerCase().endsWith('.xml'))
+      const colorEntry  = cardNode.color ? COLOR_LEGEND[cardNode.color] : undefined
+      const exitsLine   = cardNode.arcs
+        .filter(a => a.exit || a.move)
+        .map(a => a.exit || a.move)
+        .filter((v, i, arr) => arr.indexOf(v) === i)
+        .join(', ')
+      // Tooltip is anchored at the cursor + (12, 12), but on a small
+      // panel (or near a canvas edge) that ideal position can push
+      // it outside the canvas bounds. Strategy:
+      //   1. Cap the tooltip's max width to the available canvas
+      //      space (minus padding) — on narrow panels the tooltip
+      //      shrinks so its content wraps tighter rather than
+      //      overflowing.
+      //   2. Flip to the opposite side of the cursor when the ideal
+      //      position would still overflow.
+      //   3. Clamp the final position so even when canvas < ideal
+      //      tooltip width, the tooltip is pinned inside the canvas.
+      // Heights are harder — content is variable and we don't
+      // measure it — so we use a conservative estimate for the flip
+      // decision and don't clamp the bottom edge (lets tall tooltips
+      // run past on extreme cases rather than truncating content).
+      const TT_MAX_W = 320
+      const TT_MIN_W = 80
+      const EDGE_PAD = CARD_PAD
+      const canvas   = svgRef.current
+      const canvasW  = canvas?.clientWidth  ?? Number.POSITIVE_INFINITY
+      const canvasH  = canvas?.clientHeight ?? Number.POSITIVE_INFINITY
+      const ttW = Math.max(TT_MIN_W, Math.min(TT_MAX_W, canvasW - 2 * EDGE_PAD))
+      const flipX = pos.x + 12 + ttW > canvasW
+      const idealLeft = flipX ? pos.x - 12 - ttW : pos.x + 12
+      // Clamp left so the card stays inside the canvas regardless of cursor
+      // position. `top` here is only where it starts: the card's real height
+      // isn't known until it has rendered, so the layout effect above ("Room
+      // card placement") measures it and moves it to fit. It used to be placed
+      // by a guessed height, and a card taller than the guess (the Lich, Here
+      // and Beyond rows made most of them taller) ran off the bottom of the
+      // map and was cut (Sekmeht).
+      const left = Math.max(EDGE_PAD, Math.min(idealLeft, canvasW - ttW - EDGE_PAD))
+      const top  = Math.max(EDGE_PAD, pos.y + 12)
+      const maxH = Number.isFinite(canvasH) ? Math.max(60, canvasH - 2 * EDGE_PAD) : undefined
+      // The card has three blocks, split by hairlines (Sekmeht, v1.1.0: it
+      // read as "a blob of text"): the Genie facts, Lich's facts (Graph
+      // map only), and what a click does. Facts are a two-column grid, a
+      // small muted label beside its value, so the eye can scan the labels.
+      // The same facts on every card (Sekmeht): the hover card is the
+      // reference, and pinning a room puts that same card beside the map. Only
+      // what needs a click (Show all, Clear finds, the links) is pinned-only.
+      const lichFacts = activeZone ? overlay?.hoverLines?.(activeZone, cardNode, true, keep) ?? [] : []
+      // Graph map: right-click may be Lich's `;go2`, which works from
+      // anywhere, so its hint shows even when you aren't on this map.
+      const graphHint = activeZone && !stub ? overlay?.walkHint?.(activeZone, cardNode) ?? null : null
+      const onThisMap = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.id !== cardNode.id
+      // For the docked Room tab: the room's numbers, and whether a walk can start.
+      const ids = activeZone && !stub ? overlay?.roomIds?.(activeZone, cardNode) ?? null : null
+      // The hover card can't be pointed into: its chips are plain labels.
+      const still = !docked && !keep
+      const isHere = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.id === cardNode.id
+      const canWalk = !isHere && (!!graphHint || onThisMap)
+      const clicks: [string, string][] = graphHint
+        ? [['Left-click', keep ? 'close this card' : overlay?.panel ? 'pin path, show in the side panel' : 'pin path, keep this card open'], ['Right-click', graphHint]]
+        : !onThisMap ? (stub ? [] : [['Left-click', keep ? 'close this card' : overlay?.panel ? 'show in the side panel' : 'keep this card open']])
+        : stub ? [['Left-click', `go to ${stubZone?.name ?? stubXml ?? 'next zone'}`], ['Right-click', 'walk to boundary']]
+        : [['Left-click', keep ? 'close this card' : overlay?.panel ? 'pin path, show in the side panel' : 'pin path, keep this card open'], ['Right-click', 'walk here']]
+      return (
+        <div className={docked ? 'genie-card genie-card--docked' : `genie-card${keep ? ' genie-card--kept' : ''}`}
+          ref={docked ? undefined : keep ? keptCardRef : hoverCardRef} data-y={docked ? undefined : pos.y}
+          style={docked ? undefined : { left, top, maxWidth: ttW, maxHeight: maxH, fontSize: PANEL_FONT }}>
+          {keep && !docked && (
+            <button type="button" className="genie-card-x" onClick={() => setKept(null)} aria-label="Close this card"
+              title="Close this card. The pinned path stays; click the room again to unpin it.">✕</button>
+          )}
+          {/* Room name, drawn as the game window draws one, then the map. */}
+          {cardNode.name ? <RoomNameLine name={cardNode.name} /> : <div className="genie-card-title">(unnamed room)</div>}
+          {/* The map, then the room's numbers as one row of chips, the same on
+              the hover card and in the side panel (the hover card used to say
+              "Genie room 377" here and "room 795 · game room 10067" in a
+              Lich row). On the hover card they can't be clicked. */}
+          <div className="genie-card-sub">Map {cardNode.zoneId || '?'} · {cardNode.zoneName || '?'}{overlay?.setName && <> · <span className="genie-card-set">{overlay.setName}</span></>}</div>
+          {/* The room's description from Lich's map, folded (Sekmeht), in the
+              side panel only: the hover card is tall enough. Controlled, so a
+              re-render or another room keeps it as you left it. */}
+          {docked && ids?.description && (
+            <details className="genie-desc" open={descOpen}
+              onToggle={e => setDescOpen((e.currentTarget as HTMLDetailsElement).open)}>
+              <summary title="The game's description of this room, as Lich's map stores it">Description</summary>
+              <p>{ids.description}</p>
+            </details>
+          )}
+          {/* Lich, Genie, Game: Lich first, because this is a Lich-first
+              client (Sekmeht). An unmatched room keeps Lich's place with a
+              dashed "Lich ?". A cross-zone exit marker isn't a room: no row. */}
+          {!stub && <div className="genie-ids">
+            {ids ? (
+              <RoomIdChip still={still} key={`lich-${ids.lich}`} kind="lich" label="Lich" value={ids.lich}
+                title={`Lich's room number, the one its scripts use: ;go2 ${ids.lich} walks here from anywhere.`} />
+            ) : overlay?.roomIds ? (
+              <span className="genie-id genie-id--none" title="Not matched to a room on Lich's map. Lich may still have it: when two rooms fit equally well, neither is picked.">
+                <span className="genie-id-k">Lich</span><span className="genie-id-v">?</span>
+              </span>
+            ) : null}
+            {/* The Genie room id (Sekmeht). On Damiza's maps it is her map's
+                room number, which is Genie's for every room the two share
+                (measured: 12,729 of 12,749); the rooms she added have new ones. */}
+            <RoomIdChip still={still} key={`map-${cardNode.zoneId}-${cardNode.id}`} kind="map" label="Genie" value={cardNode.id}
+              title={daFloors
+                ? `The Genie room id: this room's number on Damiza's map, the same as Genie's for every room taken from Genie's maps (a room she added has a number of its own). On this map, #goto ${cardNode.id} walks here.`
+                : `The Genie room id: this room's number on Genie's map ${cardNode.zoneId}. On this map, #goto ${cardNode.id} walks here.`} />
+            {ids?.game.slice(0, 2).map(g => (
+              <RoomIdChip still={still} key={`game-${g}`} kind="game" label="Game" value={g}
+                title="The game's own room number (Simutronics'), the one shown with the game's room-number flag and stored in Lich's map." />
+            ))}
+          </div>}
+          {docked && (
+            <>
+              {/* Not in your own room: the panel's heading already says
+                  "You are here" (Sekmeht). */}
+              {!stub && !isHere && (
+                <div className="genie-walk">
+                  <button type="button" className="genie-walk-btn" disabled={!canWalk}
+                    onClick={() => walkToNode(cardNode)}
+                    title={!canWalk ? 'Walking here needs you to be on this map (or connected through Lich, which walks from anywhere).'
+                      // How it walks lives in the tooltip, not beside the button
+                      // (Sekmeht: the button is what matters).
+                      : `Walk to this room, the same as right-clicking it on the map: ${graphHint ?? 'step by step along the map'}.`}>
+                    Walk here ▸
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Stub: amber callout naming where the boundary leads. What a
+              click does is in the last block, with the other hints. */}
+          {stub && (
+            <div className="genie-card-stub">
+              ↗ Cross-zone exit{stubZone ? ` → ${stubZone.name}` : stubXml ? ` → ${stubXml}` : ''}
+            </div>
+          )}
+
+          {/* ONE grid for all three blocks, so every value starts at the
+              same column; a hairline row (spanning both columns) sits
+              between blocks. Blocks: the Genie facts (Type: the Genie maps
+              team's colour convention; Aliases: note-field names that aren't
+              xml stub markers; Exits: from the room's arcs, hidden ones too),
+              Lich's facts (Graph map), and what a click does (left-click
+              pins a path or opens the next zone from a stub; right-click
+              walks; pinning never moves the view across zones, arriving does). */}
+          {(() => {
+            const genie: [string, React.ReactNode, { title?: string; quiet?: boolean }?][] = []
+            if (colorEntry) genie.push(['Type', <>
+              <span className="genie-card-swatch" style={{ background: cardNode.color }} />
+              {colorEntry.name}<span className="genie-card-muted"> · {colorEntry.desc}</span>
+            </>])
+            // Genie aliases and Lich tags are one kind of thing (the word a
+            // map's walk command knows a room by: #goto for Genie, ;go2 for
+            // Lich), so they share one look (Sekmeht): a chip each, a link where
+            // a click can act. On the hover card they are plain chips.
+            // Placed just under Lich tags (Sekmeht), with the other words.
+            const aliasRow: [string, React.ReactNode, { title?: string; quiet?: boolean }?] | null = aliasNotes.length === 0 ? null : ['Genie aliases', (
+              <WordChips still={still} chips={aliasNotes.map(a => ({
+                text: a,
+                // An alias walks you here, which is what typing `#goto <alias>`
+                // does (it works from other maps too when Lich is walking).
+                run: canWalk && !still ? () => walkToNode(cardNode) : undefined,
+                title: isHere ? `You are here. From elsewhere on this map, #goto ${a} walks you back.`
+                  : canWalk ? `Walk here. Typing #goto ${a} does the same when you are on this map.`
+                  : `#goto ${a} walks here when you are on this map.`,
+              }))} />
+            ), { title: "This room's aliases on Genie's maps: the words #goto knows it by. On this map, #goto <alias> walks here." }]
+            // Indoors, outdoors or aboard a ship (Damiza's Da'Maps showed it),
+            // from Lich's map: right above Exits, because it is read from the
+            // room's exits line (mapTypes roomEnvironment). Not on a "?" room.
+            // Called Environment, not Setting, so it isn't read as the room's settings (Sekmeht).
+            if (ids?.environment) genie.push(['Environment', ids.environment, { title: 'Indoors, Outdoors or Aboard ship: from the exits line Lich\'s map keeps for this room ("Obvious exits" indoors, "Obvious paths" outdoors, "Ship paths" on a ship)' }])
+            if (exitsLine) genie.push(['Exits', exitsLine])
+            // A row: label, value, and optionally the label's tooltip and a
+            // quiet value (the least useful rows).
+            type Row = [string, React.ReactNode, { title?: string; quiet?: boolean }?]
+            // Docked and matched, Lich's numbers are the chips above.
+            const lichRows: Row[] = lichFacts.filter(f => !(ids && f.label === 'Lich')).map(f => [f.label,
+                // Words with a tooltip each (Lich tags), the Genie aliases' look.
+                f.chips ? (
+                  <WordChips still={still} more={f.chipsMore}
+                    chips={still ? f.chips.map(c => ({ ...c, run: undefined })) : f.chips} />
+                ) : f.list ? (
+                  // A bulleted list (Damiza): Forage under its count, your
+                  // Foraged finds. The pinned card's button (Show all, Clear
+                  // finds) sits under it; the hover card says how many more.
+                  <BulletList head={f.listHead ?? ''} items={f.list} oneColumn={!!f.listOneColumn} inline={!!f.listInline} still={still}
+                    more={f.action && keep ? 0 : f.listMore ?? 0}
+                    action={f.action && keep ? <button type="button" className="genie-card-act" onClick={f.action.run} title={f.action.title}>{f.action.label}</button> : null} />
+                ) : f.action && keep
+                ? <>{f.text} <button type="button" className="genie-card-act" onClick={f.action.run} title={f.action.title}>{f.action.label}</button></>
+                : f.text, { title: f.title, quiet: f.quiet }] as Row)
+            // Genie aliases go right after Lich tags; a room with no tags gets
+            // them where the tags would be (after the note and Lich's number).
+            if (aliasRow) {
+              const tagsAt = lichRows.findIndex(r => r[0] === 'Lich tags')
+              const at = tagsAt >= 0 ? tagsAt + 1 : lichRows.filter(r => r[0] === 'Note' || r[0] === 'Lich').length
+              lichRows.splice(at, 0, aliasRow)
+            }
+            const blocks: { rows: Row[]; quiet?: boolean }[] = [
+              { rows: genie },
+              { rows: lichRows },
+              // Docked, the Walk here button says what a click does.
+              { rows: docked ? [] : clicks, quiet: true },
+            ].filter(b => b.rows.length > 0)
+            if (blocks.length === 0) return null
+            return (
+              <div className="genie-card-grid">
+                {blocks.map((b, bi) => <Fragment key={bi}>
+                  {bi > 0 && <span className="genie-card-sep" />}
+                  {b.rows.map(([k, v, meta]) => <Fragment key={k}>
+                    <span className="genie-card-k" title={meta?.title}>{k}</span>
+                    <span className={`genie-card-v${b.quiet || meta?.quiet ? ' genie-card-muted' : ''}`}>{v}</span>
+                  </Fragment>)}
+                </Fragment>)}
+              </div>
+            )
+          })()}
+        </div>
+      )
   }
 
-  // The zone list and the navigation buttons, drawn in this view's own toolbar
-  // and subbar, or in the Graph map's bar when embedded (see the return).
-  const embedded = !!overlay?.embedded
+  // The zone list and the navigation buttons, portaled into the host's bar
+  // (overlay.navSlot; see the return).
   const zoneSelect = (
     <select
-      className={embedded ? 'map-select gx-zone-select' : 'map-select'}
+      className="map-select gx-zone-select"
       aria-label="Zone"
       title="Zone — follows you automatically as you move; pick one to browse it"
       value={currentZoneId}
       onChange={e => openZoneRef.current(e.target.value)}
-      style={embedded ? undefined : { minWidth: 200 }}
     >
       <option value="">— Browse a zone —</option>
       {sortedZones.map(z => (
@@ -2834,49 +3613,54 @@ export default function GenieMapView({
         // B336: a disabled button says WHY it's disabled.
         title={!currentLocation
           ? 'Take me to my current room — unavailable until your room is matched on these Genie maps (move or LOOK)'
-          : followPlayer ? 'Following — manual pan or zoom to release' : 'Take me to my current room (enables follow)'}
-      >◆</button>
-      <button className="map-btn" onClick={fitToView} title="Fit zone to view">⊡</button>
-      <button
-        className={`map-btn${showLegend ? ' map-btn--active' : ''}`}
-        onClick={() => setShowLegend(s => !s)}
-        disabled={zoneColors.length === 0 && arcCategories.length === 0 && !hasStubs}
-        title={zoneColors.length === 0 && arcCategories.length === 0 && !hasStubs
-          ? 'Legend — nothing to explain on this level (no coloured rooms, path types or cross-zone exits)'
-          : showLegend ? 'Hide the legend' : 'Show the legend (room colours, path types, cross-zone exits)'}
-      >▤</button>
-      {/* Embedded in the Graph map the walk status sits in its footer instead:
-          a bar must not change width as a walk starts and ends (pitfall #170). */}
-      {!embedded && walkApi?.status && (
-        <span className="genie-walk-status"
-              title={`Walking to ${walkApi.status.label}. Each step waits for the game to show the next room.`}>
-          <span className="genie-walk-label">→ {walkApi.status.label}</span>
-          <span className="genie-walk-count">{walkApi.status.done}/{walkApi.status.total}</span>
-        </span>
+          : followPlayer ? 'Following you — pan or zoom to stop following' : 'Take me to my room, and follow me as I move'}
+        aria-label="Take me to my room"
+      ><MapIcon kind="locate" /></button>
+      <button className="map-btn" onClick={fitToView} title="Show the whole map" aria-label="Show the whole map"><MapIcon kind="fit" /></button>
+      {overlay?.panel ? (
+        <button
+          className={`map-btn${overlay.panel.open ? ' map-btn--active' : ''}`}
+          onClick={() => overlay.panel!.setOpen(!overlay.panel!.open)}
+          aria-pressed={overlay.panel.open}
+          title={overlay.panel.open ? 'Hide the side panel' : 'Show the side panel: the room you clicked (or the one you are in), your notes, what Find found, your noted places and the legend'}
+          aria-label={overlay.panel.open ? 'Hide the side panel' : 'Show the side panel'}
+        ><MapIcon kind="panel" /></button>
+      ) : (
+        <button
+          className={`map-btn${showLegend ? ' map-btn--active' : ''}`}
+          onClick={() => setShowLegend(s => !s)}
+          disabled={zoneColors.length === 0 && arcCategories.length === 0 && !hasStubs}
+          title={zoneColors.length === 0 && arcCategories.length === 0 && !hasStubs
+            ? 'Legend — nothing to explain on this level (no coloured rooms, path types or cross-zone exits)'
+            : showLegend ? 'Hide the legend' : 'Show the legend (room colours, path types, cross-zone exits)'}
+        >▤</button>
       )}
-      {!embedded && walkApi?.status && (
-        <button className="map-btn" onClick={walkApi.stop} title="Stop the walk">■</button>
-      )}
-      {/* Embedded, a one-level zone keeps the chips' place (hidden), so the
-          Graph map's bar is the same width in every zone. */}
-      {embedded && zoneLevels.length <= 1 && (
+      {/* A walk's status is drawn by the host, in its footer: a bar must not
+          change width as a walk starts and ends (pitfall #170). */}
+      {/* A one-level zone keeps the chips' place (hidden), so the host's bar
+          is the same width in every zone (pitfall #170). */}
+      {zoneLevels.length <= 1 && (
         <span className="map-level-chips map-level-chips--placeholder" aria-hidden="true">
-          z:<button className="map-chip" tabIndex={-1}>0</button><button className="map-chip" tabIndex={-1}>1</button>
+          {daFloors ? 'Floor' : 'z:'}<button className="map-chip" tabIndex={-1}>{floorChip(0, daFloors)}</button><button className="map-chip" tabIndex={-1}>{floorChip(1, daFloors)}</button>
         </span>
       )}
       {zoneLevels.length > 1 && (
         <span className="map-level-chips"
-          title="Map levels — this zone stacks some areas (upstairs, underground) on separate levels">
-          z:
-          {zoneLevels.map(z => (
-            <button
-              key={z}
-              className={`map-chip${z === currentLevel ? ' map-chip--active' : ''}`}
-              onClick={() => setCurrentLevel(z)}
-              title={z === currentLevel ? `Showing level ${z}` : `Show level ${z} of this zone`}
-              aria-pressed={z === currentLevel}
-            >{z}</button>
-          ))}
+          title={daFloors ? 'Floors — this map has more than one (upstairs, underground). They are drawn in the same place, so switching keeps where you are looking.'
+            : 'Map levels — this zone stacks some areas (upstairs, underground) on separate levels'}>
+          {daFloors ? 'Floor' : 'z:'}
+          {zoneLevels.map(z => {
+            const what = daFloors ? (z === 0 ? 'the ground floor' : `floor ${floorChip(z, true)}`) : `level ${z}`
+            return (
+              <button
+                key={z}
+                className={`map-chip${z === currentLevel ? ' map-chip--active' : ''}`}
+                onClick={() => setCurrentLevel(z)}
+                title={z === currentLevel ? `Showing ${what}` : `Show ${what} of this map`}
+                aria-pressed={z === currentLevel}
+              >{floorChip(z, daFloors)}</button>
+            )
+          })}
         </span>
       )}
     </>
@@ -2891,51 +3675,91 @@ export default function GenieMapView({
     // off-screen because the wrap tries to be 100% of the *parent*
     // before the parent has subtracted its own children's heights.
     <div className="map-canvas-wrap" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      {/* Inside the Graph map (overlay.embedded) the toolbar, the subbar and
-          the footer are not drawn: the zone list and the navigation buttons go
-          into the Graph map's one bar (overlay.navSlot), and the Graph map
-          draws its own footer. The folder and Refresh buttons stay on the Genie
-          Maps view: managing the maps folder isn't this view's job. */}
-      {embedded && overlay?.navSlot && createPortal(<>{zoneSelect}{navButtons}</>, overlay.navSlot)}
-      {/* Toolbar */}
-      {/* One row (Sekmeht, v1.1.0): the folder, Refresh and the zone list, then
-          ◆ ⊡ ▤, the level chips and a walk's status at the right. They had a
-          second row of their own. Wraps in a narrow panel rather than clipping. */}
-      {!embedded && <div className="map-toolbar genie-map-toolbar" style={{ flexShrink: 0, flexWrap: 'wrap', rowGap: 4 }}>
-        <button className="map-btn" onClick={onPickGenieFolder}
-          title={`Choose the Genie maps folder (current: ${genieMapsDir})`}
-          aria-label="Choose the Genie maps folder">📁</button>
-        {/* Refresh (v1.0.2, Sekmeht): on Lichborne's own copy this is a named
-            "Refresh maps" button, since getting the latest maps is the thing
-            people come back for. The download replaces the WHOLE folder (new
-            copy built beside it, then swapped in), so nothing stale survives.
-            The label folds to the icon in a narrow panel (map-panel.css).
-            With a folder of your own it stays a quiet ⇩: there it switches
-            folders, which isn't a refresh. */}
-        {onDownloadGenieMaps && (
-          <button className={`map-btn${usingManagedMaps ? ' genie-refresh-btn' : ''}`}
-            onClick={onDownloadGenieMaps} disabled={!!genieJob}
-            aria-label={usingManagedMaps ? 'Refresh the Genie maps' : 'Download the Genie maps'}
-            title={genieJob
-              ? `${usingManagedMaps ? 'Refreshing' : 'Downloading'} the Genie maps from GitHub…`
-              : usingManagedMaps
-                ? `Refresh maps: get the latest Genie maps from GitHub. The whole folder is replaced with a fresh copy; yours stays until the new one has downloaded${managedMapsAge(managedMaps) ? `. Yours: ${managedMapsAge(managedMaps)}` : ''}.`
-                : `Download the latest Genie maps from GitHub into Lichborne's own folder and use them instead of ${genieMapsDir}`}>
-            {usingManagedMaps
-              ? <>↻<span className="genie-refresh-label">{genieJob ? ` ${busyText('Refreshing', genieJob)}` : ' Refresh maps'}</span></>
-              : (genieJob ? (/\d/.test(genieJob) ? `⇩ ${genieJob}` : '⇩…') : '⇩')}
-          </button>
-        )}
-        {zoneSelect}
-        {/* No "📍 here" text (removed v1.1.0, Sekmeht): it repeated the zone
-            list, and its pin matched nothing drawn on the map. The ring marks
-            you, and ◆ takes you back to it from another zone. */}
-        <span style={{ flex: 1 }} />
-        {/* One unit, so a narrow panel wraps the group whole instead of
-            leaving ◆ on one row and ⊡ ▤ on the next. */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>{navButtons}</span>
-      </div>}
-
+      {/* This view draws no toolbar or footer of its own: the zone list and
+          the navigation buttons go into the host's one bar (overlay.navSlot),
+          and the host draws the footer. Getting and choosing maps is the
+          host's job too (Graph settings). */}
+      {overlay?.navSlot && createPortal(<>{zoneSelect}{navButtons}</>, overlay.navSlot)}
+      {/* The docked side panel (Graph map): the room you left-clicked (or the
+          one you stand in) and the legend, under two tabs, drawn into the slot
+          the Graph map lays out beside or under the map. Nothing here floats
+          over the map. */}
+      {overlay?.panel?.open && overlay.panel.slot && createPortal((() => {
+        const panel = overlay.panel!
+        const mine = currentLocation && currentLocation.zone.id === currentZoneId ? currentLocation.node : undefined
+        const shown = keptNode ?? mine
+        // Room, Notes, the host's tabs (Found, Places), Legend. A tab that has
+        // gone (Found, when nothing is being looked for) shows Room.
+        const tabs: { id: string; label: string; title: string }[] = [
+          { id: 'room', label: 'Room', title: 'The room you left-clicked, or the one you are standing in' },
+          ...(overlay.noteKey ? [{ id: 'notes', label: 'Notes', title: 'Your own notes about that room' }] : []),
+          ...(overlay.tabs ?? []),
+          { id: 'legend', label: 'Legend', title: 'What the colours, lines and marks on this map mean' },
+        ]
+        const tab = tabs.some(t => t.id === panelTab) ? panelTab : 'room'
+        const hostTab = overlay.tabs?.find(t => t.id === tab)
+        return (
+          <div className="genie-panel" style={{ fontSize: PANEL_FONT }}
+            // Space on one of its buttons would go to the command bar (the
+            // type-anywhere rule takes a printable key from a plain button):
+            // it presses the button instead (pitfall #165, the B477 shape).
+            onKeyDown={e => {
+              if (e.key !== ' ') return
+              const t = e.target
+              // A <summary> too (the Description fold): a click toggles it.
+              if (t instanceof HTMLButtonElement || (t instanceof HTMLElement && t.tagName === 'SUMMARY')) { e.preventDefault(); t.click() }
+            }}>
+            <div className="genie-panel-body">
+              {/* Floated, so the first line of whatever tab is showing wraps round it. */}
+              <button type="button" className="genie-card-x genie-panel-x" onClick={() => panel.setOpen(false)}
+                aria-label="Close the side panel" title="Close the side panel. The side panel button on the bar, or a left-click on a room, opens it again.">✕</button>
+              {hostTab ? hostTab.body : tab === 'legend' ? renderLegendBody() : shown ? (
+                <>
+                  <div className="genie-panel-src">
+                    {!keptNode || keptNode.id === mine?.id ? 'You are here' : 'Selected room'}
+                    {keptNode && keptNode.id !== mine?.id && (
+                      <button type="button" className="genie-card-act" onClick={() => setKept(null)}
+                        title="Let go of this room; the panel goes back to the room you are standing in. Its pinned path stays.">
+                        {mine ? 'Show my room' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                  {tab === 'notes' && overlay.noteKey && activeZone ? (() => {
+                    const nk = overlay.noteKey(activeZone, shown)
+                    return (
+                      <>
+                        {shown.name ? <RoomNameLine name={shown.name} /> : <div className="genie-card-title">(unnamed room)</div>}
+                        {nk
+                          // Keyed by the room, so one room's draft never shows for another.
+                          // Typing in "your room" holds the panel on that room: if a script
+                          // walks you on, the box would otherwise be swapped for the next
+                          // room's and your keys would land in the command bar.
+                          ? <RoomNoteEditor key={nk.key} noteKey={nk.key} oldKey={nk.old} roomName={shown.name || 'this room'}
+                              onEditing={() => { if (!keptRef.current) setKept({ id: shown.id, x: 0, y: 0 }) }} />
+                          // Which note is this room's depends on the match to Lich's map.
+                          : <div className="genie-panel-empty">Notes open in a moment, when the map has finished matching its rooms to Lich's map.</div>}
+                      </>
+                    )
+                  })() : renderRoomCard(shown, null, true, true)}
+                </>
+              ) : (
+                <div className="genie-panel-empty">Left-click a room to see everything about it here.</div>
+              )}
+            </div>
+            {/* The tabs sit at the BOTTOM, in the look of every other Lichborne
+                panel's tabs (Sekmeht; the Da'Maps view had them there too). */}
+            <div className="genie-panel-tabs" role="tablist" aria-label="Map side panel">
+              {tabs.map(t => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+                  className={`genie-panel-tab${tab === t.id ? ' genie-panel-tab--on' : ''}`}
+                  onClick={() => setPanelTab(t.id)} title={t.title}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })(), overlay.panel.slot)}
       {/* Canvas */}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
         {/* Waiting placeholder — shown when there's no active zone yet.
@@ -2964,6 +3788,7 @@ export default function GenieMapView({
           onMouseMove={onMouseMove}
           onMouseUp={endDrag}
           onMouseLeave={endDrag}
+          onClick={onMapClick}
           onContextMenu={e => e.preventDefault()}
         >
           {/*
@@ -3006,6 +3831,8 @@ export default function GenieMapView({
                 rooms (shops, healers, stat trainers, etc.). Drawn first
                 so every other layer paints over them; auras are
                 background "this room is special" signaling, not foreground. */}
+            {/* Graph map, Da'Maps set: the floor's painted picture, under everything. */}
+            {graphPicture}
             {auras}
             {fireAuras}
             {/* Arc UNDER-pass — full opacity. Drawn first so node rects
@@ -3018,18 +3845,26 @@ export default function GenieMapView({
             {/* Floating labels — landmark names like "Temple of Light",
                 "Barber", etc. Below nodes so room markers paint on top. */}
             {labelTexts}
+            {/* Over a painting: a dark rim under the rooms… */}
+            {graphOnArt?.rim}
             {/* Nodes — base layer, memoized per zone. */}
             {nodeRects}
+            {/* …and a pale edge on top of them. */}
+            {graphOnArt?.edge}
             {/* Arc OVER-pass — faint trace drawn on top of rect fills so
                 a line entering a dense cluster stays visible all the way
                 to its endpoint. Outside clusters this is barely
                 perceptible; inside clusters it answers "which room does
                 this arc actually connect to?" */}
             {arcPathsOver}
-            {/* Graph map: the lens (a veil, then the rooms it colours) and the
-                markers for rooms Lich knows beyond this map. */}
-            {graphTints}
+            {/* Graph map: the "?" on rooms Lich doesn't know and the markers for
+                rooms Lich knows beyond this map, both UNDER the lens's veil so
+                Find dims them with the rest (the beyond markers were drawn on
+                top and kept glowing through a Find: Sekmeht), then the lens (a
+                veil, then the rooms it colours). */}
+            {graphUnknown}
             {graphBeyond}
+            {graphTints}
             {/* Healer heartbeats — PRIORITY effect: rendered whenever map
                 animations are on at all (even mid-travel), zone-wide, so a
                 healer is always findable. Cheap (healers are rare). */}
@@ -3087,122 +3922,13 @@ export default function GenieMapView({
             mid-drag. Built block-by-block from whatever node data is
             available — every section is conditional so unset fields don't
             render an empty line. */}
-        {hoveredNode && tooltipPos && !isDragging && (() => {
-          const stub        = isStubNode(hoveredNode)
-          const stubXml     = stub ? noteAliases(hoveredNode.note).find(a => a.toLowerCase().endsWith('.xml')) : undefined
-          const stubTarget  = stubXml ? sourceFileToZoneId.get(stubXml.toLowerCase()) : undefined
-          const stubZone    = stubTarget ? zones.get(stubTarget) : undefined
-          const aliasNotes  = noteAliases(hoveredNode.note).filter(a => !a.toLowerCase().endsWith('.xml'))
-          const colorEntry  = hoveredNode.color ? COLOR_LEGEND[hoveredNode.color] : undefined
-          const exitsLine   = hoveredNode.arcs
-            .filter(a => a.exit || a.move)
-            .map(a => a.exit || a.move)
-            .filter((v, i, arr) => arr.indexOf(v) === i)
-            .join(', ')
-          // Tooltip is anchored at the cursor + (12, 12), but on a small
-          // panel (or near a canvas edge) that ideal position can push
-          // it outside the canvas bounds. Strategy:
-          //   1. Cap the tooltip's max width to the available canvas
-          //      space (minus padding) — on narrow panels the tooltip
-          //      shrinks so its content wraps tighter rather than
-          //      overflowing.
-          //   2. Flip to the opposite side of the cursor when the ideal
-          //      position would still overflow.
-          //   3. Clamp the final position so even when canvas < ideal
-          //      tooltip width, the tooltip is pinned inside the canvas.
-          // Heights are harder — content is variable and we don't
-          // measure it — so we use a conservative estimate for the flip
-          // decision and don't clamp the bottom edge (lets tall tooltips
-          // run past on extreme cases rather than truncating content).
-          const TT_MAX_W = 320
-          const TT_MIN_W = 80
-          const TT_EST_H = 180
-          const EDGE_PAD = 6
-          const canvas   = svgRef.current
-          const canvasW  = canvas?.clientWidth  ?? Number.POSITIVE_INFINITY
-          const canvasH  = canvas?.clientHeight ?? Number.POSITIVE_INFINITY
-          const ttW = Math.max(TT_MIN_W, Math.min(TT_MAX_W, canvasW - 2 * EDGE_PAD))
-          const flipX = tooltipPos.x + 12 + ttW > canvasW
-          const flipY = tooltipPos.y + 12 + TT_EST_H > canvasH
-          const idealLeft = flipX ? tooltipPos.x - 12 - ttW : tooltipPos.x + 12
-          const idealTop  = flipY ? tooltipPos.y - 12 - TT_EST_H : tooltipPos.y + 12
-          // Clamp left so the tooltip stays inside the canvas regardless
-          // of cursor position. Top is only floored at EDGE_PAD — tooltips
-          // can run past the bottom on extremely tall content rather than
-          // clipping it.
-          const left = Math.max(EDGE_PAD, Math.min(idealLeft, canvasW - ttW - EDGE_PAD))
-          const top  = Math.max(EDGE_PAD, idealTop)
-          // The card has three blocks, split by hairlines (Sekmeht, v1.1.0: it
-          // read as "a blob of text"): the Genie facts, Lich's facts (Graph
-          // map only), and what a click does. Facts are a two-column grid, a
-          // small muted label beside its value, so the eye can scan the labels.
-          const lichFacts = activeZone ? overlay?.hoverLines?.(activeZone, hoveredNode) ?? [] : []
-          // Graph map: right-click may be Lich's `;go2`, which works from
-          // anywhere, so its hint shows even when you aren't on this map.
-          const graphHint = activeZone && !stub ? overlay?.walkHint?.(activeZone, hoveredNode) ?? null : null
-          const onThisMap = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.id !== hoveredNode.id
-          const clicks: [string, string][] = graphHint
-            ? [['Left-click', 'pin path'], ['Right-click', graphHint]]
-            : !onThisMap ? []
-            : stub ? [['Left-click', `go to ${stubZone?.name ?? stubXml ?? 'next zone'}`], ['Right-click', 'walk to boundary']]
-            : [['Left-click', 'pin path'], ['Right-click', 'walk here']]
-          return (
-            <div className="genie-card" style={{ left, top, maxWidth: ttW, fontSize: PANEL_FONT }}>
-              {/* Room name, then Genie's map and per-zone room number (useful
-                  for scripts that target a room; the zone id is the XML's). */}
-              <div className="genie-card-title">{hoveredNode.name || '(unnamed room)'}</div>
-              <div className="genie-card-sub">
-                Map {hoveredNode.zoneId || '?'}: {hoveredNode.zoneName || '?'} · Room #{hoveredNode.id}
-              </div>
-
-              {/* Stub: amber callout naming where the boundary leads. What a
-                  click does is in the last block, with the other hints. */}
-              {stub && (
-                <div className="genie-card-stub">
-                  ↗ Cross-zone exit{stubZone ? ` → ${stubZone.name}` : stubXml ? ` → ${stubXml}` : ''}
-                </div>
-              )}
-
-              {/* ONE grid for all three blocks, so every value starts at the
-                  same column; a hairline row (spanning both columns) sits
-                  between blocks. Blocks: the Genie facts (Type: the Genie maps
-                  team's colour convention; Aliases: note-field names that aren't
-                  xml stub markers; Exits: from the room's arcs, hidden ones too),
-                  Lich's facts (Graph map), and what a click does (left-click
-                  pins a path or opens the next zone from a stub; right-click
-                  walks; pinning never moves the view across zones, arriving does). */}
-              {(() => {
-                const genie: [string, React.ReactNode][] = []
-                if (colorEntry) genie.push(['Type', <>
-                  <span className="genie-card-swatch" style={{ background: hoveredNode.color }} />
-                  {colorEntry.name}<span className="genie-card-muted"> · {colorEntry.desc}</span>
-                </>])
-                if (aliasNotes.length > 0) genie.push(['Aliases', aliasNotes.join(', ')])
-                if (exitsLine) genie.push(['Exits', exitsLine])
-                const blocks: { rows: [string, React.ReactNode][]; quiet?: boolean }[] = [
-                  { rows: genie },
-                  { rows: lichFacts.map(f => [f.label, f.text] as [string, React.ReactNode]) },
-                  { rows: clicks, quiet: true },
-                ].filter(b => b.rows.length > 0)
-                if (blocks.length === 0) return null
-                return (
-                  <div className="genie-card-grid">
-                    {blocks.map((b, bi) => <Fragment key={bi}>
-                      {bi > 0 && <span className="genie-card-sep" />}
-                      {b.rows.map(([k, v]) => <Fragment key={k}>
-                        <span className="genie-card-k">{k}</span>
-                        <span className={`genie-card-v${b.quiet ? ' genie-card-muted' : ''}`}>{v}</span>
-                      </Fragment>)}
-                    </Fragment>)}
-                  </div>
-                )
-              })()}
-            </div>
-          )
-        })()}
+        {hoveredNode && tooltipPos && !isDragging && hoveredNode.id !== kept?.id && renderRoomCard(hoveredNode, tooltipPos, false)}
+        {/* The card of the room you left-clicked stays open until you close it:
+            every item listed, scrollable, and you can point into it. */}
+        {!overlay?.panel && keptNode && kept && renderRoomCard(keptNode, kept, true)}
 
         {/* Legend overlay — only categories present in the current floor. */}
-        {showLegend && (zoneColors.length > 0 || arcCategories.length > 0 || hasStubs) && (
+        {!overlay?.panel && showLegend && (zoneColors.length > 0 || arcCategories.length > 0 || hasStubs || !!overlay?.legend) && (
           <div
             style={{
               position: 'absolute',
@@ -3219,145 +3945,10 @@ export default function GenieMapView({
               overscrollBehavior: 'contain',   // don't bubble wheel events to the map
             }}
           >
-            {/* Layout pattern for every row: swatch / icon on the left, all
-                text in a single flex-1 column on the right. Putting name +
-                description inside one container lets the text reflow as one
-                wrapped block instead of fighting each other as siblings. */}
-
-            {/* Room colors */}
-            {zoneColors.length > 0 && (
-              <>
-                <div style={{ fontWeight: 'bold', marginBottom: 4, fontSize: '0.91em', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Room colors
-                </div>
-                {zoneColors.map(color => {
-                  const entry = COLOR_LEGEND[color]
-                  return (
-                    <div key={color} style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 3 }}>
-                      <span style={{
-                        flexShrink: 0,
-                        display: 'inline-block', width: 10, height: 10,
-                        background: color, border: '1px solid var(--map-border, #555)',
-                        alignSelf: 'center',
-                      }} />
-                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
-                        <span style={{ fontWeight: 'bold' }}>{entry?.name}</span>
-                        <span style={{ color: 'var(--map-text-muted, #888)' }}> — {entry?.desc}</span>
-                      </span>
-                    </div>
-                  )
-                })}
-              </>
-            )}
-
-            {/* Arc colors */}
-            {arcCategories.length > 0 && (
-              <>
-                <div style={{
-                  fontWeight: 'bold', fontSize: '0.91em', textTransform: 'uppercase', letterSpacing: 0.5,
-                  marginTop: zoneColors.length > 0 ? 8 : 0, marginBottom: 4,
-                }}>
-                  Arc types
-                </div>
-                {arcCategories.map(cat => (
-                  <div key={cat} style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 3 }}>
-                    <svg width={14} height={10} style={{ flexShrink: 0, alignSelf: 'center' }}>
-                      <line x1={1} y1={5} x2={13} y2={5} stroke={ARC_COLOR_VAR[cat]} strokeWidth={1.5} />
-                    </svg>
-                    <span style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
-                      <span style={{ fontWeight: 'bold' }}>
-                        {cat === 'cardinal' ? 'Cardinal' : cat === 'climb' ? 'Climb' : 'Go / Door / Up / Down'}
-                      </span>
-                      <span style={{ color: 'var(--map-text-muted, #888)' }}>
-                        {cat === 'cardinal' ? ' — north/south/east/west/etc.'
-                        : cat === 'climb'    ? ' — ladders, stairs, climb exits'
-                        :                       ' — go-target rooms (doors, portals)'}
-                      </span>
-                    </span>
-                  </div>
-                ))}
-              </>
-            )}
-
-            {/* Cross-zone stub marker */}
-            {hasStubs && (
-              <>
-                <div style={{
-                  fontWeight: 'bold', fontSize: '0.91em', textTransform: 'uppercase', letterSpacing: 0.5,
-                  marginTop: (zoneColors.length > 0 || arcCategories.length > 0) ? 8 : 0, marginBottom: 4,
-                }}>
-                  Cross-zone exits
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                  <svg width={14} height={14} style={{ flexShrink: 0, alignSelf: 'center' }}>
-                    <rect x={2} y={2} width={10} height={10} fill="none"
-                          stroke="var(--map-arc-special, #ffb74d)" strokeWidth={1} strokeDasharray="2 1.5" />
-                    <text x={7} y={11} fontSize={9} fill="var(--map-arc-special, #ffb74d)" textAnchor="middle">↗</text>
-                  </svg>
-                  <span style={{ flex: 1, minWidth: 0, lineHeight: 1.35, color: 'var(--map-text-muted, #888)' }}>
-                    Left-click: switch to that zone · Right-click: walk to boundary
-                  </span>
-                </div>
-              </>
-            )}
-
-            {/* Room glyphs — small icons rendered ON the rect for
-                specific gathering categories. Listed only when those
-                rooms actually appear on the current floor (same
-                contextual gating as the color/arc sections). */}
-            {(() => {
-              const showPickaxe = visibleNodes.some(n => n.color === '#993300')
-              const showAxe     = visibleNodes.some(n => n.color === '#008000')
-              if (!showPickaxe && !showAxe) return null
-              const headerTop = (zoneColors.length > 0 || arcCategories.length > 0 || hasStubs) ? 8 : 0
-              return (
-                <>
-                  <div style={{
-                    fontWeight: 'bold', fontSize: '0.91em', textTransform: 'uppercase', letterSpacing: 0.5,
-                    marginTop: headerTop, marginBottom: 4,
-                  }}>
-                    Room glyphs
-                  </div>
-                  {showPickaxe && (
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 3 }}>
-                      <svg width={12} height={12} viewBox="-3 -3 6 6" style={{ flexShrink: 0, alignSelf: 'center' }} aria-hidden="true">
-                        <ToolIcon kind="pickaxe" x={0} y={0} color="var(--map-text, #ddd)" />
-                      </svg>
-                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
-                        <span style={{ fontWeight: 'bold' }}>Pickaxe</span>
-                        <span style={{ color: 'var(--map-text-muted, #888)' }}> — Mining room</span>
-                      </span>
-                    </div>
-                  )}
-                  {showAxe && (
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 3 }}>
-                      <svg width={12} height={12} viewBox="-3 -3 6 6" style={{ flexShrink: 0, alignSelf: 'center' }} aria-hidden="true">
-                        <ToolIcon kind="axe" x={0} y={0} color="var(--map-text, #ddd)" />
-                      </svg>
-                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
-                        <span style={{ fontWeight: 'bold' }}>Axe</span>
-                        <span style={{ color: 'var(--map-text-muted, #888)' }}> — Lumberjacking room</span>
-                      </span>
-                    </div>
-                  )}
-                </>
-              )
-            })()}
+            {renderLegendBody()}
           </div>
         )}
       </div>
-
-      {/* Footer status. fontSize is deliberately fixed px (B201) — toolbar
-          chrome, not reading text; the reading surfaces (tooltip, legend) sit
-          on the panel font via PANEL_FONT. Don't "fix" this to em. */}
-      {!embedded && <div style={{
-        flexShrink: 0, padding: '4px 8px', fontSize: 11,
-        color: 'var(--map-text-muted, #888)',
-        borderTop: '1px solid var(--map-border-subtle, #333)',
-      }}>
-        {activeZone ? `${activeZone.name} · ${visibleNodes.length} rooms` : ''}
-        {zones.size > 0 && ` · ${zones.size} zones loaded`}
-      </div>}
     </div>
   )
 }

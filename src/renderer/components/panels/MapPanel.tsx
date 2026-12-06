@@ -1,9 +1,10 @@
-// Map panel — the per-character host for BOTH map views: 'image' (Lich Map,
-// MapImageView) and 'genie' (Genie Maps, GenieMapView), switched by the
-// toolbar and persisted under `scopedKey('mapViewMode')` (legacy 'graph' /
-// 'lich-graph' selections migrate to 'genie'). Receives this GameWindow's live
-// room signals (`roomTitle` / `roomDesc` / `roomExits` / `roomId`) and owns the
-// DATA both views consume.
+// Map panel — the per-character host for the map views: 'image' (Lich Map,
+// MapImageView) and 'combined' (Graph, GraphMapView: the hand-drawn map with
+// Lich's knowledge on top; DR only), switched by the toolbar and persisted
+// under `scopedKey('mapViewMode')`. The separate Genie Maps view was folded
+// into Graph in v1.2.0: a saved 'genie' (or the older 'graph' / 'lich-graph')
+// opens Graph. Receives this GameWindow's live room signals (`roomTitle` /
+// `roomDesc` / `roomExits` / `roomId`) and owns the DATA the views consume.
 //
 // Lich side: loads Lich's `map-*.json` and builds the indexes — `lichDb` by
 // Lich `id`, `uidIndex` by the GAME uid (a different number space — Lich 5.20
@@ -19,22 +20,23 @@
 // resolver breadcrumb alive across a view switch — one ref per instance, never
 // module scope (pitfall #6). `memo`'d (B172): props are room primitives +
 // stable callbacks, so it renders on room change, not every GameWindow render.
-import { memo, useState, useRef, useEffect, useCallback, Component, type ReactNode } from 'react'
+import { memo, useState, useRef, useEffect, useCallback } from 'react'
 import type { LichRoom, GenieZone } from './mapTypes'
-import { findRoom, parseGenieZone, lichTitle, normalizeMatchKey } from './mapTypes'
+import { findRoom, parseGenieZone, lichTitle, normalizeMatchKey, roomForNumber } from './mapTypes'
 import { scheduleSharedProfileSave } from '../../profile'
 import { scopedKey } from '../../characterScope'
 import { useCharacter } from '../../CharacterContext'
 import { useProfileSaver } from '../../hooks/useProfileSaver'
 import MapImageView from './MapImageView'
-import GenieMapView, { type GenieMatch } from './GenieMapView'
-import DaMapsView from './DaMapsView'
+import type { GenieMatch } from './GenieMapView'
 import { DA_MAPS_NAME, daMapsSetRoom } from './damaps/daMapsData'
+import { loadDaZones, forgetDaZones, type DaZoneSet } from './damaps/damapZones'
+import { forgetDaPictures } from './damaps/damapsPictures'
 import GraphMapView, { type GraphData } from './GraphMapView'
 import { buildGraphBridgeAsync } from '../../graphBridge'
 import { buildGraphWorldAsync } from '../../graphWorld'
 import { buildAtlasAsync, type Atlas } from '../../graphAtlas'
-import type { GameFamily, GenieMapsProgress, GenieMapsStatus, MapDataFile } from '../../../shared/types'
+import type { DaMapsStatus, GameFamily, GenieMapsProgress, GenieMapsStatus, MapDataFile } from '../../../shared/types'
 import { showToast } from '../../toasts'
 import { IS_WINDOWS } from '../../lichSettings'
 import { useSessionLichPath } from '../../sessionLich'
@@ -60,6 +62,9 @@ interface Props {
 }
 
 const GENIE_DIR_KEY  = 'lichborne.genieMapsDir'
+const NO_ZONES = new Map<string, GenieZone>()   // one identity for "no maps", so memos keyed on the zones hold
+/** A character picked which map set Graph draws; its other map view follows. */
+const MAP_SET_EVENT = 'lichborne:graph-map-set'
 const GENIE_DIR_EVENT = 'lichborne:genie-maps-dir'
 
 // ── Shared parse caches — module scope, DELIBERATELY (v0.19.9) ───────────────
@@ -184,21 +189,6 @@ function loadLichBundle(jsonPath: string, force: boolean, stamp = ''): Promise<L
   return p
 }
 
-/** The Lich room for a room NUMBER from the game. The game's uid first; then
- *  Lich's own id, which `display_lichid` puts in the same subtitle slot, but
- *  only when that room's title is the room you're in. An unmapped room's game
- *  number can be some other room's Lich id: Metal Repair in the Crossing
- *  matched a room in Qi'Reshalia, and the toolbar and the Lich Map's marker
- *  went there (v1.1.0, Sekmeht). With display_lichid the number IS this
- *  room's id, so its title always agrees. One rule for every lookup by number:
- *  the Lich Map, the toolbar label and the Graph map's marker. */
-function roomForNumber(byUid: Map<number, LichRoom>, db: Map<number, LichRoom>, id: number, title: string): LichRoom | undefined {
-  const byGame = byUid.get(id)
-  if (byGame) return byGame
-  const r = db.get(id)
-  return r && normalizeMatchKey(lichTitle(r)) === normalizeMatchKey(title) ? r : undefined
-}
-
 let genieCache:    { key: string; data: Map<string, GenieZone> } | null = null
 let genieInflight: { key: string; p: Promise<Map<string, GenieZone> | null> } | null = null
 
@@ -244,23 +234,29 @@ function bustGenieCache(dir: string): void {
 // What a character is looking at (lens, zone, world or zone) stays in
 // GraphMapView's own state.
 
-let graphCache:    { db: Map<number, LichRoom>; zones: Map<string, GenieZone>; data: GraphData } | null = null
-let graphInflight: { db: Map<number, LichRoom>; zones: Map<string, GenieZone>; p: Promise<GraphData> } | null = null
+// One entry per ZONE SET (v1.2.0), held weakly by the set itself: Graph draws
+// Da'Maps' maps or Genie's, and two characters can be on different sets. With
+// a single slot each switch between them rebuilt the match (about 0.4 s); now
+// each set keeps its own until that set is reloaded and its Map is dropped.
+const graphCache    = new WeakMap<Map<string, GenieZone>, { db: Map<number, LichRoom>; data: GraphData }>()
+const graphInflight = new WeakMap<Map<string, GenieZone>, { db: Map<number, LichRoom>; p: Promise<GraphData> }>()
 
 /** Match the two maps and place every zone on the world, once per pair of datasets. */
 function loadGraphData(db: Map<number, LichRoom>, zones: Map<string, GenieZone>): Promise<GraphData> {
-  if (graphCache?.db === db && graphCache.zones === zones) return Promise.resolve(graphCache.data)
-  if (graphInflight?.db === db && graphInflight.zones === zones) return graphInflight.p
+  const hit = graphCache.get(zones)
+  if (hit?.db === db) return Promise.resolve(hit.data)
+  const going = graphInflight.get(zones)
+  if (going?.db === db) return going.p
   const p = (async (): Promise<GraphData> => {
     // In slices of about 8 ms (timeSlice.ts), so the window keeps drawing, and a
     // zoom keeps its frames, while a quarter-second of matching runs.
     const bridge = await buildGraphBridgeAsync(zones, db.values())
     const data = { bridge, world: await buildGraphWorldAsync(zones, bridge, db) }
-    graphCache = { db, zones, data }
+    graphCache.set(zones, { db, data })
     return data
   })()
-  graphInflight = { db, zones, p }
-  p.finally(() => { if (graphInflight?.p === p) graphInflight = null }).catch(() => {})
+  graphInflight.set(zones, { db, p })
+  p.finally(() => { if (graphInflight.get(zones)?.p === p) graphInflight.delete(zones) }).catch(() => {})
   return p
 }
 
@@ -318,109 +314,82 @@ function genieJobText(p: GenieMapsProgress): string {
   return 'finishing'
 }
 
-// ── What the Graph map needs (v1.1.0) ─────────────────────────────────────────
+// ── What the Graph map needs ─────────────────────────────────────────────────
 //
-// The Graph map is an ADD-ON over two maps: Lich's map and the Genie maps. Until
-// both are on this computer its button is greyed, and clicking it opens this
-// checklist instead of a half-working map: one row per map, each saying whether
-// it's there and, when it isn't, the one thing to do about it. Once both are
-// there the same view becomes the Graph map with no further click. Module
-// scope, not inside MapPanel, so its buttons keep focus across re-renders
-// (UX standard #4).
+// The Graph map needs ONE thing: a set of hand-drawn maps on this computer
+// (v1.2.0; until then it also needed Lich's map). Without one its button is
+// greyed, and clicking it opens this checklist instead of an empty map: what's
+// missing and the one thing to do about it. Lich's map is listed too, as the
+// optional half: with it Graph knows your exact room, finds things, shows the
+// world and walks with ;go2. Once maps are there the same view becomes the
+// Graph map with no further click. Module scope, not inside MapPanel, so its
+// buttons keep focus across re-renders (UX standard #4).
 type LichNeed = 'ready' | 'no-lich-path' | 'no-map-file' | 'error'
 type GenieNeed = 'ready' | 'loading' | 'missing' | 'empty'
 
-/** One phrase for the greyed Graph button's tooltip: what's missing. */
-function graphMissingText(lich: LichNeed, genie: GenieNeed): string {
-  const l = lich !== 'ready', g = genie !== 'ready'
-  if (l && g) return "Lich's map and the Genie maps"
-  if (l) return "Lich's map"
-  return genie === 'loading' ? 'the Genie maps (still loading)' : 'the Genie maps'
-}
-
-export function GraphNeeds({ lich, lichError, lichRooms, genie, genieMaps, genieDir, genieJob, genieProgress,
+export function GraphNeeds({ lich, lichError, lichRooms, genie, genieMaps, genieDir, job, genieProgress,
   onLichSetup, onRetryLich, onDownload, onPickFolder }: {
   lich: LichNeed; lichError: string | null; lichRooms: number
-  genie: GenieNeed; genieMaps: number; genieDir: string; genieJob: string | null
+  genie: GenieNeed; genieMaps: number; genieDir: string; job: string | null
   genieProgress: { loaded: number; total: number } | null
   onLichSetup: () => void; onRetryLich: () => void; onDownload: () => void; onPickFolder: () => void
 }) {
   const lichText = lich === 'ready' ? `Found: ${lichRooms.toLocaleString()} rooms.`
-    : lich === 'no-lich-path' ? "Lich isn't set up on this computer. Tell Lichborne where it is in Lich Setup."
-    : lich === 'no-map-file' ? "Lich is set up, but its map file (map-*.json) isn't in its data folder yet."
-    : `Couldn't read Lich's map${lichError ? `: ${lichError.replace(/^Error:\s*/, '').replace(/\.$/, '')}` : ''}.`
+    : lich === 'no-lich-path' ? "Not found: Lich isn't set up on this computer."
+    : lich === 'no-map-file' ? "Not found: Lich is set up, but its map file (map-*.json) isn't in its data folder yet."
+    : `Couldn't be read${lichError ? `: ${lichError.replace(/^Error:\s*/, '').replace(/\.$/, '')}` : ''}.`
   const genieText = genie === 'ready' ? `Found: ${genieMaps} maps.`
     : genie === 'loading' ? `Loading${genieProgress ? ` (${genieProgress.loaded}/${genieProgress.total})` : '…'}`
     : genie === 'empty' ? `No maps could be read from ${genieDir}.`
-    : 'Not set up yet. About 4 MB, from the Genie maps team on GitHub.'
+    : "Not downloaded yet. The Genie maps team's maps and Damiza's Da'Maps, from GitHub."
   return (
     <div className="map-canvas-wrap">
       <div className="map-empty gx-needs">
         <div className="map-empty-icon">🗺</div>
-        <div className="map-empty-msg">The Graph map joins two maps</div>
+        <div className="map-empty-msg">The Graph map needs its maps</div>
         <div className="gx-needs-what">
-          Genie's hand-drawn rooms, with what Lich knows on top: your exact room,
-          things to find (forage, hunting, shops, shrines), and the whole world.
+          A hand-drawn map of DragonRealms that follows you as you move.
+          Right-click any room to walk there.
         </div>
         <ul className="gx-needs-list">
-          <li className={`gx-needs-row${lich === 'ready' ? ' gx-needs-row--ok' : ''}`}>
-            <span className="gx-needs-mark" aria-hidden="true">{lich === 'ready' ? '✓' : '○'}</span>
-            <span className="gx-needs-name">Lich's map</span>
-            <span className="gx-needs-state">{lichText}</span>
-            {lich !== 'ready' && (
-              <span className="gx-needs-act">
-                {lich === 'error'
-                  ? <button className="map-btn" onClick={onRetryLich}>↺ Try again</button>
-                  : <button className="map-btn map-btn--primary" onClick={onLichSetup}>Lich Setup…</button>}
-              </span>
-            )}
-          </li>
           <li className={`gx-needs-row${genie === 'ready' ? ' gx-needs-row--ok' : ''}`}>
             <span className="gx-needs-mark" aria-hidden="true">{genie === 'ready' ? '✓' : '○'}</span>
-            <span className="gx-needs-name">The Genie maps</span>
+            <span className="gx-needs-name">The maps</span>
             <span className="gx-needs-state">{genieText}</span>
             {(genie === 'missing' || genie === 'empty') && (
               <span className="gx-needs-act">
-                <button className="map-btn map-btn--primary" onClick={onDownload} disabled={!!genieJob}
-                  title="Download the Genie maps from GitHub into Lichborne's own folder">
-                  {genieJob ? `Downloading… ${/\d/.test(genieJob) ? genieJob : ''}`.trim() : '⇩ Download Genie maps'}
+                <button className="map-btn map-btn--primary" onClick={onDownload} disabled={!!job}
+                  title="Download the Genie maps and Da'Maps from GitHub into Lichborne's own folder">
+                  {job ? `Downloading… ${/\d/.test(job) ? job : ''}`.trim() : '⇩ Download maps'}
                 </button>
-                {!genieJob && (
+                {!job && (
                   <button className="map-btn" onClick={onPickFolder}
                     title="Use a Genie maps folder you already have, such as Genie's own Maps folder">📁 Use a folder…</button>
                 )}
               </span>
             )}
           </li>
+          <li className={`gx-needs-row${lich === 'ready' ? ' gx-needs-row--ok' : ''}`}>
+            <span className="gx-needs-mark" aria-hidden="true">{lich === 'ready' ? '✓' : '○'}</span>
+            <span className="gx-needs-name">Lich's map (optional)</span>
+            <span className="gx-needs-state">{lichText}</span>
+            {lich !== 'ready' && (
+              <span className="gx-needs-act">
+                {lich === 'error'
+                  ? <button className="map-btn" onClick={onRetryLich}>↺ Try again</button>
+                  : <button className="map-btn" onClick={onLichSetup}>Lich Setup…</button>}
+              </span>
+            )}
+          </li>
         </ul>
         <div className="gx-needs-note">
-          The Graph map opens here by itself once both are found. It works on a
-          direct connection too; only its Go button needs Lich running, since it
-          sends <code>;go2</code>.
+          The map opens here by itself once the maps are found. Lich's map adds
+          your exact room, things to find (forage, hunting, shops, shrines), the
+          whole world, and walking with <code>;go2</code>.
         </div>
       </div>
     </div>
   )
-}
-
-// Da'Maps is experimental: if it ever throws while rendering, show the error
-// inside the map panel instead of taking the whole window down with it.
-class DaMapsBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
-  state = { error: null as string | null }
-  static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.stack ?? e) } }
-  render() {
-    if (!this.state.error) return this.props.children
-    return (
-      <div className="map-canvas-wrap">
-        <div className="map-empty" style={{ pointerEvents: 'auto' }}>
-          <div className="map-empty-icon">⚠</div>
-          <div className="map-empty-msg">Da'Maps hit an error</div>
-          <pre className="map-empty-sub" style={{ whiteSpace: 'pre-wrap', textAlign: 'left', maxHeight: 200, overflow: 'auto', userSelect: 'text' }}>{this.state.error}</pre>
-          <button className="map-btn" onClick={() => this.setState({ error: null })}>Try again</button>
-        </div>
-      </div>
-    )
-  }
 }
 
 // B172: memoized — the map re-renders when the room actually changes (its
@@ -435,28 +404,30 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const lichPath = useSessionLichPath()
 
   // ── View mode (per-character) ────────────────────────────────────────────────
-  // Two views: 'image' (Lich Map — image-tile renderer) and 'genie' (Genie
-  // Maps — XML-based community-curated map graph). The Lich Graph view was
-  // removed in this rev; old saved 'lich-graph' / 'graph' selections fall
-  // back to 'genie'. GS4 support: there is no GS4 Genie map data, so a GS4
-  // character is FORCED to 'image' regardless of a saved 'genie' preference
-  // (e.g. one that arrived via Profile Transfer's Panel Layout category from
-  // a DR character) — checked first, before the normal saved-value read.
-  // 'combined' is the Graph map (v1.1.0). It is NOT stored as 'graph': that
-  // word belongs to a view removed in v0.6.3, and saves that still hold it
-  // migrate to 'genie' below, which must keep working.
+  // 'image' is the Lich Map (image tiles) and 'combined' is the Graph map,
+  // the hand-drawn map (v1.1.0; the only hand-drawn view since v1.2.0). GS4
+  // support: there are no hand-drawn maps for GemStone, so a GS4 character is
+  // FORCED to 'image' regardless of a saved preference (e.g. one that arrived
+  // via Profile Transfer from a DR character) — checked first, before the
+  // normal saved-value read. The stored word stays 'combined', never 'graph':
+  // that word belonged to a view removed in v0.6.3.
   // A character that has never picked a view starts UNDECIDED (null) and is
   // given one once Lich's map has loaded or failed (the effect after the
-  // derived state below): the Lich Map when Lich's map is there, else Genie
-  // Maps, which needs no Lich (Sekmeht: a new player without Lich gets the map
+  // derived state below): the Lich Map when Lich's map is there, else Graph,
+  // which needs no Lich (Sekmeht: a new player without Lich gets the map
   // that works for them). Nothing is drawn before then anyway (every view waits
   // for dbStatus), and null is never saved, so "never picked" stays knowable.
-  const [viewMode, setViewMode] = useState<'image' | 'genie' | 'combined' | 'damaps' | null>(() => {
+  // v1.2.0: the Genie Maps view is gone. Graph draws the same map and works
+  // without Lich, so a saved 'genie' (and the older 'graph' / 'lich-graph')
+  // opens Graph. The fold happens here, at load, and the effect below saves it.
+  // The Da'Maps view went the same way: its maps are the ones Graph draws by
+  // default, so a saved 'damaps' opens Graph too.
+  const [viewMode, setViewMode] = useState<'image' | 'combined' | null>(() => {
     if (isGS4) return 'image'
     try {
       const v = localStorage.getItem(scopedKey(character, 'mapViewMode'))
-      if (v === 'image' || v === 'genie' || v === 'combined' || v === 'damaps') return v
-      if (v === 'graph' || v === 'lich-graph') return 'genie'  // migrate legacy selection
+      if (v === 'image' || v === 'combined') return v
+      if (v === 'genie' || v === 'damaps' || v === 'graph' || v === 'lich-graph') return 'combined'
       return null
     } catch { return 'image' }
   })
@@ -516,8 +487,12 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // no cross-session bleed (pitfall #6) — never hoist this to module scope.
   // `scale` is the zoom, so World → Zone and a switch between map views come
   // back at the zoom you left (Sekmeht: "it just needs to remember the zoom").
-  const geniePersistRef = useRef<{ zoneId: string; level: number; prev: GenieMatch | null; scale?: number }>(
-    { zoneId: '', level: 0, prev: null })
+  // One per MAP SET (v1.2.0): the two sets share zone ids ("1" is the Crossing
+  // in both) but not rooms, so a breadcrumb from one must never be walked from
+  // in the other.
+  type GeniePersist = { zoneId: string; level: number; prev: GenieMatch | null; scale?: number }
+  const geniePersistRef = useRef<{ genie: GeniePersist; damaps: GeniePersist }>(
+    { genie: { zoneId: '', level: 0, prev: null }, damaps: { zoneId: '', level: 0, prev: null } })
 
   // ── Load Lich JSON ───────────────────────────────────────────────────────────
 
@@ -546,7 +521,8 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
       setDbStatus('ready')
       setCurrentRoom(
         roomIdRef.current !== undefined
-          ? (roomForNumber(byUid, db, roomIdRef.current, roomTitleRef.current)
+          ? (roomForNumber(byUid, db, roomIdRef.current, roomTitleRef.current,
+               { titleIndex: ti, normTitleIndex: tn, desc: roomDescRef.current, onRetitled: 'text' })
              ?? findRoom(ti, roomTitleRef.current, roomDescRef.current, tn))
           : findRoom(ti, roomTitleRef.current, roomDescRef.current, tn)
       )
@@ -615,7 +591,8 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     // in the same place, and nothing in the text distinguishes them. Trying both
     // maps makes the lookup correct either way instead of guessing.
     const found = roomId !== undefined
-      ? (roomForNumber(uidIndex.current, lichDb, roomId, roomTitle)
+      ? (roomForNumber(uidIndex.current, lichDb, roomId, roomTitle,
+           { titleIndex: titleIndex.current, normTitleIndex: normTitleIndex.current, desc: roomDesc, onRetitled: 'text' })
          ?? findRoom(titleIndex.current, roomTitle, roomDesc, normTitleIndex.current))
       : findRoom(titleIndex.current, roomTitle, roomDesc, normTitleIndex.current)
     if (found) {
@@ -626,21 +603,88 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     return () => clearTimeout(h)
   }, [roomTitle, roomDesc, roomId, dbStatus, lichDb])
 
-  // Da'Maps: tell the FORAGE capture which Lich room this character is standing
-  // in, so a find is filed under the right room. DragonRealms only: a GemStone
-  // room number is from another map and would land on an unrelated DR room in
-  // the shared store. Cleared when this map closes, so a find made after you
-  // walk on isn't filed under the last room the map saw (it is skipped instead).
-  // Only while Da'Maps is the view on screen: the capture does nothing at all
-  // for a character with no room set, so Da'Maps costs nothing until opened.
-  const daMapsOpen = viewMode === 'damaps' && !isGS4
-  const daMapsOwner = useRef({})   // this map view, so a second one (Maps window) is kept apart
+  // ── Da'Maps download status (v1.2.0) ────────────────────────────────────────
+  // Main broadcasts progress and the finished status to every window, as it
+  // does for the Genie maps. An update replaced the files: the zones built from
+  // them and their pictures are forgotten, and the new status below reloads them.
+  const [daMaps, setDaMaps] = useState<DaMapsStatus | null>(null)
+  const [daJob, setDaJob] = useState<string | null>(null)
   useEffect(() => {
-    if (!daMapsOpen) return
-    const owner = daMapsOwner.current
-    daMapsSetRoom(character, owner, currentRoom?.id ?? null)
-    return () => daMapsSetRoom(character, owner, undefined)
-  }, [character, currentRoom, daMapsOpen])
+    if (isGS4) return
+    let live = true
+    window.api.daMapsStatus().then(s => { if (live) setDaMaps(s) })
+      .catch(() => { if (live) setDaMaps({ dir: '', installed: false, commit: null, installedAt: null, maps: null }) })
+    const offProgress = window.api.onDaMapsProgress(p => setDaJob(p.phase === 'done' ? null : genieJobText(p)))
+    // The reload is asked for outright, not left to a changed commit: an Update
+    // that finds the same commit still replaced the folder, and forgetting the
+    // pictures revoked their URLs, so the zones (and with them the picture on
+    // screen) have to be loaded again or a dead URL stays in use.
+    const offUpdated = window.api.onDaMapsUpdated(s => { forgetDaZones(); forgetDaPictures(); setDaMaps(s); setDaReload(n => n + 1) })
+    return () => { live = false; offProgress(); offUpdated() }
+  }, [isGS4])
+
+  // ── Which set of maps Graph draws (v1.2.0) ──────────────────────────────────
+  // Da'Maps (Damiza's own maps) when they are on this computer, Genie's as the
+  // fallback for the whole set (Sekmeht). A character can choose the other in
+  // Graph settings; the choice is per character, under its own key so the two
+  // writers of map prefs (this panel and GraphMapView) never share one.
+  // `activeSet` is null until Da'Maps' status has answered: nothing is loaded
+  // before then, so only the set that will be drawn is ever read (the other
+  // would be ten megabytes held for nothing, pitfall #159).
+  const [mapSetPref, setMapSetPref] = useState<'damaps' | 'genie' | null>(() => {
+    try { const v = localStorage.getItem(scopedKey(character, 'graphMapSet')); return v === 'damaps' || v === 'genie' ? v : null } catch { return null }
+  })
+  const pickMapSet = (set: 'damaps' | 'genie') => {
+    setMapSetPref(set)
+    try { localStorage.setItem(scopedKey(character, 'graphMapSet'), set); saveProfile() } catch { /* the choice still holds for this session */ }
+    // Asking for a set is a fresh try after a failed read of it.
+    if (set === 'damaps') { forgetDaZones(); setDaReload(n => n + 1) }
+    if (set === 'genie') retryGenie()
+    // This character's other map (the docked one, or the Maps window) follows.
+    window.dispatchEvent(new CustomEvent(MAP_SET_EVENT, { detail: { character, set } }))
+  }
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail as { character?: string; set?: 'damaps' | 'genie' } | undefined
+      if (d?.character === character && (d.set === 'damaps' || d.set === 'genie')) setMapSetPref(d.set)
+    }
+    window.addEventListener(MAP_SET_EVENT, on)
+    return () => window.removeEventListener(MAP_SET_EVENT, on)
+  }, [character])
+  const [daSet, setDaSet] = useState<DaZoneSet | null>(null)
+  const [daSetStatus, setDaSetStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [daReload, setDaReload] = useState(0)
+  const daInstalled = !!daMaps?.installed
+  // Each set falls back to the other when its own files can't be read, so a
+  // bad folder is never a dead end while the other set is on the computer.
+  const activeSet: 'damaps' | 'genie' | null = isGS4 || daMaps === null ? null
+    : mapSetPref === 'genie' && genieMapsDir && !(genieStatus === 'error' && daInstalled && daSetStatus !== 'error') ? 'genie'
+    : daInstalled && !(daSetStatus === 'error' && genieMapsDir) ? 'damaps'
+    : 'genie'
+  const activeSetRef = useRef(activeSet)
+  activeSetRef.current = activeSet
+  const daStamp = daMaps?.installed ? `${daMaps.commit ?? daMaps.installedAt ?? ''}` : ''
+  // A new download (or ↺) is a fresh try after a failed read.
+  useEffect(() => { setDaSetStatus(st => (st === 'error' ? 'idle' : st)) }, [daStamp, daReload])
+  const lichSettled = dbStatus === 'ready' || dbStatus === 'error'
+  useEffect(() => {
+    if (activeSet !== 'damaps' || !lichSettled) return
+    let live = true
+    // An update keeps the maps on screen until the new ones are ready.
+    setDaSetStatus(st => (st === 'ready' ? st : 'loading'))
+    loadDaZones().then(set => {
+      if (!live) return
+      if (!set) { setDaSet(null); setDaSetStatus('error'); return }
+      setDaSet(prev => { if (prev !== set) announceMapData(); return set })
+      setDaSetStatus('ready')
+    }).catch(err => {
+      console.error("[graph map] reading Da'Maps failed:", err)
+      if (live) setDaSetStatus('error')
+    })
+    // Leaving mid-load (the set changed) must not leave "loading" behind: the
+    // ↺ button and the update checks wait on it.
+    return () => { live = false; setDaSetStatus(st => (st === 'loading' ? 'idle' : st)) }
+  }, [activeSet, daStamp, daReload, lichSettled])
 
   // ── Load Genie XML progressively ─────────────────────────────────────────────
   //
@@ -751,12 +795,23 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // and loaded them again, which on the Graph map flashed its checklist and
   // remounted the map (v1.1.0). Folder changes and updates load explicitly.
   const genieLoadedDirRef = useRef('')
+  // After a failed read of Genie's maps, Da'Maps stands in (activeSet) and the
+  // load below never runs again on its own. ↺, picking Genie and a new folder
+  // retry it (found in the v1.2.0 bug check: it stayed failed all session).
+  const retryGenie = () => {
+    if (genieStatus !== 'error') return
+    genieLoadedDirRef.current = ''
+    setGenieStatus('idle')
+  }
+  useEffect(() => { setGenieStatus(st => (st === 'error' ? 'idle' : st)); genieLoadedDirRef.current = '' }, [genieMapsDir])
+  // Only when Genie's is the set Graph draws (v1.2.0).
   useEffect(() => {
+    if (activeSet !== 'genie') return
     if (!genieMapsDir || (dbStatus !== 'ready' && dbStatus !== 'error')) return
     if (genieLoadedDirRef.current === genieMapsDir && genieStatus !== 'error') return
     genieLoadedDirRef.current = genieMapsDir
     loadGenie(genieMapsDir)
-  }, [genieMapsDir, dbStatus, loadGenie]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [genieMapsDir, dbStatus, loadGenie, activeSet]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Noticing new maps (v1.1.0) ───────────────────────────────────────────────
   //
@@ -792,7 +847,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // Genie maps already in memory, and only this check notices they changed.
   // Cheap when nothing did (a listing and a few stats in main), and it settles:
   // a reload it starts ends with nothing left to change.
-  const mapsSettled = dbStatus !== 'loading' && genieStatus !== 'loading'
+  const mapsSettled = dbStatus !== 'loading' && genieStatus !== 'loading' && daSetStatus !== 'loading'
   useEffect(() => { if (mapsSettled) recheckRef.current() }, [viewMode, mapsSettled])
 
   // Another panel in this window loaded a newer copy of shared map data: take
@@ -813,6 +868,9 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
       // Not a return: if it finds nothing new, the Genie maps still get checked.
       if (!shared) void refreshLichDbIfChanged()
     }
+    // Da'Maps' zones are one shared build: asking again is a cache hit that
+    // hands back the newer copy if another panel reloaded it.
+    if (activeSet === 'damaps' && daSet) setDaReload(n => n + 1)
     if (genieReady && genieMapsDir && genieCache && samePath(genieCache.key, genieMapsDir) && genieCache.data !== genieZones) {
       genieLoadedDirRef.current = genieMapsDir
       void loadGenie(genieMapsDir)
@@ -837,7 +895,13 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // A new Lich map means a new atlas, so Lich's data files are re-read with it.
   const reloadMaps = () => {
     void loadLichDb(true)
-    if (viewMode !== 'image' && genieMapsDir) {
+    if (viewMode === 'image') return
+    // A failed Genie read while Da'Maps stands in: ↺ tries it again.
+    retryGenie()
+    // Da'Maps: its zones are built again from the files on disk.
+    // (Also after a failed read of them, when Genie's maps are standing in.)
+    if (activeSet === 'damaps' || daSetStatus === 'error') { forgetDaZones(); setDaReload(n => n + 1) }
+    if (activeSet !== 'damaps' && genieMapsDir) {
       bustGenieCache(genieMapsDir)
       genieLoadedDirRef.current = genieMapsDir
       void loadGenie(genieMapsDir)
@@ -868,15 +932,6 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
     const dir = await window.api.browseFolder(genieDirRef.current || undefined)
     if (!dir) return
     setSharedGenieDir(dir)
-  }
-
-  function clearGenieFolder() {
-    genieGenRef.current++  // abort any in-flight load
-    genieLoadedDirRef.current = ''   // picking the same folder again must load it
-    setSharedGenieDir('')
-    setGenieStatus('idle')
-    setGenieProgress(null)
-    setGenieZones(new Map())
   }
 
   const genieDirRef = useRef(genieMapsDir)
@@ -920,43 +975,76 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
       // just BEFORE the download's own reply, and the progress 'done' between
       // them would otherwise show the Download button again for a moment.
       if (!genieDirRef.current) { setSharedGenieDir(s.dir); return }
-      if (samePath(genieDirRef.current, s.dir)) loadGenie(genieDirRef.current)
+      if (!samePath(genieDirRef.current, s.dir)) return
+      if (activeSetRef.current === 'genie') loadGenie(genieDirRef.current)
+      // Not the set being drawn: load the new copy when it next is.
+      else genieLoadedDirRef.current = ''
     })
     return () => { live = false; offProgress(); offUpdated() }
   }, [loadGenie])
 
-  async function downloadGenieMaps() {
-    const wasInstalled = !!managedMaps?.installed
-    setGenieJob('starting')
-    let r: Awaited<ReturnType<typeof window.api.genieMapsInstall>>
-    try { r = await window.api.genieMapsInstall() }
-    catch (e) { r = { ok: false, error: String((e as Error)?.message ?? e) } }
-    if (!r.ok) {
+  // "Update maps": both map sets, one after the other, into Lichborne's own
+  // data folder. Each install keeps its own rule (the old copy is replaced only
+  // when the new one is ready), so one failing leaves the other installed, and
+  // the toast says which. A Genie folder the player picked is never touched and
+  // stays the one in use; with no folder chosen, the download becomes it (the
+  // `updated` handler above).
+  const updatingRef = useRef(false)
+  async function updateMaps() {
+    if (updatingRef.current) return
+    updatingRef.current = true
+    const hadGenie = !!managedMaps?.installed, hadDa = !!daMaps?.installed
+    const why = (e: string | undefined) => e ? `${e[0].toUpperCase()}${e.slice(1).replace(/\.\s*$/, '')}` : 'The download failed'
+    try {
+      setGenieJob('starting')
+      let g: Awaited<ReturnType<typeof window.api.genieMapsInstall>>
+      try { g = await window.api.genieMapsInstall() }
+      catch (e) { g = { ok: false, error: String((e as Error)?.message ?? e) } }
       setGenieJob(null)
-      showToast({
-        kind: 'error',
-        title: "Couldn't download the Genie maps",
-        // A message that already ends a sentence (the folder-in-use one) must
-        // not gain a second full stop.
-        message: r.error
-          ? `${r.error[0].toUpperCase()}${r.error.slice(1).replace(/\.\s*$/, '')}. Nothing was changed.`
-          : 'Nothing was changed.',
-      })
-      return
-    }
-    setManagedMaps(r.status)
-    if (!samePath(genieDirRef.current, r.status.dir)) setSharedGenieDir(r.status.dir)
-    showToast({
-      kind: 'success',
-      title: wasInstalled ? 'Genie maps updated' : 'Genie maps downloaded',
-      message: `${r.status.maps ?? 'The'} maps from GitHub are ready.`,
-    })
+      if (g.ok) setManagedMaps(g.status)
+
+      setDaJob('starting')
+      let d: Awaited<ReturnType<typeof window.api.daMapsInstall>>
+      try { d = await window.api.daMapsInstall() }
+      catch (e) { d = { ok: false, error: String((e as Error)?.message ?? e) } }
+      setDaJob(null)
+      if (d.ok) setDaMaps(d.status)
+
+      const done = [
+        g.ok ? `Genie maps (${g.status.maps ?? '?'})` : null,
+        d.ok ? `${DA_MAPS_NAME} (${d.status.maps ?? '?'})` : null,
+      ].filter(Boolean)
+      const failed = [
+        g.ok ? null : `Genie maps: ${why(g.error)}.`,
+        d.ok ? null : `${DA_MAPS_NAME}: ${why(d.error)}.`,
+      ].filter(Boolean)
+      if (!failed.length) {
+        showToast({
+          kind: 'success',
+          title: hadGenie || hadDa ? 'Maps updated' : 'Maps downloaded',
+          message: `${done.join(' and ')} from GitHub are ready.`,
+        })
+      } else {
+        showToast({
+          kind: 'error',
+          title: done.length ? 'Only some maps were updated' : "Couldn't download the maps",
+          message: `${failed.join(' ')} ${done.length ? `${done.join(' and ')} ${done.length > 1 ? 'are' : 'is'} ready.` : 'Nothing was changed.'}`,
+        })
+      }
+    } finally { updatingRef.current = false }
+  }
+
+  /** Switch from a Genie folder the player picked to Lichborne's own copy. */
+  function switchToManagedGenieMaps() {
+    if (managedMaps?.installed) setSharedGenieDir(managedMaps.dir)
   }
 
   // ── Derived ──────────────────────────────────────────────────────────────────
 
   const genieLoading = genieStatus === 'loading'
   const genieReady   = genieStatus === 'ready'
+  // The map download in progress, as a few words: which set, and how far.
+  const mapsJob = genieJob ? `Genie maps ${genieJob}` : daJob ? `${DA_MAPS_NAME} ${daJob}` : null
 
   // What the Graph map still needs (see GraphNeeds at module scope). Graph is
   // usable only with both maps; otherwise its button is greyed and opens the
@@ -969,12 +1057,20 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const genieNeed: GenieNeed = genieReady && genieZones.size > 0 ? 'ready'
     : genieLoading || (genieMapsDir && genieStatus === 'idle') ? 'loading'
     : genieMapsDir ? 'empty' : 'missing'
-  const graphUsable = lichNeed === 'ready' && genieNeed === 'ready'
+  // The set Graph draws, and whether it is here (v1.2.0).
+  const mapZones = activeSet === 'damaps' ? (daSet?.zones ?? NO_ZONES) : genieZones
+  const mapsNeed: GenieNeed = activeSet === null ? (isGS4 ? 'missing' : 'loading')
+    : activeSet === 'damaps' ? (daSet ? 'ready' : daSetStatus === 'error' ? 'empty' : 'loading')
+    : genieNeed
+  // v1.2.0: Graph needs only a set of maps. Lich's map adds to it (your exact
+  // room, Find, the world, ;go2); without it Graph is the plain hand-drawn map
+  // with the Genie walker, which is what a direct connection gets.
+  const graphUsable = mapsNeed === 'ready'
   // A new character's first view (see the viewMode state): decided once, when
   // Lich's map has settled.
   useEffect(() => {
     if (viewMode !== null || (dbStatus !== 'ready' && dbStatus !== 'error')) return
-    setViewMode(dbStatus === 'ready' ? 'image' : 'genie')
+    setViewMode(dbStatus === 'ready' ? 'image' : 'combined')
   }, [viewMode, dbStatus])
   // Lich Setup opens from the map's own empty states. The session's Lich path
   // is read fresh each render (useSessionLichPath falls back to the default
@@ -990,18 +1086,18 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   const [graph, setGraph] = useState<{ db: Map<number, LichRoom>; zones: Map<string, GenieZone>; data: GraphData } | null>(null)
   const [atlasData, setAtlasData] = useState<{ db: Map<number, LichRoom>; data: AtlasBundle } | null>(null)
   const [graphFailed, setGraphFailed] = useState(false)
-  const wantGraph = viewMode === 'combined' && dbStatus === 'ready' && genieReady && genieZones.size > 0
+  const wantGraph = viewMode === 'combined' && dbStatus === 'ready' && graphUsable && mapZones.size > 0
   useEffect(() => {
     if (!wantGraph) return
     let live = true
     setGraphFailed(false)
-    loadGraphData(lichDb, genieZones)
-      .then(data => { if (live) setGraph({ db: lichDb, zones: genieZones, data }) })
+    loadGraphData(lichDb, mapZones)
+      .then(data => { if (live) setGraph({ db: lichDb, zones: mapZones, data }) })
       // Said on screen, not only in the console: "still matching" forever would
       // read as a slow machine rather than a failure (pitfall #197).
       .catch(err => { console.error('[graph map] matching the maps failed:', err); if (live) setGraphFailed(true) })
     return () => { live = false }
-  }, [wantGraph, lichDb, genieZones])
+  }, [wantGraph, lichDb, mapZones])
   useEffect(() => {
     if (!wantGraph || !lichPath) return
     let live = true
@@ -1014,7 +1110,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // which can be after the map read them, so a hunting ground added that way
   // is findable without a restart. Nothing is re-read unless they did change.
   const recheckAtlas = useCallback(() => setAtlasCheck(n => n + 1), [])
-  const graphNow = graph && graph.db === lichDb && graph.zones === genieZones ? graph.data : null
+  const graphNow = graph && graph.db === lichDb && graph.zones === mapZones ? graph.data : null
   const atlasNow = atlasData && atlasData.db === lichDb ? atlasData.data : null
   // The Graph map places you by ROOM NUMBER only. `currentRoom` above also
   // falls back to a title-and-description guess, which is right for the Lich
@@ -1024,20 +1120,38 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
   // hit must also have the room's TITLE: an unmapped room's game number can
   // equal some other room's Lich id, and a wrong room here puts the marker in
   // another town and ranks Go from there. With display_lichid the number IS
-  // this room's id, so its title always agrees.
+  // this room's id, so its title always agrees. And when the numbered room has
+  // another title and a room with no number matches the text (an instanced
+  // forge sharing another town's number, B644), there is no room by number:
+  // the Genie map's own matching decides, rather than a title guess.
   const roomByNumber = dbStatus === 'ready' && roomId !== undefined
-    ? roomForNumber(uidIndex.current, lichDb, roomId, roomTitle)
+    ? roomForNumber(uidIndex.current, lichDb, roomId, roomTitle,
+        { titleIndex: titleIndex.current, normTitleIndex: normTitleIndex.current, desc: roomDesc, onRetitled: 'none' })
     : undefined
 
   // One set of props for the Genie map, whether it is shown plain (Genie Maps)
   // or inside the Graph map with layers on top.
+  // Forage notes (Damiza's, from Da'Maps): tell the FORAGE capture which Lich
+  // room this character is standing in, so a find is filed under the right
+  // room. By room NUMBER only, never a title guess (the notes are one store
+  // keyed by Lich room). DragonRealms only: a GemStone room number is from
+  // another map and would land on an unrelated DR room. Cleared when the map
+  // closes, so a find made after you walk on isn't filed under the last room
+  // the map saw (it is skipped). Only while Graph is the view on screen: the
+  // capture does nothing for a character with no room set.
+  const forageOpen = viewMode === 'combined' && !isGS4
+  const forageRoom = roomByNumber?.id ?? null
+  const forageOwner = useRef({})   // this map view, so a second one (Maps window) is kept apart
+  useEffect(() => {
+    if (!forageOpen) return
+    const owner = forageOwner.current
+    daMapsSetRoom(character, owner, forageRoom)
+    return () => daMapsSetRoom(character, owner, undefined)
+  }, [character, forageRoom, forageOpen])
+
   const genieViewProps = {
-    zones: genieZones, roomTitle, roomDesc, roomExits, onSendCommand,
-    genieMapsDir, genieLoading, genieReady, genieProgress,
-    onPickGenieFolder: pickGenieFolder, onClearGenieFolder: clearGenieFolder,
-    managedMaps, usingManagedMaps: !!managedMaps && samePath(genieMapsDir, managedMaps.dir),
-    genieJob, onDownloadGenieMaps: downloadGenieMaps,
-    mapAnimations, persist: geniePersistRef.current,
+    zones: mapZones, roomTitle, roomDesc, roomExits, onSendCommand,
+    mapAnimations, persist: geniePersistRef.current[activeSet === 'damaps' ? 'damaps' : 'genie'],
   }
   const progressPct  = genieProgress
     ? Math.round(genieProgress.loaded / genieProgress.total * 100)
@@ -1057,8 +1171,8 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
           <>
             {/* Greyed (still clickable, like Graph) when Lich's map isn't
                 there: the click opens the screen that says why and offers
-                Lich Setup and the Genie map (Sekmeht: a player without Lich
-                should see only Genie Maps as ready). */}
+                Lich Setup and the Graph map (Sekmeht: a player without Lich
+                should see only the map that works for them as ready). */}
             <button
               className={`map-btn map-btn--sm${viewMode === 'image' ? ' map-btn--active' : ''}${dbStatus === 'error' ? ' map-btn--locked' : ''}`}
               onClick={() => setViewMode('image')}
@@ -1066,39 +1180,23 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
                 ? "Lich Map — drawn from Lich's own map files, which aren't on this computer yet: click to see how to set it up"
                 : 'Lich Map — drawn from Lich\'s own map files and pictures'}
             >Lich Map</button>
-            {/* GS4 support: no GS4 Genie map data exists, so this view is
-                DR-only — hidden rather than shown-disabled (UX standard #1,
-                quiet by default: a permanently-inert button teaches nothing). */}
-            {!isGS4 && (
-              <button
-                className={`map-btn map-btn--sm${viewMode === 'genie' ? ' map-btn--active' : ''}`}
-                onClick={() => setViewMode('genie')}
-                title="Genie Maps — community-maintained XML map files"
-              >Genie Maps</button>
-            )}
-            {/* Graph map (v1.1.0): Genie's layout with what Lich knows on top.
-                DR only, like Genie Maps. It's an add-on over both maps, so until
-                both are here it is greyed — but still clickable, because the
-                click is how you find out what to add (the GraphNeeds checklist).
-                A truly disabled button would explain itself only on hover. */}
+            {/* Graph: the hand-drawn map, with what Lich knows on top when
+                Lich's map is here. DR only (no hand-drawn maps exist for
+                GemStone), so it is hidden there rather than shown disabled
+                (UX standard #1). Until a set of maps is on this computer it
+                is greyed but still clickable, because the click is how you
+                find out what to add (the GraphNeeds checklist). The separate
+                Genie Maps button is gone (v1.2.0): this is that map. */}
             {!isGS4 && (
               <button
                 className={`map-btn map-btn--sm${viewMode === 'combined' ? ' map-btn--active' : ''}${graphUsable ? '' : ' map-btn--locked'}`}
                 onClick={() => setViewMode('combined')}
-                title={graphUsable
-                  ? "Graph — the Genie maps and Lich's map joined: your exact room, things to find and go to, and the whole world"
-                  : `Graph — the Genie maps and Lich's map joined. Needs ${graphMissingText(lichNeed, genieNeed)}: click to see how to add ${lichNeed !== 'ready' && genieNeed !== 'ready' ? 'them' : 'it'}.`}
+                title={!graphUsable
+                  ? `Graph — the hand-drawn map. Needs its maps${mapsNeed === 'loading' ? ' (still loading)' : ''}: click to see how to get them.`
+                  : dbStatus === 'ready'
+                  ? "Graph — the hand-drawn map with Lich's map on top: your exact room, things to find and go to, and the whole world"
+                  : "Graph — the hand-drawn map. Right-click a room to walk there. Lich's map isn't on this computer, so Find, the world view and ;go2 are off."}
               >Graph</button>
-            )}
-            {!isGS4 && (
-              <button
-                className={`map-btn map-btn--sm${viewMode === 'damaps' ? ' map-btn--active' : ''}`}
-                onClick={() => setViewMode('damaps')}
-                disabled={dbStatus !== 'ready'}
-                title={dbStatus === 'ready'
-                  ? `${DA_MAPS_NAME} — Lich map data in the Genie style, with forage and painted maps`
-                  : `${DA_MAPS_NAME} needs the Lich map database`}
-              >{DA_MAPS_NAME}</button>
             )}
             <button
               className="map-btn map-btn--sm"
@@ -1109,11 +1207,10 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
               // the button silently do nothing.
               onClick={reloadMaps}
               disabled={!mapsSettled}
-              title={!mapsSettled ? 'Loading the maps…' : viewMode === 'damaps'
-                ? `Rebuild ${DA_MAPS_NAME} from the maps already downloaded and Lich's map on disk. To get new maps from GitHub, use ⇩ Update.`
-                : viewMode === 'image' || !genieMapsDir
+              title={!mapsSettled ? 'Loading the maps…'
+                : viewMode === 'image' || activeSet === null
                 ? "Reload Lich's map from disk"
-                : "Reload the maps from disk: Lich's map and the Genie maps (and, for Graph, Lich's data files). Use it after updating any of them."}
+                : `Reload the maps from disk: Lich's map, ${activeSet === 'damaps' ? DA_MAPS_NAME : 'the Genie maps'} and Lich's data files. Use it after changing any of them yourself. To get new maps from GitHub, use Update maps in the map's ⚙ list.`}
             >↺</button>
 
             <span className="map-toolbar-location" title={currentRoom?.location ?? ''}>
@@ -1140,22 +1237,22 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
       )}
 
       {/* Image tab error (Lich not available) */}
-      {dbStatus === 'error' && (viewMode === 'image' || viewMode === 'damaps') && (
+      {dbStatus === 'error' && viewMode === 'image' && (
         <div className="map-canvas-wrap">
           {/* The Lich Map is drawn from Lich's own files, so without Lich it
               says so and points at the two ways forward: tell Lichborne where
-              Lich is, or use the Genie map, which needs no Lich at all. */}
+              Lich is, or use the Graph map, which needs no Lich at all. */}
           {dbError === 'no-lich-path' && (
             <div className="map-empty">
               <div className="map-empty-icon">🗺</div>
               <div className="map-empty-msg">The Lich Map needs Lich</div>
               <div className="map-empty-sub">
                 It's drawn from Lich's own map files, and Lich isn't set up on this computer.
-                {!isGS4 && ' The Genie map works without it.'}
+                {!isGS4 && ' The Graph map works without it.'}
               </div>
               <div className="genie-maps-actions">
                 <button className="map-btn map-btn--primary" onClick={() => setShowLichSetup(true)}>Lich Setup…</button>
-                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('genie')}>Open Genie Maps</button>}
+                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
               </div>
             </div>
           )}
@@ -1167,7 +1264,7 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
               <div className="genie-maps-actions">
                 <button className="map-btn" onClick={() => setShowLichSetup(true)}>Lich Setup…</button>
                 <button className="map-btn" onClick={() => loadLichDb(true)}>↺ Look again</button>
-                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('genie')}>Open Genie Maps</button>}
+                {!isGS4 && <button className="map-btn" onClick={() => setViewMode('combined')}>Open Graph</button>}
               </div>
             </div>
           )}
@@ -1191,45 +1288,49 @@ export default memo(function MapPanel({ roomTitle = '', roomDesc = '', roomExits
           roomTitle={roomTitle}
           roomId={roomId}
           onSendCommand={onSendCommand}
-          onShowGenie={() => setViewMode('genie')}
+          // DR only: there are no hand-drawn maps for GemStone, and this used
+          // to let a GS4 character open the Genie view from the Lich Map.
+          onShowGraph={isGS4 ? undefined : () => setViewMode('combined')}
         />
       )}
-      {dbStatus === 'ready' && daMapsOpen && (
-        <DaMapsBoundary>
-          <DaMapsView
-            lichDb={lichDb}
-            currentRoom={currentRoom}
-            character={character}
-            roomTitle={roomTitle}
-            roomId={roomId}
-            onSendCommand={onSendCommand}
-          />
-        </DaMapsBoundary>
-      )}
-      {viewMode === 'genie' && (dbStatus === 'ready' || dbStatus === 'error') && (
-        <GenieMapView {...genieViewProps} />
-      )}
-      {/* Graph map. Until both maps are here it shows what's missing and how
-          to add it; it turns into the Graph map by itself once they are. */}
+      {/* Graph map. With no maps on this computer it shows what's missing and
+          how to get it; it turns into the Graph map by itself once they are
+          here. Lich's map is not needed (`lichMissing`): without it Graph is
+          the plain hand-drawn map with the Genie walker. Mounted only once
+          Lich's map has settled, as every view is, so a reload of it doesn't
+          flash the no-Lich form. */}
       {viewMode === 'combined' && (dbStatus === 'ready' || dbStatus === 'error') && !graphUsable && (
         <GraphNeeds
           lich={lichNeed} lichError={dbError} lichRooms={lichDb.size}
-          genie={genieNeed} genieMaps={genieZones.size} genieDir={genieMapsDir}
-          genieJob={genieJob} genieProgress={genieProgress}
+          genie={mapsNeed} genieMaps={mapZones.size} genieDir={activeSet === 'damaps' ? DA_MAPS_NAME : genieMapsDir}
+          job={mapsJob} genieProgress={genieProgress}
           onLichSetup={() => setShowLichSetup(true)} onRetryLich={() => loadLichDb(true)}
-          onDownload={downloadGenieMaps} onPickFolder={pickGenieFolder}
+          onDownload={updateMaps} onPickFolder={pickGenieFolder}
         />
       )}
-      {viewMode === 'combined' && graphUsable && (
+      {viewMode === 'combined' && (dbStatus === 'ready' || dbStatus === 'error') && graphUsable && (
         <GraphMapView
+          // A different set is a different map: its own remembered place, its
+          // own matcher state (the two sets share zone ids, not rooms).
+          key={activeSet ?? 'genie'}
           genie={genieViewProps}
+          art={activeSet === 'damaps' ? daSet?.art ?? null : null}
           lichDb={lichDb}
           currentRoom={roomByNumber}
           graph={graphNow}
           graphFailed={graphFailed}
+          lichMissing={dbStatus === 'error'}
           atlas={atlasNow?.atlas ?? null}
           atlasFiles={atlasNow?.files ?? null}
           onFindStart={recheckAtlas}
+          mapData={{
+            job: mapsJob,
+            genie: managedMaps, usingManagedGenie: !!managedMaps && samePath(genieMapsDir, managedMaps.dir), genieDir: genieMapsDir,
+            daMaps, lich: lichNeed, lichRooms: lichDb.size,
+            mapSet: activeSet === 'damaps' ? 'damaps' : 'genie', canPickSet: daInstalled && !!genieMapsDir, onMapSet: pickMapSet,
+            onUpdate: updateMaps, onPickFolder: pickGenieFolder, onUseManaged: switchToManagedGenieMaps,
+            onLichSetup: () => setShowLichSetup(true),
+          }}
         />
       )}
       {/* Portaled at the wizard tier (600), so it sits above the Maps overlay

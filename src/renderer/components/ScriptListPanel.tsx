@@ -4,7 +4,9 @@
 // refresh.
 //
 // Pure view over props. PanelFrame feeds it `scripts` / `lastUpdated` /
-// `pending` and the action callbacks from `useLichBridge`, whose `;listall`
+// `pending` / `live` and the action callbacks from `useLichBridge`. On a Lich
+// with the script-list feed (`live`, v1.1.3) the list is pushed and nothing is
+// polled; otherwise the hook's `;listall`
 // poll only INJECTS while a Lich Scripts panel is open (the Idea A gate in
 // useLichBridge.ts — an unwatched poll can be mis-captured by a script's
 // UpstreamHook as typed input). A 1s tick re-renders the uptime / "ago"
@@ -24,13 +26,16 @@ interface Props {
   scripts:       ScriptRecord[]
   lastUpdated:   number
   pending:       boolean
+  // v1.1.3: Lich's script-list feed is sending the list (Lich 5.24.0+), so
+  // it is current by construction and there is nothing to poll or refresh.
+  live?:         boolean
   onPause:       (name: string) => void
   onResume:      (name: string) => void
   onKill:        (name: string) => void
   onRefresh:     () => void
 }
 
-export default function ScriptListPanel({ scripts, lastUpdated, pending, onPause, onResume, onKill, onRefresh }: Props) {
+export default function ScriptListPanel({ scripts, lastUpdated, pending, live = false, onPause, onResume, onKill, onRefresh }: Props) {
   const [tick, setTick] = useState(0)
 
   // Tick every second to keep uptime and "ago" displays live
@@ -62,9 +67,11 @@ export default function ScriptListPanel({ scripts, lastUpdated, pending, onPause
           type="button"
           className={`sl-refresh${pending ? ' sl-refresh--spinning' : ''}`}
           onClick={onRefresh}
-          title={pending ? 'Already checking — waiting for Lich to reply' : 'Refresh the script list now'}
+          title={live
+            ? 'Not needed: Lich sends the list whenever a script starts, stops or pauses'
+            : pending ? 'Already checking — waiting for Lich to reply' : 'Refresh the script list now'}
           aria-label="Refresh the script list"
-          disabled={pending}
+          disabled={pending || live}
         >↻</button>
       </div>
 
@@ -127,10 +134,16 @@ export default function ScriptListPanel({ scripts, lastUpdated, pending, onPause
 
       {/* B385: only claim what's true in each state — a count and a poll
           cadence mean nothing until Lich has answered at least once. */}
+      {/* v1.1.3: with the feed, "updated 5m ago" would read as stale while the
+          list is simply unchanged — the feed reports changes, not a cadence. */}
       <div className="sl-footer">
-        {answered
-          ? <>{scripts.length} script{scripts.length !== 1 ? 's' : ''} · updated {formatAgo(lastUpdated, now)} · polls every 5s</>
-          : 'No reply from Lich yet'}
+        {!answered
+          ? 'No reply from Lich yet'
+          : live
+            ? <span title="Lich sends the list whenever a script starts, stops or pauses. Hidden scripts (go2, lnet, log…) aren't listed, the same as ;list.">
+                {scripts.length} script{scripts.length !== 1 ? 's' : ''} · live from Lich
+              </span>
+            : <>{scripts.length} script{scripts.length !== 1 ? 's' : ''} · updated {formatAgo(lastUpdated, now)} · polls every 5s</>}
       </div>
     </div>
   )

@@ -224,9 +224,14 @@ function radiusFor(rooms: number): number { return 0.0045 + 0.0007 * Math.sqrt(M
 
 const isHub = (z: GenieZone): boolean => /transport/i.test(z.sourceFile) || /transport/i.test(z.name)
 
+/** A map's name as its link name gives it: "Map5a_Knife_Clan.xml" is "Knife Clan". */
+const nameFromFile = (file: string): string => file.replace(/\.xml$/i, '').replace(/^Map[0-9A-Za-z]*?_/, '').replace(/_/g, ' ').trim()
+
 function prettyName(z: GenieZone): string {
-  const fromFile = z.sourceFile.replace(/\.xml$/i, '').replace(/^Map[0-9A-Za-z]*?_/, '').replace(/_/g, ' ').trim()
-  return fromFile || z.name || z.id
+  // A Da'Maps map carries its own name; a leading "The" is dropped so "The
+  // Crossing" is the Crossing to the name rules below, as Genie's file is.
+  if (z.label) return z.label.replace(/^the /i, '').trim() || z.label
+  return nameFromFile(z.sourceFile) || z.name || z.id
 }
 
 /** Place every zone on the world, in one go. */
@@ -380,13 +385,34 @@ function* worldSteps(
   // A named map whose place is under a bigger map's bubble (Tiger Clan's spot
   // is inside the Crossing's) goes beside that map, on the label's side.
   const aim = new Map<string, { parent: string; dir: [number, number] }>()
+  // The place a map is named after, by its own name or, failing that, its link
+  // name (a Da'Maps map is "Tiger Clan Home" and "Haizen Cugis (Windy Hamlet)"
+  // where its link names are Tiger Clan and Haizen Cugis; for a Genie map the
+  // two are the same name). When two maps answer to one place (Da'Maps has two
+  // Siksrajas), the one with more rooms is the place and the other is a map
+  // near it, placed like any side map.
+  const placeOf = (z: WorldZone) => {
+    for (const n of [z.name, nameFromFile(z.file)]) {
+      const p = placeByName.get(norm(n)) ?? placeByName.get(norm(n.replace(/ village$/i, '')))
+      if (p) return p
+    }
+    return undefined
+  }
+  const holder = new Map<string, WorldZone>()
+  for (const z of out.values()) {
+    const p = placeOf(z)
+    if (!p || !z.pos || hubs.has(z.zoneId) || (z.anchor && dist(z.anchor, p.pos) > 2.5 / 11)) continue
+    const cur = holder.get(p.id)
+    if (!cur || z.rooms > cur.rooms) holder.set(p.id, z)
+  }
   for (const z of out.values()) {
     // The place's own name, not its other spellings: Ratha's include "Reshalia
     // Trade Road", which is a road out of Ratha, not Ratha. "X Village" is X.
-    const p = placeByName.get(norm(z.name)) ?? placeByName.get(norm(z.name.replace(/ village$/i, '')))
+    const p = placeOf(z)
     if (!p || !z.pos || hubs.has(z.zoneId)) continue
     // Far from where its rooms say: then the name is a coincidence, not this place.
     if (z.anchor && dist(z.anchor, p.pos) > 2.5 / 11) continue
+    if (holder.get(p.id) !== z) continue
     z.namesake = p.id
     let cover: WorldZone | null = null
     for (const o of out.values()) {

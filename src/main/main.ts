@@ -554,6 +554,7 @@ function scheduleReattach(s: Session, attempt = 0) {
     // own flags (FLAG DESCRIPTION) didn't change, so they are kept.
     s.parser.reset({ keepGameFlags: true })
     s.sceneParser.noteReconnect()
+    s.lichBridge.resetFeed()   // the new connection declares again; wait for its tag
     s.connection.connectAttach({
       account: s.meta.account, character: s.meta.character,
       game: s.meta.game, host, port, ...s.attachRich,
@@ -1620,7 +1621,9 @@ ipcMain.handle('lich:poll-scripts', (_e, sessionId: SessionId) => {
   // LichBridge.pollScriptList (not injector.pollScriptList) so the
   // silent-consume window is armed — the auto-poll response is hidden,
   // a player-typed `;list` is not.
-  getSession(sessionId)?.lichBridge.pollScriptList()
+  // With Lich's script-list feed live it re-sends the cached list instead.
+  const s = getSession(sessionId)
+  if (s) s.lichBridge.pollScriptList(sessionId, ownerWindow(s) ?? null)
 })
 ipcMain.handle('lich:pause-script', (_e, sessionId: SessionId, name: string) => {
   getSession(sessionId)?.lichBridge.injector.pauseScript(name)
@@ -1906,8 +1909,16 @@ ipcMain.handle('list-map-dir', (_event, rawDir: string) => {
     // or typed by hand); every other reader of it already expands it.
     const dir = expandHome(rawDir)
     if (!fs.existsSync(dir)) return null  // directory moved/deleted
+    // In name order, compared in upper case: the order Windows (NTFS) lists
+    // them in. Linux and macOS list a folder in no particular order, and the
+    // order the files are read in breaks ties in the room matcher and names a
+    // duplicate zone id, so it must be the same on every platform. Dot-files
+    // are skipped: macOS writes `._Map1.xml` beside real maps on a non-Apple
+    // drive.
+    const up = (s: string) => s.toUpperCase()
     return fs.readdirSync(dir)
-      .filter(f => f.toLowerCase().endsWith('.xml'))
+      .filter(f => !f.startsWith('.') && f.toLowerCase().endsWith('.xml'))
+      .sort((a, b) => (up(a) < up(b) ? -1 : up(a) > up(b) ? 1 : 0))
       .map(f => ({ name: f, path: path.join(dir, f) }))
   } catch { return null }
 })
@@ -2029,8 +2040,8 @@ ipcMain.handle('genie-maps:install', async (): Promise<GenieMapsResult> => {
 // ── Da'Maps download ──────────────────────────────────────────────────────────
 // The .damap files from github.com/Kaesken/Da-Maps, in `{userData}/DaMaps`
 // (damapsDownload.ts). Same shape as the Genie maps: app-wide, so progress and
-// the finished status go to every window. The renderer builds Da'Maps' map
-// from the files (damaps/damapsWorld.ts), so main only fetches and reads them.
+// the finished status go to every window. The renderer turns the files into
+// the Graph map's zones (damaps/damapZones.ts), so main only fetches and reads them.
 
 ipcMain.handle('damaps:status', (): DaMapsStatus => readDaMapsStatus(app.getPath('userData')))
 

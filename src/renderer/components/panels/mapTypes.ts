@@ -96,6 +96,11 @@ export interface GenieZone {
   sourceFile: string
   nodes:      GenieNode[]
   labels:     GenieLabel[]
+  /** The map's display name when its file name isn't one (Da'Maps, v1.2.0: a
+   *  map there is "Shard to Gondola Area" while its link name is an old Genie
+   *  file name, "Map66_STR3.xml"). Genie zones never have it. Optional, so the
+   *  Genie parse cache's shape is unchanged. */
+  label?:     string
 }
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -166,6 +171,102 @@ export function findRoom(
     }
   }
   return undefined
+}
+
+/** Is `title` one of the room's titles (Lich keeps several for some rooms)? */
+export function roomHasTitle(room: LichRoom, title: string): boolean {
+  const k = normalizeMatchKey(title)
+  return (room.title ?? []).some(t => normalizeMatchKey(t) === k)
+}
+
+function storesUid(room: LichRoom): boolean {
+  return (room.uid ?? []).some(u => typeof u === 'number' && u > 0)
+}
+
+// The same agreement findRoom accepts: equal, or one contains the other when
+// both are long enough to mean something (stored descriptions are often cut).
+function descAgrees(room: LichRoom, normDesc: string): boolean {
+  return (room.description ?? []).some(d => {
+    const dn = normalizeDesc(d)
+    return dn === normDesc || (dn.length >= 24 && normDesc.length >= 24 && (dn.includes(normDesc) || normDesc.includes(dn)))
+  })
+}
+
+/** What `roomForNumber` may do when the room a game number names has another
+ *  title (B644). `text` lets the title-and-description match pick the room
+ *  (the Lich Map); `none` answers "no room" so the caller's own matching
+ *  decides (the Graph map, where a wrong room is worse than none). */
+export interface RetitleCheck {
+  titleIndex:     Map<string, LichRoom[]>
+  normTitleIndex: Map<string, LichRoom[]>
+  desc:           string
+  onRetitled:     'text' | 'none'
+}
+
+/** The Lich room for a room NUMBER from the game. The game's uid first; then
+ *  Lich's own id, which `display_lichid` puts in the same subtitle slot, but
+ *  only when that room's title is the room you're in. An unmapped room's game
+ *  number can be some other room's Lich id: Metal Repair in the Crossing
+ *  matched a room in Qi'Reshalia, and the toolbar and the Lich Map's marker
+ *  went there (v1.1.0, Sekmeht). With display_lichid the number IS this
+ *  room's id, so its title always agrees. One rule for every lookup by number:
+ *  the Lich Map, the toolbar label and the Graph map's marker.
+ *
+ *  B644 (v1.1.3, Lich #2184's rule, `uid_room_unless_retitled` in map_dr.rb):
+ *  a game number is not always unique across towns. Private forges are
+ *  instanced and draw their numbers from a shared pool, so the map can hold
+ *  the live number on another town's copy (the Lava Forge's private forge
+ *  stores 1175004). When the numbered room's titles don't include the live
+ *  title, the title-and-description match runs, and a room it finds wins ONLY
+ *  if that room stores no game number: the live number vetoes any other. That
+ *  veto is what keeps a number-only arrival right (a teleport sends `<nav rm>`
+ *  without a subtitle, pitfall #46): the stale title matches the room you
+ *  left, which has its own number, so the numbered room stands. */
+/** A room's environment: indoors, outdoors or aboard a ship, from the exits line Lich's map keeps
+ *  for a room: DragonRealms says "Obvious exits" indoors, "Obvious paths"
+ *  outdoors and "Ship paths" on a ship (Da'Maps read it the same way). A room
+ *  whose lines disagree, or that has none, gets null: no guess. Measured on the
+ *  2026-12-05 DR map: 8,210 indoor, 10,569 outdoor, 14 aboard, 35 null. */
+export type RoomEnvironment = 'Outdoors' | 'Indoors' | 'Aboard ship'
+export function roomEnvironment(paths: readonly unknown[] | undefined): RoomEnvironment | null {
+  let indoor = false, outdoor = false, ship = false
+  for (const p of paths ?? []) {
+    if (typeof p !== 'string') continue
+    if (/^Obvious exits/i.test(p)) indoor = true
+    else if (/^Obvious paths/i.test(p)) outdoor = true
+    else if (/^Ship paths/i.test(p)) ship = true
+  }
+  if (Number(indoor) + Number(outdoor) + Number(ship) !== 1) return null
+  return indoor ? 'Indoors' : outdoor ? 'Outdoors' : 'Aboard ship'
+}
+
+export function roomForNumber(
+  byUid: Map<number, LichRoom>, db: Map<number, LichRoom>, id: number, title: string,
+  retitle?: RetitleCheck,
+): LichRoom | undefined {
+  const byGame = byUid.get(id)
+  if (byGame) {
+    if (!title || !retitle || roomHasTitle(byGame, title)) return byGame
+    const t = findRoom(retitle.titleIndex, title, retitle.desc, retitle.normTitleIndex)
+    if (!t || t === byGame || storesUid(t)) return byGame
+    // findRoom returns a room whose title is unique WITHOUT checking the
+    // description. Lich's text match needs the description too, so when one is
+    // known it must agree before a name overrules a number (bug check: 1,577
+    // numberless rooms have a unique title, and any of them could otherwise win
+    // on the name alone). With descriptions off there is only the name.
+    const nd = normalizeDesc(retitle.desc)
+    if (nd && !descAgrees(t, nd)) return byGame
+    // findRoom takes the FIRST room whose description matches; to overrule a
+    // number the text must name one room. Rooms often come in identical copies
+    // (Lake Ratamipak keeps a numbered copy and an unnumbered one with the same
+    // title and description), and a guess between them must not beat the number.
+    const pool = retitle.normTitleIndex.get(normalizeMatchKey(title)) ?? []
+    const twins = nd ? pool.filter(r => (r.description ?? []).some(d => normalizeDesc(d) === nd)).length : pool.length
+    if (twins > 1) return byGame
+    return retitle.onRetitled === 'text' ? t : undefined
+  }
+  const r = db.get(id)
+  return r && roomHasTitle(r, title) ? r : undefined
 }
 
 // BFS path-finding via Lich wayto — returns sequence of move commands

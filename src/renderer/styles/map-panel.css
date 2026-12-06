@@ -1424,45 +1424,6 @@
   background: color-mix(in srgb, var(--accent) 14%, var(--map-btn-bg));
   color: color-mix(in srgb, var(--accent) 45%, var(--map-text));
 }
-/* First-run setup screen (v1.0.2). Reading text sits at full muted colour, not
-   the 60% .map-empty-sub, which measures about 2:1 on light themes
-   (pitfall #150). Sized in em off the .map-panel anchor (B338). */
-.genie-setup { gap: 8px; padding: 0 1.5em; text-align: center; }
-.genie-setup-title { font-size: 1.25em; color: var(--map-text); }
-.genie-setup-what  { font-size: 1em; color: var(--map-text-muted); line-height: 1.5; }
-.genie-setup .genie-setup-btn {
-  margin-top: 6px;
-  font-size: 1.08em;
-  padding: 0.55em 1.2em;
-  line-height: 1;
-}
-/* While it downloads the button IS the progress readout, so it stays at full
-   strength rather than the 65% every other disabled .map-btn takes. */
-.genie-setup .genie-setup-btn:disabled { opacity: 1; cursor: progress; }
-.genie-setup-note { font-size: 0.92em; color: var(--map-text-muted); max-width: 32em; }
-.genie-setup-note a { pointer-events: auto; color: color-mix(in srgb, var(--accent) 60%, var(--map-text)); }
-/* The quiet second choice: reads as a link, keyboard-reachable as a button. */
-.genie-setup-alt {
-  pointer-events: auto;
-  margin-top: 2px;
-  padding: 2px 4px;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 0.92em;
-  color: var(--map-text-muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.genie-setup-alt:hover { color: var(--map-text); }
-/* "↻ Refresh maps" on the Genie toolbar. The toolbar is a container so the
-   label can fold to the bare ↻ when the panel is too narrow for it and the
-   zone list. Only the Genie toolbar is a container: it holds no popovers (the
-   zone list is a native <select>), so the stacking context this creates is
-   harmless (B179 was a dropdown buried this way). The threshold is em, so it
-   follows the font setting. */
-.genie-map-toolbar { container-type: inline-size; }
 
 /* ── The room card (hover) ─────────────────────────────────────────────────
    Three blocks split by hairlines: the Genie facts, Lich's facts (Graph map),
@@ -1521,38 +1482,9 @@
   border: 1px solid var(--map-border, #555);
 }
 /* A <button> doesn't inherit the font, so WORDS on a .map-btn draw in
-   Chromium's default UI font unless told (pitfall #113). The game font goes
-   on the words only: the icon-only buttons keep their glyphs, which the game
-   font draws smaller (▤). The label matches the zone list (11px); the ↻ keeps
-   the 13px every toolbar glyph has, so the button stays as tall as 📁. */
-.genie-refresh-btn { white-space: nowrap; }
-.genie-refresh-label { font-family: var(--game-font-family); font-size: 11px; }
-/* The setup and no-zones screens: the buttons read as part of the text. */
+   Chromium's default UI font unless told (pitfall #113). On the empty and
+   set-up screens the buttons read as part of the text. */
 .map-empty .map-btn { font-family: var(--game-font-family); }
-/* Scoped to the toolbar so it beats `.map-btn:disabled` (same specificity,
-   later in the file) by specificity, not by order (pitfall #111). */
-.genie-map-toolbar .genie-refresh-btn:disabled { opacity: 1; cursor: progress; }
-/* 46em since v1.1.0: ◆ ⊡ ▤ and the level chips joined this row, so the label
-   folds before the row has to wrap. */
-@container (max-width: 46em) {
-  .genie-refresh-label { display: none; }
-}
-/* A destructive map button (Da'Maps' "Clear finds"). Two classes so it wins
-   over .map-btn by specificity, and the hover keeps the danger hue rather than
-   turning to the accent like every other map button. */
-.map-btn.map-btn--danger {
-  border-color: color-mix(in srgb, var(--color-danger) 40%, var(--map-btn-border));
-  background: color-mix(in srgb, var(--color-danger) 12%, var(--map-btn-bg));
-  color: color-mix(in srgb, var(--color-danger) 70%, var(--map-text));
-}
-.map-btn.map-btn--danger:not(.map-btn--active):hover {
-  border-color: var(--color-danger);
-  background: color-mix(in srgb, var(--color-danger) 20%, var(--map-btn-bg));
-  color: color-mix(in srgb, var(--color-danger) 70%, var(--map-text));
-}
-/* Sized off the side panel's font (it scales with the game font), not the
-   toolbar's fixed 11px. line-height 1 keeps it a strip, not a slab. */
-.da-clear-btn { font-size: 0.9em; padding: 2px 7px; line-height: 1; }
 
 .map-btn:disabled { cursor: default; opacity: 0.65; }
 .map-btn:disabled:hover {
@@ -2099,3 +2031,72 @@
 .map-panel--large {
   flex: 1;
 }
+
+/* ── The room card kept open by a left-click (v1.2.0) ────────────────────────
+   The hover card can't be scrolled or pointed into (it follows the pointer),
+   so a long list was cut with "and 4 more". Left-clicking a room keeps its
+   card open: this one takes the pointer, scrolls when it is taller than the
+   map, and its text can be selected. An accent edge sets it apart from a hover
+   card passing over it. The hover card is clipped at the map's height as a
+   last resort, never drawn past the edge. */
+.genie-card { overflow: hidden; }
+.genie-card--kept {
+  pointer-events: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  cursor: default;
+  z-index: 11;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--map-border, #555));
+  padding-right: 22px;
+}
+.genie-card-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 1.5em;
+  height: 1.5em;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+  color: var(--map-text-muted, #888);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.genie-card-x:hover, .genie-card-x:focus-visible {
+  color: var(--map-text, #ddd);
+  background: color-mix(in srgb, var(--map-text, #ddd) 14%, transparent);
+  outline: none;
+}
+/* A row's own action on the kept card ("Clear finds"): a quiet text button. */
+.genie-card-act {
+  margin-left: 4px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--accent) 60%, var(--map-text, #ddd));
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--map-text, #ddd) 25%, transparent);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.genie-card-act:hover, .genie-card-act:focus-visible {
+  background: color-mix(in srgb, var(--map-text, #ddd) 12%, transparent);
+  outline: none;
+}
+
+/* The map bars' drawn icons (MapIcon in GenieMapView; Graph, its world view and
+   the Lich Map): the button's colour, the size of the glyphs they replace. */
+.map-btn .map-icon {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-btn .map-icon .map-icon-fill { fill: currentColor; stroke: none; }

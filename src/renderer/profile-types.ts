@@ -100,6 +100,12 @@ export interface SharedProfile {
   // Optional → absent means no character has one (every surface falls back to
   // its automatic colour). Not a Transfer category: it's identity.
   characterColors?: Record<string, string>
+  // Room notes (v1.2.0): what the player typed about a room on the Graph map,
+  // keyed by Lich room id (`lich:<id>`) or, for a room Lich doesn't know, by
+  // the map's own ids (roomNotes.ts). App-wide: a room is part of the world,
+  // so one note serves every character. Optional → absent means no notes. A
+  // Transfer category ("Room notes").
+  roomNotes?: Record<string, { text: string; at: number }>
   // Overview view display options (v0.19.0 Views, DESIGN §47). App-wide because
   // the Overview is BY DEFINITION cross-character — a per-character copy has no
   // answer to "whose wins when three are open", and it would break the moment a
