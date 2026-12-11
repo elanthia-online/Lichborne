@@ -16,6 +16,7 @@ import { memo, useMemo } from 'react'
 import { useTimers } from '../../hooks/useTimers'
 import { characterColor, useCharacterColors } from '../../characterColors'
 import type { TextLine, RoomState, InjuryState, TextSegment } from '../../../shared/types'
+import { gameFamilyFromCode } from '../../../shared/types'
 import type { CompiledRule } from '../../HighlightsContext'
 import type { Contact, ContactTemplate } from '../../contacts'
 import type { AppSettings } from '../../settings'
@@ -118,7 +119,7 @@ function OverviewCardImpl(p: Props) {
   const now = useOverviewNow()
   const { options: o, stats } = p
 
-  const injuries = useMemo(() => summarizeInjuries(p.injuryState), [p.injuryState])
+  const injuries = useMemo(() => summarizeInjuries(p.injuryState, gameFamilyFromCode(p.game)), [p.injuryState, p.game])
   // Prompt lines are KEPT. An earlier version filtered them as dead space, which
   // was defensible when the feed was six lines — but the feed now fills the tile,
   // and without the `>` the combat text runs together as a wall (Sekmeht's

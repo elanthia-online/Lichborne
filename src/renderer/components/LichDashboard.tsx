@@ -945,7 +945,9 @@ const YamlHighlight = forwardRef<YamlViewHandle, { content: string; language?: s
   const [lineMetrics, setLineMetrics] = useState<{ lineHeight: number; paddingTop: number }>({ lineHeight: 0, paddingTop: 0 })
 
   const html  = useMemo(() => {
-    try { return hljs.highlight(content, { language }).value } catch { return content }
+    // Escaped on failure, as the editor below does: this goes in as HTML, and a
+    // script file's raw text must never be parsed as markup (security check, 2026-12-11).
+    try { return hljs.highlight(content, { language }).value } catch { return escapeHtml(content) }
   }, [content, language])
   const lineList = useMemo(() => content.split('\n'), [content])
 

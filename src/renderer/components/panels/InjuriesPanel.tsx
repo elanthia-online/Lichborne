@@ -8,19 +8,21 @@
 // a SCAR is healed history, not damage, so it renders on the muted
 // `injury-scar` class with the scar label; and "No active wounds." is shown
 // whenever no WOUND is present, even if scars remain.
-import type { InjuryState } from '../../../shared/types'
+import type { InjuryState, GameFamily } from '../../../shared/types'
 // v0.19.0: the part tables, the Lich-mirroring parser and its B224 reasoning
 // moved to a shared module so the Overview card summarises wounds the same way
 // this panel lists them. Duplicating that logic is exactly how B224 happened.
 import {
-  SECTIONS, PART_LABELS, parseInjury, WOUND_CLASS, WOUND_LABEL, SCAR_LABEL,
+  injurySections, injuryPartLabel, parseInjury, WOUND_CLASS, WOUND_LABEL, SCAR_LABEL,
 } from '../../injuryParse'
 
 interface Props {
   parts: InjuryState
+  /** DragonRealms reports the tail in the dialog's `rightFoot` slot. */
+  family?: GameFamily
 }
 
-export default function InjuriesPanel({ parts }: Props) {
+export default function InjuriesPanel({ parts, family }: Props) {
   const state: Record<string, { wound: number; scar: number }> = {}
   for (const [id, p] of Object.entries(parts)) state[id] = parseInjury(p.name)
   const anyWound = Object.values(state).some(s => s.wound > 0)
@@ -43,7 +45,7 @@ export default function InjuriesPanel({ parts }: Props) {
       ) : (
         <>
           {!anyWound && <div className="injuries-clear">No active wounds.</div>}
-          {SECTIONS.map(({ label, ids }) => {
+          {injurySections(family).map(({ label, ids }) => {
             // Wounds first, then scars — a scar is history, not damage.
             const rows = ids.filter(id => state[id] && (state[id].wound > 0 || state[id].scar > 0))
             if (rows.length === 0) return null
@@ -55,9 +57,24 @@ export default function InjuriesPanel({ parts }: Props) {
                   const isScar = wound === 0
                   return (
                     <div key={id} className={`injuries-part ${isScar ? 'injury-scar' : WOUND_CLASS[wound]}`}>
-                      <span className="injuries-part-name">{PART_LABELS[id] ?? id}</span>
+                      <span className="injuries-part-name">{injuryPartLabel(id, family)}</span>
                       <span className="injuries-part-severity">
                         {isScar ? SCAR_LABEL[scar] : WOUND_LABEL[wound]}
+                        {/* An inside wound the game's injury window doesn't
+                            show, kept from the last HEALTH or LOOK
+                            (injuryParse.ts withInsideWounds). */}
+                        {parts[id]?.inside && (
+                          <span title={`An inside ${isScar ? 'scar' : 'wound'}, from your last HEALTH, LOOK or PERCEIVE. The game's injury window doesn't show inside ${isScar ? 'scars' : 'wounds'}, so this stays until a newer one no longer lists it, or a healing line says it is fully healed.`}>
+                            {' · inside'}
+                          </span>
+                        )}
+                        {/* The game marks a part bleeding and not tended
+                            (BodyPartState.tend); HEALTH says how fast. */}
+                        {parts[id]?.tend && (
+                          <span className="injuries-part-bleed" title="Bleeding and not tended, as the game's injury window reports it. HEALTH says how fast.">
+                            {' · bleeding'}
+                          </span>
+                        )}
                       </span>
                     </div>
                   )

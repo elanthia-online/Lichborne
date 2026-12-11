@@ -3018,3 +3018,471 @@
   outline: 1px dashed color-mix(in srgb, var(--text-muted) 70%, transparent);
   outline-offset: 2px;
 }
+
+/* ── Injuries Doll (Experience #4) ──────────────────────────────────────────
+   The FIGURE keeps its own baked palette (skin, hair, clothes: custom
+   properties set inline from dollParams.ts) — a depicted object, UX #9a.
+   Everything around it, and the wound colours, are theme vars, so the
+   doll's wounds always match the Injuries panel's. A body part's state is a
+   class on its <g>; the tint is mixed into each pixel's material colour
+   through custom properties, so one rule per state covers every material. */
+.idoll-scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-size: var(--game-font-size, 12px);   /* pitfall #58a, like .sm-scene */
+  color: var(--experience-scene-text);
+  background: var(--experience-scene-bg);
+  --idoll-outline: #1a120c;
+  --idoll-nerve: #8f6bff;
+}
+
+/* Body picker, shown only until the INFO sheet has named the race and gender. */
+.idoll-pick {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.35em 0.8em;
+  line-height: 1;
+  border-bottom: 1px solid color-mix(in srgb, var(--experience-scene-text) 18%, transparent);
+}
+.idoll-pick-label {
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--experience-scene-text) 75%, transparent);
+}
+.idoll-pick-select {
+  font: inherit;
+  font-size: 0.9em;
+  padding: 0.15em 0.3em;
+  color: var(--text-primary);
+  background: var(--bg-input, var(--bg-base));
+  border: 1px solid var(--border);
+  border-radius: 0.3em;
+}
+.idoll-pick-info {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 0.15em 0.2em;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.idoll-pick-info:hover { text-decoration-style: solid; }
+
+.idoll-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;              /* VIEW_GAP in the component */
+  overflow: hidden;
+  /* A soft pool of light behind the figures, from the theme's own colours. */
+  background: radial-gradient(ellipse 60% 55% at 50% 52%,
+    color-mix(in srgb, var(--experience-scene-text) 7%, transparent), transparent 72%);
+}
+.idoll-stage--stacked { flex-direction: column; }
+.idoll-stage { position: relative; }
+
+/* Status icons (injuryDoll/dollIcons.ts): a column in the stage's top-left
+   corner, the empty corner beside the figure's head. Depicted colours with a
+   dark outline, which carries the contrast on light and dark themes alike. */
+/* The top corner: "Updated by …" with Refresh on the line under it
+   (Sekmeht, 2026-12-08), right-aligned. Rendered whether or not anything has
+   updated yet, and every line is one line that never wraps, so neither a
+   reply nor the age ticking can move the figure. */
+.idoll-top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 3px 8px 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+.idoll-top > .idoll-updated { max-width: 100%; }
+.idoll-updated {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.75em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--experience-scene-text) 70%, transparent);
+}
+.idoll-status {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  flex-direction: column;
+  /* Centred on one line down the column: the icons are different widths (the
+     skull 13 px of art, the drop 11), and left-aligned the narrow ones sat off
+     to one side (Sekmeht, 2026-12-09). */
+  align-items: center;
+  gap: 4px;              /* ICON_GAP in dollLayout.ts */
+  z-index: 1;
+}
+/* Split between the two top corners when one column would touch the figure
+   (dollLayout.ts decides, from the figure's outline). */
+.idoll-status--right { left: auto; right: 4px; }
+/* Rows across the top when neither fits; the stage keeps that height clear
+   (padding-top from dollLayout's topReserve), so the figure sits below. */
+.idoll-status--top {
+  right: 4px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+/* Every status icon is always there; one that doesn't apply is the same art
+   greyed out, and brightens when it does (UX #9: one artwork, two treatments,
+   with a transition so it reads as waking up). Grey, not hidden: the column
+   never changes shape. */
+/* A part you can click for the tend menu. */
+.idoll-svg--tend .idoll-part { cursor: pointer; }
+/* A focused part shows the hover ring (onFocus sets it), not the global focus
+   outline, which would draw the part's bounding box over the figure.
+   Two classes: global.css's [role="button"]:focus-visible loads later and
+   would win a tie (pitfall #144). */
+.idoll-svg .idoll-part:focus-visible { outline: none; }
+
+.idoll-icon {
+  display: block;
+  transition: filter 400ms ease, opacity 400ms ease;
+}
+.idoll-icon--off {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+/* Colour stays the signal; only the fade goes (UX #9b). */
+:root[data-epilepsy-safe='true'] .idoll-icon { transition: none; }
+/* The health bar under the figure: the vitals bar's own pieces
+   (vitalsbar.css), in a strip that keeps it off the edges. */
+/* Refresh, on its own fixed row above the health bar, and the bar across the
+   full width below it. Each is one line that never wraps, so a reply can't
+   change the stage's height and shift the figure. */
+.idoll-healthbar { flex: 0 0 auto; display: flex; padding: 2px 8px 4px; }
+.idoll-healthbar .vital-bar { min-width: 0; }
+.idoll-ic-outline { fill: #1a1210; }
+.idoll-ic-bone    { fill: #efe8d8; }
+.idoll-ic-socket  { fill: #1a1210; }
+.idoll-ic-blood   { fill: #c8141a; }
+.idoll-ic-bloodhi { fill: #ff6b6b; }
+.idoll-ic-cork    { fill: #9a6a3a; }
+.idoll-ic-glass   { fill: #b8d4dc; }
+.idoll-ic-poison  { fill: #4fbf3a; }
+.idoll-ic-bubble  { fill: #b4f29c; }
+.idoll-ic-germ    { fill: #b5b832; }
+.idoll-ic-spot    { fill: #5d5a12; }
+.idoll-ic-flame     { fill: #d8401a; }
+.idoll-ic-flamemid  { fill: #f39a1c; }
+.idoll-ic-flamecore { fill: #ffe066; }
+.idoll-ic-acid      { fill: #9be22a; }
+.idoll-ic-acidhi    { fill: #e6ff9c; }
+/* Infected: Gram-stain purple, apart from the poison, acid and germ greens. */
+.idoll-ic-star      { fill: #f2c12e; }
+.idoll-ic-starcore  { fill: #fff6c8; }
+.idoll-ic-sparkle   { fill: #ffe27a; }
+.idoll-ic-bact      { fill: #9a5cc8; }
+.idoll-ic-bactspot  { fill: #55267a; }
+.idoll-ic-flagella  { fill: #c9a0e8; }
+.idoll-view { display: flex; flex-direction: column; align-items: center; }
+.idoll-svg { display: block; flex: 0 0 auto; }
+/* The figure plus the SVGs laid over it: severe rings (their own element, so
+   the pulse timer's brightness lands on it alone; pitfall #205) and the hover
+   ring on top. */
+.idoll-fig { position: relative; flex: 0 0 auto; }
+.idoll-svg--severe, .idoll-svg--hover { position: absolute; top: 0; left: 0; pointer-events: none; }
+
+/* "R  Front  L": which side is the character's right, per view. */
+.idoll-view-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 1.7em;
+  font-size: 0.85em;
+  line-height: 1;
+  color: color-mix(in srgb, var(--experience-scene-text) 80%, transparent);
+}
+.idoll-side {
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--experience-scene-text) 60%, transparent);
+}
+
+/* Pixel colours. --idoll-mat is the material, mixed toward the wound colour
+   by the part's state; the shades lighten or darken that result. */
+.idoll-part { --idoll-tint: transparent; --idoll-tint-amt: 0%; }
+.idoll-px {
+  --idoll-base: color-mix(in srgb, var(--idoll-tint) var(--idoll-tint-amt), var(--idoll-mat));
+  fill: var(--idoll-base);
+}
+.idoll-m-skin   { --idoll-mat: var(--idoll-skin); }
+.idoll-m-hair   { --idoll-mat: var(--idoll-hair); }
+.idoll-m-tunic  { --idoll-mat: var(--idoll-tunic); }
+.idoll-m-pants  { --idoll-mat: var(--idoll-pants); }
+.idoll-m-boot   { --idoll-mat: var(--idoll-boot); }
+.idoll-m-belt   { --idoll-mat: var(--idoll-belt); }
+.idoll-m-buckle { --idoll-mat: var(--idoll-buckle); --idoll-tint-amt: 0%; }
+.idoll-m-eye    { --idoll-mat: var(--idoll-eye);    --idoll-tint-amt: 0%; }
+.idoll-m-mouth  { --idoll-mat: var(--idoll-mouth);  --idoll-tint-amt: 0%; }
+/* Claws and fangs (a Rakash in moonskin): baked ivory, like the palette (UX #9a). */
+.idoll-m-claw   { --idoll-mat: #ece4d2;              --idoll-tint-amt: 0%; }
+/* Shades lean warm in the light and cool in the shadow (a violet-blue rather
+   than black), the usual pixel-art hue shift: it keeps shadows from turning
+   muddy and makes the figure read as lit. Baked, like the palette (UX #9a). */
+.idoll-sh-light { fill: color-mix(in srgb, #fff2d4 24%, var(--idoll-base)); }
+.idoll-sh-hi    { fill: color-mix(in srgb, #fffbe6 46%, var(--idoll-base)); }
+.idoll-sh-dark  { fill: color-mix(in srgb, #23143c 30%, var(--idoll-base)); }
+.idoll-sh-deep  { fill: color-mix(in srgb, #190d2e 48%, var(--idoll-base)); }
+.idoll-sh-tex   { fill: color-mix(in srgb, #23143c 20%, var(--idoll-base)); }
+/* Selective outline: each line is a deep shade of the material it borders,
+   so a tunic is edged dark green and skin dark brown, not all black. */
+.idoll-ol { fill: color-mix(in srgb, #120a1c 66%, var(--idoll-mat, var(--idoll-outline))); }
+/* The silhouette: a darker shade of the material it edges, blended part way
+   into the background, so the figure's edge is a soft step down on a light
+   theme instead of a black halo, and on a dark one still separates it from
+   the background (Sekmeht, 2026-12-09). Inner lines keep the darker ink. */
+.idoll-ol--outer {
+  fill: color-mix(in srgb,
+    color-mix(in srgb, #120a1c 50%, var(--idoll-mat, var(--idoll-outline))) 62%,
+    var(--experience-scene-bg));
+}
+/* The patch of floor under the feet: the scene's own text colour, faint, so
+   it is a shadow on a light theme and a lit spot on a dark one. */
+.idoll-ground { fill: color-mix(in srgb, var(--experience-scene-text) 8%, transparent); pointer-events: none; }
+
+/* Wound ranks: a tint over the part, plus a ring (.idoll-rim, drawn above the
+   whole figure) in the wound colour. The ring is not the part's own outline:
+   outline pixels belong to the part in front, so the chest, back and neck
+   would be left almost unringed (see `rims` in dollRig.ts). */
+.idoll-w1 { --idoll-tint: var(--injury-wound1-color); --idoll-tint-amt: 18%; }
+.idoll-w2 { --idoll-tint: var(--injury-wound2-color); --idoll-tint-amt: 30%; }
+.idoll-w3 { --idoll-tint: var(--injury-wound3-color); --idoll-tint-amt: 42%; }
+.idoll-rim { pointer-events: none; }
+/* A small part's larger target (the eyes): painted nothing, hit everywhere. */
+.idoll-hit { fill: transparent; pointer-events: all; }   /* hover reaches the part under it */
+.idoll-rim-w1 { fill: var(--injury-wound1-color); }
+.idoll-rim-w2 { fill: var(--injury-wound2-color); }
+.idoll-rim-w3 { fill: var(--injury-wound3-color); }
+/* A lodged item (lodgedMarks): a depicted object, so its palette is baked
+   (UX #9a). Mid-tones on purpose: the shaft and feathers stick out over the
+   scene background, dark or light. */
+.idoll-lg { pointer-events: none; }
+.idoll-lg-edge   { fill: #1c140c; }
+.idoll-lg-entry  { fill: #4a1010; }
+.idoll-lg-shaft  { fill: #d6aa66; }
+.idoll-lg-fletch { fill: #d24a3c; }
+/* Ash (ashPile): a disintegrated body. Baked greys (a depicted thing, UX #9a),
+   mid-tones so the heap reads on a dark or a light scene; the embers glow. */
+.idoll-ash { pointer-events: none; }
+.idoll-ash-ashDark  { fill: #4a4744; }
+.idoll-ash-ash      { fill: #77726c; }
+.idoll-ash-ashLight { fill: #a39d95; }
+.idoll-ash-speck    { fill: #2e2b29; }
+.idoll-ash-ember    { fill: #e0662c; }
+.idoll-ash-fleck    { fill: #8f8a84; opacity: .7; }
+/* The eyes in the ash: baked white, the character's own iris colour. A blink
+   (the doll's timer flips `idoll-ash--blink`, never a CSS animation; pitfall
+   #205) swaps them for a closed lid. */
+.idoll-ash-eyeWhite { fill: #ece8df; }
+.idoll-ash-eyeIris  { fill: var(--idoll-eye, #4a3626); }
+.idoll-ash-eyeLid   { fill: #4a4744; display: none; }
+.idoll-ash--blink .idoll-ash-eyeWhite,
+.idoll-ash--blink .idoll-ash-eyeIris { display: none; }
+.idoll-ash--blink .idoll-ash-eyeLid { display: inline; }
+/* A scar's dotted ring (rimDots): the same severity colours as wounds, since a
+   heavy scar still hurts; the dots and the missing tint keep it quieter. */
+.idoll-rim-sc1 { fill: var(--injury-wound1-color); }
+.idoll-rim-sc2 { fill: var(--injury-wound2-color); }
+.idoll-rim-sc3 { fill: var(--injury-wound3-color); }
+.idoll--notint .idoll-part { --idoll-tint-amt: 0%; }
+/* Wound colours off hides the wound outlines only. The dotted scar rings belong
+   to ⚙ Scars (the component draws them only with Scars on), so a scar under
+   clothing still shows on a fresh doll (Sekmeht, 2026-12-11). */
+.idoll--notint .idoll-rim-w1,
+.idoll--notint .idoll-rim-w2,
+.idoll--notint .idoll-rim-w3 { display: none; }
+/* Nerve damage is the whole body: every outline violet (a wounded part's
+   ring is drawn over it), stronger with each level so light, moderate and
+   severe read differently on the figure, not only in the chip. */
+.idoll--nerve1 .idoll-ol { fill: color-mix(in srgb, var(--idoll-nerve) 55%, var(--idoll-outline)); }
+.idoll--nerve2 .idoll-ol { fill: color-mix(in srgb, var(--idoll-nerve) 80%, var(--idoll-outline)); }
+.idoll--nerve3 .idoll-ol { fill: var(--idoll-nerve); }
+/* Severe: the skin takes a faint violet cast too. */
+.idoll--nerve3 .idoll-w0 .idoll-m-skin { --idoll-tint: var(--idoll-nerve); --idoll-tint-amt: 16%; }
+/* Hover (the part under the pointer, or a list chip's part): the part
+   brightens, and a ring in the accent is drawn ABOVE the wound rings
+   (.idoll-hover-rim), so a part already ringed in its wound colour still shows
+   which one is hovered. A state class, not :hover, so a chip can light it. */
+.idoll-part--hover { filter: brightness(1.22) saturate(1.1); }
+.idoll-hover-rim {
+  pointer-events: none;
+  /* Light, on every theme: the ring sits on the figure's own mid-tone colours,
+     not the page, and mixing toward --text-primary made it near-black on a
+     light theme (Classic Light's accent is a dark blue; Sekmeht, 2026-12-09).
+     A pale tint of the accent, with a thin dark edge so it also shows on pale
+     skin. (A dark shadow is one of the allowed literals, Principle #4.) */
+  fill: color-mix(in srgb, var(--accent) 45%, #ffffff);
+  filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.85));
+}
+
+/* The severe pulse: InjuryDollExperience flips .idoll--dim every 0.8 s while
+   a severe wound shows (a timer, not a CSS animation: see the component). It
+   BRIGHTENS the ring rather than fading it: faded to 35%, a red ring over a
+   part already tinted red all but vanished half the time (Sekmeht's Gor'Tog
+   chest, 2026-12-08), so the pulse never makes the ring weaker than steady.
+   Off for epilepsy-safe, the ring kept (UX #9b). */
+.idoll--dim .idoll-svg--severe { filter: brightness(1.6); }
+:root[data-epilepsy-safe='true'] .idoll--dim .idoll-svg--severe { filter: none; }
+
+/* Marks: fixed blood colours (a depicted thing, like the figure). */
+.idoll-marks { pointer-events: none; }
+/* A cut is the dark of an open wound, blood the bright red around it; the gap
+   between them is what keeps them readable on a limb already tinted red. */
+.idoll-mk-cut   { fill: #4a0707; }
+.idoll-mk-blood { fill: #d01c1c; }
+.idoll-mk-tear  { fill: var(--idoll-skin); }
+/* A scar is raised, pale, slightly pink tissue: lighter than the skin, never
+   white (white read as glare at this size). */
+.idoll-mk-scar  { fill: color-mix(in srgb, #f4d2c8 32%, var(--idoll-skin)); }
+
+/* HEALTH marks (dollRig healthMarks), all depicted colours. Blood running
+   from a part bleeding outside, crusted where it clotted; a purple bruise
+   where it bleeds or is hurt inside; a linen bandage where it was tended, with
+   blood seeping through while it still bleeds. */
+.idoll-hm-bleed        { fill: #d0161c; }
+.idoll-hm-bleedDark    { fill: #8c0a10; }
+.idoll-hm-clot         { fill: #5a1414; }
+.idoll-hm-bruise       { fill: #5b2a78; fill-opacity: 0.55; }
+.idoll-hm-bruiseCore   { fill: #3c1652; fill-opacity: 0.7; }
+.idoll-hm-bandage      { fill: #ece4d2; }
+.idoll-hm-bandageShade { fill: #c9bfa8; }
+.idoll-hm-seep         { fill: #b3141a; }
+/* On fire: the status icon's flame colours (.idoll-ic-flame*), baked like
+   the blood (a depicted thing, UX #9a). */
+.idoll-hm-flame        { fill: #d8401a; }
+.idoll-hm-flameMid     { fill: #f39a1c; }
+.idoll-hm-flameCore    { fill: #ffe066; }
+/* A stump: the raw end of the arm or neck a part is missing from, with bone. */
+/* Useless parts that stay on the figure (dollHealth.ts partLook): crushed (a
+   dark cast and black crack lines), cracked inside (bruised, cracked), a
+   gaping hole with a raw rim or a scarred-over one, an empty eye socket, a
+   blind eye. Depicted colours, like the blood. Paralyzed or wasted: greyed. */
+.idoll-hm-crush    { fill: #3a0f1e; fill-opacity: 0.45; }
+.idoll-hm-crack    { fill: #1c0606; }
+.idoll-hm-hole     { fill: #1a0404; }
+.idoll-hm-holeRim  { fill: #8a1a1a; }
+.idoll-hm-scarHole { fill: color-mix(in srgb, #2a1010 45%, var(--idoll-skin)); }
+.idoll-hm-scarRim  { fill: color-mix(in srgb, #f4d2c8 32%, var(--idoll-skin)); }
+.idoll-hm-socket   { fill: #140808; }
+.idoll-hm-blind    { fill: #e4eaec; }
+.idoll-limp { filter: grayscale(0.85) brightness(0.9); }
+.idoll-limp.idoll-part--hover { filter: grayscale(0.85) brightness(1.15); }
+
+.idoll-stump { pointer-events: none; }
+.idoll-stump-flesh { fill: #8a1a1a; }
+.idoll-stump-bone  { fill: #e8dcc8; }
+/* Healed over: puckered scar tissue, no bone. */
+.idoll-stump--healed .idoll-stump-flesh { fill: color-mix(in srgb, #c8786e 45%, var(--idoll-skin)); }
+.idoll-stump--healed .idoll-stump-bone  { display: none; }
+
+/* Dead: the figure keeps its colour (Sekmeht, 2026-12-07); the skull icon
+   beside it says it (.idoll-status). */
+
+/* The wound list: one strip under the figure, bounded (pitfall #109). */
+.idoll-list {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0.3em;
+  /* A FIXED two rows of chips that scrolls, never a height that grows with
+     the wounds: a growing list shrank the stage and crushed the figure
+     (Sekmeht). Row = chip (0.85em text + 0.4 x 0.85em padding + 2px border)
+     + gap; plus this box's padding. */
+  box-sizing: border-box;
+  height: calc(2 * (1.19em + 2px) + 0.3em + 0.9em + 1px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.4em 0.8em 0.5em;
+  line-height: 1;
+  border-top: 1px solid color-mix(in srgb, var(--experience-scene-text) 18%, transparent);
+}
+.idoll-chip {
+  font-size: 0.85em;
+  padding: 0.2em 0.55em;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+/* Text mixed toward the theme's text colour so a yellow still reads on white
+   (pitfall #150); the border carries the pure wound colour. */
+.idoll-chip--w1 { border-color: var(--injury-wound1-color); color: color-mix(in srgb, var(--injury-wound1-color) 50%, var(--text-primary)); }
+.idoll-chip--w2 { border-color: var(--injury-wound2-color); color: color-mix(in srgb, var(--injury-wound2-color) 55%, var(--text-primary)); }
+.idoll-chip--w3 { border-color: var(--injury-wound3-color); color: color-mix(in srgb, var(--injury-wound3-color) 60%, var(--text-primary)); font-weight: var(--ui-bold-weight, 600); }
+.idoll-chip--scar { font-style: italic; border-style: dashed; color: var(--text-muted); }
+.idoll-chip--bleed { border-color: var(--ind-bleeding-color, #c01818); color: color-mix(in srgb, var(--ind-bleeding-color, #c01818) 55%, var(--text-primary)); }
+/* Poison and disease use the Icon Bar's colours, so they follow the theme. */
+.idoll-chip--poison  { border-color: var(--ind-poisoned-color); color: color-mix(in srgb, var(--ind-poisoned-color) 55%, var(--text-primary)); }
+.idoll-chip--disease { border-color: var(--ind-diseased-color); color: color-mix(in srgb, var(--ind-diseased-color) 55%, var(--text-primary)); }
+.idoll-chip--nerve { border-color: var(--idoll-nerve); color: color-mix(in srgb, var(--idoll-nerve) 55%, var(--text-primary)); }
+.idoll-chip--dead  { border-color: var(--text-muted); color: var(--text-primary); font-weight: var(--ui-bold-weight, 600); }
+.idoll-clear { font-size: 0.85em; font-style: italic; color: var(--text-muted); }
+/* A part HEALTH describes that the dialog doesn't list (skin, say). */
+.idoll-chip--health { border-color: color-mix(in srgb, var(--ind-bleeding-color, #c01818) 60%, var(--text-muted)); }
+/* A chip whose part is hovered (or that you hover): a ring, not a fill, so
+   its text keeps its contrast (pitfall #150). */
+.idoll-chip--hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--text-primary)); }
+/* Refresh: sends HEALTH (LOOK while dead). */
+.idoll-health-btn {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1;
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--text-muted));
+}
+.idoll-health-btn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--text-primary)); }
+.idoll-health-btn:disabled { cursor: default; opacity: 0.5; }
+/* Refresh's line: the button, with the "hurt where the window can't show" hint
+   to its left (2026-12-10). One line that never wraps, so the hint appearing
+   can't move the figure; the hint is cut short with "…" first. */
+.idoll-refresh-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5em;
+  max-width: 100%;
+  min-width: 0;
+}
+.idoll-hurt-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.75em;
+  line-height: 1;
+  font-style: italic;
+  color: color-mix(in srgb, var(--experience-scene-text) 85%, transparent);
+}
+.idoll-health-btn--lit {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}

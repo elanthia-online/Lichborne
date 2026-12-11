@@ -68,6 +68,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as crypto from 'crypto'
 import * as cp from 'child_process'
+import { fileURLToPath } from 'url'
 import { expandHome } from './homePath'
 import { pinnedToCurrent, rubyViaCurrent } from './rubyCurrent'
 import { autoUpdater } from 'electron-updater'
@@ -203,6 +204,7 @@ function snapshotKey(evt: GameEvent): string | null {
     case 'creature-roster': return 'creature-roster'
     case 'creature-target': return 'creature-target'
     case 'character-guild': return 'character-guild'
+    case 'character-gender': return 'character-gender'
     case 'exits':         return 'exits'
     // v0.14.7: the game's exits SENTENCE ("Obvious exits: none.") is sticky
     // room state like the tokens — a window takeover must repaint it.
@@ -751,6 +753,24 @@ function createWindow(opts?: { secondary?: boolean; stateKey?: string; inactive?
   } else {
     win.loadFile(rendererPath)
   }
+
+  // Electron's security checklist (2026-12-11 security check): a window never
+  // opens another window and never navigates away from Lichborne's own page.
+  // Nothing in the app does either on purpose (no window.open, no
+  // target="_blank", no location changes; pitfall #185). Pop-ups are denied
+  // rather than opened in the browser, because a link opened here would skip
+  // the per-character link-safety setting (pitfall #187). A navigation would
+  // otherwise come from a file dropped on the window or a stray link, and
+  // would replace the whole app with that page.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.warn('[window] refused a pop-up window:', url.slice(0, 200))
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (isOwnPage(url, rendererPath)) return
+    e.preventDefault()
+    console.warn('[window] refused navigation to:', url.slice(0, 200))
+  })
 
   // Dev builds open DevTools; LICHBORNE_DEVTOOLS=0 turns that off (the
   // Da'Maps test launcher sets it).
@@ -2383,6 +2403,17 @@ ipcMain.on('set-zoom-level', (e, level: number) => {
   if (typeof level !== 'number' || !Number.isFinite(level)) return
   e.sender.setZoomLevel(Math.max(-8, Math.min(9, level)))
 })
+// Whether a navigation target is Lichborne's own page (the Vite dev server in
+// development, else the packaged index.html), ignoring any query or hash.
+function isOwnPage(url: string, rendererPath: string): boolean {
+  if (process.env.NODE_ENV === 'development') return url.startsWith('http://localhost:5173')
+  if (!url.startsWith('file:')) return false
+  try {
+    const a = path.resolve(fileURLToPath(url.split(/[?#]/)[0])), b = path.resolve(rendererPath)
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+  } catch { return false }
+}
+
 // Web addresses only (v0.20.5 bug check). URLs reach here from game text: an
 // `<a href>` in the stream, which any Lich script can write, and <LaunchURL>.
 // shell.openExternal on a `file:` URL RUNS that file, so a link to a program

@@ -34,6 +34,10 @@ export const CONTRIBUTORS = [
   // one-time setup command printed as `SET PROMPT STATUS` instead of
   // `SET STATUSPROMPT` (B524). One logged item, so the tail.
   'Vaddon',
+  // v1.3.0 (Sekmeht): reported that the spell list a guildleader gives for
+  // ASK ABOUT MAGIC wasn't usable, which led to B662 (a highlighted command
+  // link couldn't be clicked). One logged item, so with the one-item tail.
+  'Arriend',
   // Promoted from TESTERS in v0.20.4 (Sekmeht). No item logged in BUGS.md
   // under this name yet, so the tail of the volume ordering.
   'Crobin',

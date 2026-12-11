@@ -58,9 +58,18 @@
   margin-right: 2px;
 }
 
+/* B663: the link's own colour only where the game gave the text no preset.
+   `[data-preset]` and `.cmd-link` tie on specificity and this file puts the
+   link rule later, so a bold link (an unread NEWS item, a monsterbold name)
+   lost its bold colour to the link's `inherit` and showed as plain text beside
+   a bold-coloured number. A link split by a highlight already got this (its
+   runs carry the preset on an inner element), so both paths now agree. */
+.cmd-link:not([data-preset]):not(.cmd-link--preset) {
+  color: var(--cmd-link-color);
+}
+
 .cmd-link {
   cursor: pointer;
-  color: var(--cmd-link-color);
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 2px;
@@ -142,6 +151,10 @@
 
 .injuries-part-name { color: var(--text-secondary); }
 .injuries-part-severity { font-size: 0.85em; font-style: italic; }
+
+/* Bleeding, untended: the Icon Bar's bleeding red, mixed toward the text so it
+   reads on light themes too (pitfall #150). */
+.injuries-part-bleed { color: color-mix(in srgb, var(--ind-bleeding-color) 70%, var(--text-primary)); font-style: normal; }
 
 .injury-wound-1 { background: color-mix(in srgb, var(--injury-wound1-color) 15%, transparent); }
 .injury-wound-1 .injuries-part-severity { color: var(--injury-wound1-color); }

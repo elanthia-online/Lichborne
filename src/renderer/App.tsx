@@ -439,7 +439,9 @@ function AppShell() {
   // (all windows), and roster entries carry the sessionId, so a switch can
   // disconnect a character living in a decoupled window too.
   type ReconnectConflict = { saved: LauncherCharacter; connectedName: string; connectedSessionId: SessionId; account: string; choice: 'keep' | 'switch' }
-  const [reconnectPrompt, setReconnectPrompt] = useState<{ todo: LauncherCharacter[]; conflicts: ReconnectConflict[] } | null>(null)
+  // `order` is the picks as asked for, so a SWITCHED character connects in its
+  // place in the team rather than after everyone else (B664).
+  const [reconnectPrompt, setReconnectPrompt] = useState<{ todo: LauncherCharacter[]; conflicts: ReconnectConflict[]; order: LauncherCharacter[] } | null>(null)
   const [reconnectBusy, setReconnectBusy] = useState(false)
 
   // Everyone logged in across ALL windows. Feeds the launcher's Teams rows so
@@ -484,6 +486,7 @@ function AppShell() {
     setReconnectPrompt({
       todo: plan.todo,
       conflicts: plan.conflicts.map(c => ({ ...c, choice: 'keep' as const })),
+      order: picks,
     })
   }
 
@@ -494,7 +497,7 @@ function AppShell() {
   async function confirmReconnectPrompt() {
     if (!reconnectPrompt || reconnectBusy) return
     if (teamRunBusy()) { setReconnectPrompt(null); return }
-    const { todo, conflicts } = reconnectPrompt
+    const { todo, conflicts, order } = reconnectPrompt
     setReconnectBusy(true)
     try {
       const switched = conflicts.filter(c => c.choice === 'switch')
@@ -506,7 +509,10 @@ function AppShell() {
       // DR's server-side slot release can lag the disconnect ack by a beat;
       // one grace pause before the batch instead of per-character retries.
       if (switched.length > 0) await new Promise(r => setTimeout(r, 2000))
-      const finalPicks = [...todo, ...switched.map(c => c.saved)]
+      // Back in the order asked for. todo and saved are the same objects as in
+      // `order` (planReconnect passes picks through), so identity finds them.
+      const chosen = new Set<LauncherCharacter>([...todo, ...switched.map(c => c.saved)])
+      const finalPicks = order.filter(p => chosen.has(p))
       setReconnectPrompt(null)
       setReconnectBusy(false)
       if (finalPicks.length > 0) {

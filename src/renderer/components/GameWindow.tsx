@@ -44,6 +44,10 @@ import { pressable } from '../utils/pressable'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import type { GameEvent, StreamTextEvent, TextLine, LineStyleHint, RoomState, TextSegment, InjuryState, FireLogEntry, SessionLogRecord, SimuCoinStatus, CreatureStatus, RichStreamMode } from '../../shared/types'
 import { gameFamilyFromCode, gameFamilyName, type GameFamily } from '../../shared/types'
+import { sameInjuries, injuriesFromHealth, tendInjuries, withInsideWounds, withBleedingFlag, healInjuries } from '../injuryParse'
+import { raceFromGame, genderFromGame } from '../injuryDoll/dollParams'
+import { parseLooks, mergeLooks, sameLooks, coerceLooks, parseMoonskinLine, moonskinFromLook, type DollLooks } from '../injuryDoll/dollLooks'
+import { parseHealthLines, parsePerceiveLines, parseTendLine, applyTend, parseFireLine, applyFire, parseHealLine, applyHeal, dropNerveWound, parseDiseaseLine, applyDisease, parsePoisonLine, applyPoison, parseRemoveLine, applyRemove, parseAcidLine, ACID_GRACE_MS, isOwnDisintegration, HEALTH_START_RE, SELF_LOOK_RE, PERCEIVE_SELF_START_RE, type HealthReport } from '../../shared/healthExtract'
 import type { EffectsState } from '../gsEffects'
 import type { GsExperienceState } from './panels/GsExperiencePanel'
 import type { GsEncumbranceState } from './panels/EncumbrancePanel'
@@ -89,7 +93,7 @@ import ExperienceLayer from './ExperienceLayer'
 import ExperienceShelf from './ExperienceShelf'
 import { SORT_MODES, type SortMode } from '../expParse'
 import { resolvePlace, type PlaceKey } from './experiences/tableauPlaces'
-import { EXPERIENCES, experienceById, experienceAvailable, defaultHiddenMap, loadExperiences, saveExperiences, deriveSpellState, parseGroupLines, type GroupState, parseMoonLine, mergeMoonReport, parseTimeLine, SUN_RISE_RE, SUN_SET_RE, WEATHER_GLANCE_RE, type ExperienceInstance, type SceneCast, type SceneSpeechItem, type SceneMoveItem, type MoonsState, type WeatherInfo, type CalendarInfo, type SpellState, type SceneMoment, type SpellPulse, emptySpellPulse, recordSpellPulse, SPELL_ENDED_TTL_MS, type FaceTurn } from '../experiences'
+import { EXPERIENCES, experienceById, experienceAvailable, defaultHiddenMap, optionShown, loadExperiences, saveExperiences, deriveSpellState, parseGroupLines, type GroupState, parseMoonLine, mergeMoonReport, parseTimeLine, SUN_RISE_RE, SUN_SET_RE, WEATHER_GLANCE_RE, type ExperienceInstance, type SceneCast, type SceneSpeechItem, type SceneMoveItem, type MoonsState, type WeatherInfo, type CalendarInfo, type SpellState, type SceneMoment, type SpellPulse, emptySpellPulse, recordSpellPulse, SPELL_ENDED_TTL_MS, type FaceTurn, type InjurySource } from '../experiences'
 import { parseCombatPosition, parseCombatBalance, parseCombatRange, parseAssessLine, RANGE_ORDER, parseFaceReply, mayBeEngagementLine, parseEngagementLine, applyEngagement, stepOutRange, balanceFromAssessStatus, mayBeStrikeLine, parseStrikeLine, type CombatRange, type AssessEntity, type Engagement, type EngagementEvent, type StrikeEvent } from '../../shared/combatExtract'
 import { guildToFocusOption } from '../focusTemplates'
 import { daMapsObserveCommand, daMapsObserveLine } from './panels/damaps/daMapsData'
@@ -768,7 +772,20 @@ export default function GameWindow({
       // over-suppress or mis-capture the first main line of the new connection.
       // The persistent weather/calendar STATE is intentionally kept (same char).
       silentSyncRef.current = { time: 0, weather: 0, at: 0 }
+      silentHealthRef.current = { at: 0, done: '', why: 'open', last: 0 }
+      silentInfoRef.current = { at: 0, done: '', open: false, n: 0 }
+      looksAskRef.current = 0
       awaitingWeatherRef.current = false
+      // A HEALTH reply half-read on the old connection, and the old reply
+      // itself: the doll shouldn't draw bleeding from before the drop.
+      healthCapRef.current = null
+      setHealthReport(null)
+      setInjuriesBy(null)
+      setHealCheckAt(null)
+      setHurtCheckAt(null)
+      setAcid(null)
+      setDisintegratedAt(null)
+      regenPulseRef.current = { open: false, wounds: false }
       // The Tableau's strikes and moments belong to the old connection — and so
       // does the fight (bug check): the engagements and the assess snapshot are
       // kept for minutes now (a duel's ENGAGE_TTL_MS), so dropping mid-spar and
@@ -961,6 +978,71 @@ export default function GameWindow({
     }).catch(() => {})
     return () => { cancelled = true }
   }, [session.character]) // eslint-disable-line react-hooks/exhaustive-deps
+  // v1.3.0 (Injuries Doll): the character's race and gender as its own `info`
+  // sheet states them — the body the doll draws. Same own-sheet rule as the
+  // guild. Identity, so never transferred to another character. The doll's own
+  // picker (`dollBody`) can draw another body: a pick wins over the sheet, and
+  // an own-sheet INFO clears the picks (INFO is the starting choice, Sekmeht
+  // 2026-12-08).
+  const [characterRace, setCharacterRace] = useState<string | null>(() =>
+    localStorage.getItem(scopedKey(profile, 'detectedRace')))
+  const [characterGender, setCharacterGender] = useState<string | null>(() =>
+    localStorage.getItem(scopedKey(profile, 'detectedGender')))
+  // A pick stored before 2026-12-08 (no `v`) was made while no sheet was
+  // known and was meant to give way to one; it still does, field by field
+  // (bug check: an old pick otherwise overrode the INFO sheet).
+  const [dollPick, setDollPick] = useState<{ race?: string; gender?: string }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(scopedKey(profile, 'dollBody')) ?? '{}')
+      if (!v || typeof v !== 'object') return {}
+      const out: { race?: string; gender?: string } = {}
+      const old = v.v !== 2
+      if (typeof v.race === 'string' && !(old && localStorage.getItem(scopedKey(profile, 'detectedRace')))) out.race = v.race
+      if (typeof v.gender === 'string' && !(old && localStorage.getItem(scopedKey(profile, 'detectedGender')))) out.gender = v.gender
+      return out
+    } catch { return {} }
+  })
+  // Your own skin, hair and eyes, read from every LOOK at yourself (yours, or
+  // the doll's silent one; dollLooks.ts). Each LOOK replaces only the fields it
+  // had, so a headless corpse's LOOK keeps the eyes and hair. Identity, like
+  // the race: never transferred.
+  const [characterLooks, setCharacterLooks] = useState<DollLooks | null>(() => {
+    try { return coerceLooks(JSON.parse(localStorage.getItem(scopedKey(profile, 'detectedLooks')) ?? 'null')) } catch { return null }
+  })
+  const characterLooksRef = useRef(characterLooks)
+  // A Rakash in moonskin: set by the change lines (parseMoonskinLine) and by
+  // any LOOK at yourself that names fur or skin (moonskinFromLook). Not stored:
+  // the doll's quiet LOOK once a login reads it again, and it lasts ~27 hours.
+  const [moonskin, setMoonskin] = useState(false)
+  // One object per real change (it rides the props every Experience shares).
+  const dollBody = useMemo(() => ({
+    race: dollPick.race ?? characterRace ?? null,
+    gender: dollPick.gender ?? characterGender ?? null,
+    sheetRace: characterRace,
+    sheetGender: characterGender,
+    looks: characterLooks,
+    moonskin,
+  }),[characterRace, characterGender, dollPick.race, dollPick.gender, characterLooks, moonskin])
+  // Both kept current synchronously by the writers below, because the INFO
+  // sheet's race and gender lines can land in one batch, before a render.
+  const characterBodyRef = useRef({ race: characterRace, gender: characterGender })
+  const dollPickRef = useRef(dollPick)
+  // A field equal to the sheet's isn't stored, so it follows the sheet.
+  const storeDollPick = useCallback((v: { race?: string; gender?: string }) => {
+    const sheet = characterBodyRef.current
+    const next: { race?: string; gender?: string } = {}
+    // "Rakash (moonskin)" is kept even for a Rakash: it previews the other form.
+    if (v.race && (raceFromGame(v.race) !== raceFromGame(sheet.race) || /moonskin/i.test(v.race))) next.race = v.race
+    if (v.gender && genderFromGame(v.gender) !== genderFromGame(sheet.gender)) next.gender = v.gender
+    if (Object.keys(next).length) localStorage.setItem(scopedKey(profile, 'dollBody'), JSON.stringify({ v: 2, ...next }))
+    else localStorage.removeItem(scopedKey(profile, 'dollBody'))
+    dollPickRef.current = next
+    setDollPick(prev => (prev.race === next.race && prev.gender === next.gender ? prev : next))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickDollBody = useCallback((race: string, gender: string) => {
+    storeDollPick({ race, gender })
+    scheduleProfileSave(session.account, profile, session.game, session.useLich)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [pinnedSkills, setPinnedSkills] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem(scopedKey(profile, 'expPins'))
@@ -1099,6 +1181,8 @@ export default function GameWindow({
   const [linkMenuAt, setLinkMenuAt] = useState<{ x: number; y: number; items: CtxItem[] } | null>(null)
 
   const [vitals, setVitals] = useState<Record<string, { current: number; max: number }>>({})
+  // Health as a whole percentage for the Injuries Doll's bar (null until read).
+  const healthPct = vitals.health && vitals.health.max > 0 ? Math.round((vitals.health.current / vitals.health.max) * 100) : null
   const [vitalLabels, setVitalLabels] = useState<Record<string, string>>({})
   const [rtExpires, setRtExpires]   = useState(0)
   const [ctExpires, setCtExpires]   = useState(0)
@@ -1394,6 +1478,24 @@ export default function GameWindow({
   // agnostic), so ONLY the click's replies are hidden — a TIME/WEATHER you type
   // yourself always shows (Sekmeht). `at` backstops a missing reply via SKY_SYNC_WINDOW_MS.
   const silentSyncRef = useRef<{ time: number; weather: number; at: number }>({ time: 0, weather: 0, at: 0 })
+  // The Injuries Doll's silent HEALTH (or LOOK while dead), sent once per
+  // connection when the doll is open: `at` > 0 while its one reply is still to
+  // come. That reply is hidden (never shown, logged or fed to triggers); a
+  // HEALTH you type yourself is not, and SKY_SYNC_WINDOW_MS backstops a reply
+  // that never comes. `done` = the sessionId it ran for. `why` = what sent it:
+  // the doll opening, or a bleed the window couldn't show (⚙ "Read HEALTH when
+  // hurt inside"); "Updated by" says which. `last` = when the hurt read last
+  // went, for its once-a-minute limit.
+  // 'looks' is the appearance LOOK once a login: it reads only your looks and
+  // moonskin, never the wound reading (a LOOK has no scars, so it would
+  // replace the HEALTH read 2.5 s before it).
+  const silentHealthRef = useRef<{ at: number; done: string; why: 'open' | 'hurt' | 'heal' | 'death' | 'looks'; last: number }>({ at: 0, done: '', why: 'open', last: 0 })
+  // The same for the doll's silent INFO (sent only while the race or gender
+  // is unknown). `open` = inside its reply: from the "Name: … Race: …" line to
+  // the prompt.
+  // `n` caps it at 40 lines (a sheet is about 22), so a reply whose prompt
+  // never comes can't hide what follows.
+  const silentInfoRef = useRef<{ at: number; done: string; open: boolean; n: number }>({ at: 0, done: '', open: false, n: 0 })
   const exitsWatchKeyRef = useRef('')
   // Sun anchors: the last OBSERVED sunrise/sunset moments. The sun cycle is
   // periodic in real time (SUN_CYCLE_MINUTES — moonwatch's own 360-minute
@@ -2033,6 +2135,234 @@ export default function GameWindow({
   const [discoveredStreams, setDiscoveredStreams] = useState<string[]>([AI_STREAM])
   const [streamTitles, setStreamTitles]           = useState<Record<string, string>>({})
   const [injuryState, setInjuryState]             = useState<InjuryState>({})
+  // The last HEALTH reply, for the Injuries Doll's bleeding, bandages, bruising
+  // and missing parts. A snapshot: the doll reconciles it against the live
+  // injuries dialog. Collected line by line in `healthCapRef` from "Your body
+  // feels" up to the prompt (Lich's check_health framing).
+  const [healthReport, setHealthReport]           = useState<HealthReport | null>(null)
+  // The latest committed reply, for a tending line (it is reassigned there too,
+  // so two tends in one batch see each other).
+  const healthReportRef = useRef<HealthReport | null>(null)
+  healthReportRef.current = healthReport
+  // What last updated the injuries and when (the doll's "Updated by").
+  const [injuriesBy, setInjuriesBy]               = useState<InjurySource | null>(null)
+  // When a Regenerate pulse named no inside wound while the last reply still
+  // had one (2026-12-10): the healing may be done, and only HEALTH can say.
+  // The doll's hint reads it; ⚙ "Read HEALTH when hurt inside" checks it.
+  const [healCheckAt, setHealCheckAt]             = useState<number | null>(null)
+  // The opposite: a Regenerate pulse said inside wounds "feel better" while
+  // the last reply held none (Squabbles after LINK UNITY drew Sekmeht's
+  // wounds into her, 2026-12-10). The doll is missing them: same hint as a
+  // bleed the window can't show, same ⚙ check.
+  const [hurtCheckAt, setHurtCheckAt]             = useState<number | null>(null)
+  // Acid eating your armour (a box trap, 2026-12-10): on from the spray, kept
+  // on by each sizzle, over once a sizzle is overdue (healthExtract.ts, "Acid").
+  // `part` is Lich's part word from the spray line, or null.
+  const [acid, setAcid]                             = useState<{ part: string | null; until: number } | null>(null)
+  // Disintegrated: the death stream's "* Sekmeht just disintegrated!" about
+  // this character (a teleport box trap with its moon down, 2026-12-10). The
+  // doll draws ash for as long as he stays dead; leaving death clears it.
+  const [disintegratedAt, setDisintegratedAt]       = useState<number | null>(null)
+  const wasDeadRef = useRef(false)
+  useEffect(() => {
+    const d = !!indicators.dead
+    if (wasDeadRef.current && !d) setDisintegratedAt(null)
+    wasDeadRef.current = d
+  }, [indicators.dead])
+  // Off when a sizzle is overdue. Clears only the acid it was set for, so a
+  // sizzle that came in meanwhile (a new `until`) keeps it on.
+  useEffect(() => {
+    if (!acid) return
+    const t = window.setTimeout(() => setAcid(prev => (prev === acid ? null : prev)), Math.max(0, acid.until - Date.now()))
+    return () => window.clearTimeout(t)
+  }, [acid])
+  // The Regenerate pulse being read: opened by its "regeneration pulses" line,
+  // closed at the prompt; `wounds` = it named an inside wound.
+  const regenPulseRef = useRef<{ open: boolean; wounds: boolean }>({ open: false, wounds: false })
+  // What the panels, the doll and the Overview card see: the window's parts
+  // plus the INSIDE wounds the window doesn't report, from the last HEALTH or
+  // LOOK (injuryParse.ts withInsideWounds; Sekmeht, 2026-12-10). Derived, never
+  // stored, so a LOOK and a window update in one batch can't race. Keeps
+  // injuryState's identity when nothing is added.
+  // Also: alive with the game's Bleeding flag off ⇒ nothing marked bleeding
+  // (withBleedingFlag, 2026-12-10).
+  const bleedingFlag = !!indicators.bleeding, deadFlag = !!indicators.dead
+  const injuryView = useMemo(
+    () => (gameFamily === 'DR' ? withBleedingFlag(withInsideWounds(injuryState, healthReport), bleedingFlag, deadFlag) : injuryState),
+    [gameFamily, injuryState, healthReport, bleedingFlag, deadFlag])
+  const healthCapRef = useRef<{ lines: string[]; source: 'health' | 'look' | 'perceive' } | null>(null)
+  // The Injuries Doll reads HEALTH itself, once per connection, when it is open
+  // (at login if it already was, or the first time it is opened), because only
+  // HEALTH or LOOK says which wounds are bandaged (Sekmeht, 2026-12-08). After
+  // that the doll keeps itself current from the text (tending lines, the
+  // window's bleeding marker). Sent raw, no echo; the reply is hidden
+  // (silentHealthRef). Skipped once a real HEALTH or LOOK has been read on this
+  // connection: a report with no `source` is only tending or fire lines.
+  // Waits 2 s, so at login it comes after the login burst; LOOK <name> while
+  // dead, where HEALTH is refused. ⚙ "Read HEALTH, INFO and LOOK when opened" turns it off.
+  const dollOpen = gameFamily === 'DR' && (experiences.some(i => i.open && i.id === 'injurydoll') || expTabIds.has('injurydoll'))
+  const dollAutoHealth = useMemo(() => {
+    const opt = experienceById('injurydoll')?.options?.find(o => o.id === 'autohealth')
+    return !!opt && optionShown(experiences.find(i => i.id === 'injurydoll')?.hidden, opt)
+  }, [experiences])
+  const deadRef = useRef(false)
+  deadRef.current = !!indicators.dead
+  // Only a HEALTH (or an empath's PERCEIVE) answers what the open read is for:
+  // a LOOK has no bleeding table and no scars, so one typed earlier doesn't
+  // count (bug check, 2026-12-11).
+  const haveHealthRead = healthReport?.source === 'health' || healthReport?.source === 'perceive'
+  useEffect(() => {
+    if (!dollOpen || !dollAutoHealth || dropped || haveHealthRead) return
+    if (silentHealthRef.current.done === session.sessionId) return
+    const t = window.setTimeout(() => {
+      const sid = sessionIdRef.current
+      if (silentHealthRef.current.done === sid) return
+      silentHealthRef.current = { ...silentHealthRef.current, at: Date.now(), done: sid, why: 'open' }
+      window.api.sendCommand(sid, deadRef.current ? `look ${session.character}` : 'health')
+    }, 2000)
+    return () => clearTimeout(t)
+  }, [dollOpen, dollAutoHealth, dropped, haveHealthRead, session.sessionId, session.character])
+  // ⚙ "Read HEALTH when hurt inside" (on by default since 2026-12-11; Sekmeht):
+  // a box trap leaves only inside wounds, which the injury window never shows,
+  // so the doll had nothing but the Bleeding flag. When that flag comes ON and
+  // the window marks no part as bleeding (no `tend`), send HEALTH silently, the
+  // same hidden-reply path as the read on open. Waits 1.5 s so a window update
+  // in the same turn lands first, then checks again. Once per new bleed (the
+  // rising edge), at most once a minute, never while dead, never while another
+  // silent read or a HEALTH you typed is still arriving. The first 3 s after a
+  // mount don't count: a window takeover's replay restores the flag, which is
+  // not a new bleed.
+  const dollAutoRead = useMemo(() => {
+    const opt = experienceById('injurydoll')?.options?.find(o => o.id === 'autoread')
+    return !!opt && optionShown(experiences.find(i => i.id === 'injurydoll')?.hidden, opt)
+  }, [experiences])
+  const injuryStateRef = useRef(injuryState)
+  injuryStateRef.current = injuryState
+  const bleedingRef = useRef(bleedingFlag)
+  const wasBleedingRef = useRef(bleedingFlag)
+  const mountedAtRef = useRef(Date.now())
+  useEffect(() => {
+    const rose = bleedingFlag && !wasBleedingRef.current
+    wasBleedingRef.current = bleedingFlag
+    bleedingRef.current = bleedingFlag
+    if (!rose || !dollOpen || !dollAutoRead || dropped || deadRef.current) return
+    if (Date.now() - mountedAtRef.current < 3000) return
+    const windowBleeds = () => Object.values(injuryStateRef.current).some(p => p.tend)
+    let fired = false
+    const t = window.setTimeout(() => {
+      fired = true
+      const sh = silentHealthRef.current
+      if (!bleedingRef.current || deadRef.current || windowBleeds()) return
+      if (sh.at > 0 || healthCapRef.current || Date.now() - sh.last < 60_000) return
+      const sid = sessionIdRef.current
+      silentHealthRef.current = { ...sh, at: Date.now(), why: 'hurt', last: Date.now() }
+      window.api.sendCommand(sid, 'health')
+    }, 1500)
+    // Cancelled before it fired (a drop, the doll closing): forget the edge,
+    // so the next run still sees this bleed start.
+    return () => { clearTimeout(t); if (!fired) wasBleedingRef.current = false }
+  }, [bleedingFlag, dollOpen, dollAutoRead, dropped])
+  // The same ⚙, after a Regenerate pulse that named no inside wound the last
+  // reply still had (healCheckAt, set in the stream loop): read HEALTH to see
+  // what's left. Same limits; a replay's stamp is from the past, so it is
+  // ignored (only a check newer than 5 s goes out).
+  // And after a pulse that healed inside wounds the doll didn't know about
+  // (hurtCheckAt): read HEALTH to learn them.
+  useEffect(() => {
+    const at = Math.max(healCheckAt ?? 0, hurtCheckAt ?? 0)
+    if (!at || !dollOpen || !dollAutoRead || dropped || deadRef.current) return
+    if (Date.now() - at > 5000) return
+    const why: 'heal' | 'hurt' = at === hurtCheckAt ? 'hurt' : 'heal'
+    const t = window.setTimeout(() => {
+      const sh = silentHealthRef.current
+      if (deadRef.current || sh.at > 0 || healthCapRef.current || Date.now() - sh.last < 60_000) return
+      const inside = !!healthReportRef.current?.wounds.some(w => w.internal && !w.scar)
+      if (why === 'heal' ? !inside : inside) return
+      silentHealthRef.current = { ...sh, at: Date.now(), why, last: Date.now() }
+      window.api.sendCommand(sessionIdRef.current, 'health')
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [healCheckAt, hurtCheckAt, dollOpen, dollAutoRead, dropped])
+  // ⚙ "LOOK at yourself when you die" (on by default; Sekmeht, 2026-12-10):
+  // the game stops sending body parts at death, so a trap or a fight that
+  // kills you outright leaves the doll with whatever it knew before. When the
+  // Dead flag comes ON, wait 2 s (the death lines arrive together), then send
+  // LOOK <name> silently, the same hidden-reply path. Once per death; not the
+  // first 3 s after a mount (a takeover's replay restores the flag); if a read
+  // is already arriving, one more try 3 s later.
+  const dollDeathLook = useMemo(() => {
+    const opt = experienceById('injurydoll')?.options?.find(o => o.id === 'deathlook')
+    return !!opt && optionShown(experiences.find(i => i.id === 'injurydoll')?.hidden, opt)
+  }, [experiences])
+  const wasDeadLookRef = useRef(deadFlag)
+  useEffect(() => {
+    const rose = deadFlag && !wasDeadLookRef.current
+    wasDeadLookRef.current = deadFlag
+    if (!rose || !dollOpen || !dollDeathLook || dropped) return
+    if (Date.now() - mountedAtRef.current < 3000) return
+    let t2 = 0, fired = false
+    const tryLook = (retry: boolean) => {
+      fired = true
+      if (!deadRef.current) return
+      const sh = silentHealthRef.current
+      if (sh.at > 0 || healthCapRef.current) {
+        if (retry) t2 = window.setTimeout(() => tryLook(false), 3000)
+        return
+      }
+      silentHealthRef.current = { ...sh, at: Date.now(), why: 'death', last: Date.now() }
+      window.api.sendCommand(sessionIdRef.current, `look ${session.character}`)
+    }
+    const t = window.setTimeout(() => tryLook(true), 2000)
+    // Cancelled before it fired: forget the edge, so the next run still sees this death.
+    return () => { clearTimeout(t); clearTimeout(t2); if (!fired) wasDeadLookRef.current = false }
+  }, [deadFlag, dollOpen, dollDeathLook, dropped, session.character])
+  // And INFO, once per connection, while the INFO sheet hasn't told us the
+  // race or gender (Sekmeht, 2026-12-08: a new character showed the picker
+  // until INFO was typed). The sheet names the body; the picker can change it.
+  // A second after the HEALTH, so the two replies don't interleave.
+  const needSheet = !characterRace || !characterGender
+  useEffect(() => {
+    if (!dollOpen || !dollAutoHealth || dropped || !needSheet) return
+    if (silentInfoRef.current.done === session.sessionId) return
+    const t = window.setTimeout(() => {
+      const sid = sessionIdRef.current
+      if (silentInfoRef.current.done === sid) return
+      silentInfoRef.current = { at: Date.now(), done: sid, open: false, n: 0 }
+      window.api.sendCommand(sid, 'info')
+    }, 3000)
+    return () => clearTimeout(t)
+  }, [dollOpen, dollAutoHealth, dropped, needSheet, session.sessionId])
+  // And a LOOK at yourself, once per connection, for your skin, hair and eyes
+  // (Sekmeht, 2026-12-10). Every connection, not only while nothing is known:
+  // a stored reading can be out of date (Squabbles kept his hair until he
+  // LOOKed himself, 2026-12-11). A LOOK at yourself already read this
+  // connection counts (the capture sets silentLooksRef). After the HEALTH and
+  // INFO; the same hidden-reply path as the HEALTH, but it reads ONLY looks and
+  // moonskin (looksAskRef, which the hiding can't use up). While another read is
+  // still arriving it tries again every 3 s, up to four times.
+  const silentLooksRef = useRef('')
+  // When the appearance LOOK was sent; 0 once its reply has been read.
+  const looksAskRef = useRef(0)
+  useEffect(() => {
+    if (!dollOpen || !dollAutoHealth || dropped) return
+    if (silentLooksRef.current === session.sessionId) return
+    let t2 = 0
+    const tryLook = (left: number) => {
+      const sid = sessionIdRef.current
+      if (silentLooksRef.current === sid) return
+      const sh = silentHealthRef.current
+      if (sh.at > 0 || healthCapRef.current || silentInfoRef.current.at > 0) {
+        if (left > 0) t2 = window.setTimeout(() => tryLook(left - 1), 3000)
+        return
+      }
+      silentLooksRef.current = sid
+      silentHealthRef.current = { ...sh, at: Date.now(), why: 'looks' }
+      looksAskRef.current = Date.now()
+      window.api.sendCommand(sid, `look ${session.character}`)
+    }
+    const t = window.setTimeout(() => tryLook(3), 4500)
+    return () => { clearTimeout(t); clearTimeout(t2) }
+  }, [dollOpen, dollAutoHealth, dropped, session.sessionId, session.character])
   const [effectsState, setEffectsState]           = useState<EffectsState>({})
   const [gsExperience, setGsExperience]           = useState<GsExperienceState | null>(null)
   const [gsEncumbrance, setGsEncumbrance]         = useState<GsEncumbranceState | null>(null)
@@ -3349,6 +3679,237 @@ export default function GameWindow({
               const go2End = /^--- Lich: (?:custom\/)?go2 (has exited|was killed|does not appear to be running)/.exec(lineText)
               if (go2End) routeRef.current.onGo2End(go2End[1].startsWith('does'))
             }
+            // A HEALTH reply, for the Injuries Doll: from "Your body feels" up to
+            // the prompt (Lich: check_health, capture_to_prompt); or a LOOK at
+            // yourself ("You are Agan Aldaran of Elanthia, a Human."), which
+            // lists your wounds in HEALTH's words and still works while you are
+            // dead, when HEALTH is refused. Replays too, so a window that takes
+            // the character over still has it. A reply that runs on without a
+            // prompt is dropped rather than kept growing.
+            //
+            // On DragonRealms the reply also rebuilds the injuries window's
+            // parts (injuriesFromHealth): after a death the game stops sending
+            // body parts entirely (Agan's capture, 2026-12-07: none from the
+            // death through a HEALME and a fresh hit), so a newer reply is the
+            // only news the panel and doll get (Sekmeht's call).
+            // An empath's PERCEIVE HEALTH SELF writes its wound list to the
+            // familiar stream; its start line and closing prompt are on main
+            // (healthExtract.ts parsePerceiveLines; Squabbles, 2026-12-10).
+            if (stream === 'familiar' && !prompt && healthCapRef.current?.source === 'perceive' && healthCapRef.current.lines.length < 80) {
+              healthCapRef.current.lines.push(lineText)
+            }
+            // "* Sekmeht just disintegrated!" arrives on the death stream (or
+            // main, with no Deaths panel), and every character in the room
+            // sees it, so only this character's own name counts. The line
+            // comes with a space before the "*" (healthExtract.ts
+            // isOwnDisintegration).
+            if (!prompt && gameFamily === 'DR' && lineText.includes(' just disintegrated!') && isOwnDisintegration(lineText, session.character)) {
+              setDisintegratedAt(batch.replay && curEvtAt > 0 ? curEvtAt : Date.now())
+            }
+            if (stream === 'main') {
+              // A tending line (you or someone else bandaging one of your
+              // wounds, or a bandage soaking through) changes that part's
+              // bandage at once: the injuries dialog never shows it and HEALTH
+              // may not come for a while (healthExtract.ts, "Tending").
+              if (!prompt && gameFamily === 'DR' && (lineText.includes('carefully at ') || lineText.startsWith('The bandages '))) {
+                const ev = parseTendLine(lineText)
+                if (ev) {
+                  const at = batch.replay && curEvtAt > 0 ? curEvtAt : Date.now()
+                  // The reply with this tend applied, kept in a ref so the marker
+                  // below can ask whether the other side still bleeds.
+                  const rep = applyTend(healthReportRef.current, ev, at)
+                  healthReportRef.current = rep
+                  setHealthReport(prev => applyTend(prev, ev, at))
+                  // The window's "bleeding, untended" marker too, ahead of its
+                  // next re-send (injuryParse.ts tendInjuries).
+                  setInjuryState(prev => tendInjuries(prev, ev, rep))
+                  setInjuriesBy({ by: 'tend', at })
+                }
+              }
+              // Pulling out a lodged item: "You skillfully remove the crossbow
+              // bolt from your chest leaving the wound no worse than it was
+              // before." (2026-12-10). Drops it from the doll without a HEALTH.
+              if (!prompt && gameFamily === 'DR' && lineText.startsWith('You ') && lineText.includes(' remove the ')) {
+                const ev = parseRemoveLine(lineText)
+                if (ev) setHealthReport(prev => applyRemove(prev, ev))
+              }
+              // Acid: the spray turns it on (with the part), each sizzle keeps it
+              // on; nothing ends it but the sizzles stopping (the timer below).
+              if (!prompt && gameFamily === 'DR' && (lineText.startsWith('A stream of corrosive acid') || lineText.startsWith('You hear a faint sizzling'))) {
+                const ev = parseAcidLine(lineText)
+                const at = batch.replay && curEvtAt > 0 ? curEvtAt : Date.now()
+                if (ev && at + ACID_GRACE_MS > Date.now()) setAcid(prev => ({ part: ev.kind === 'spray' ? ev.part : prev?.part ?? null, until: at + ACID_GRACE_MS }))
+              }
+              // Fire: catching, each "flames consume your …" line, and "The
+              // flames extinguish themselves." (healthExtract.ts, "Fire").
+              if (!prompt && gameFamily === 'DR' && (lineText.includes('flames') || lineText.includes('on fire!'))) {
+                const ev = parseFireLine(lineText)
+                if (ev) setHealthReport(prev => applyFire(prev, ev, batch.replay && curEvtAt > 0 ? curEvtAt : Date.now()))
+              }
+              // A Rakash's moonskin starting or ending (dollLooks.ts). Read
+              // whether or not the doll is open: it sends nothing.
+              if (!prompt && gameFamily === 'DR' && (lineText.includes('Katamba') || lineText.includes(' fur ') || lineText.includes('your claws'))) {
+                const ms = parseMoonskinLine(lineText)
+                if (ms != null) setMoonskin(ms)
+              }
+              // Disease: "You are diseased!" (a box trap's cloud), an empath
+              // taking it ("… the remaining disease transfers to you fully."),
+              // the patient's "… feel certain that the fleshrot is gone.", and
+              // Cure Disease's "You feel completely cured of all disease."
+              // (2026-12-10). The game's Diseased flag never comes on, so
+              // these and HEALTH/LOOK's "open oozing sores" are the only signals.
+              if (!prompt && gameFamily === 'DR' && (lineText.startsWith('You are diseased!') || lineText.startsWith('You are poisoned!') || lineText.startsWith('As you struggle with ') || lineText.startsWith('You feel the sudden collapse ') || lineText.startsWith('You feel completely cured'))) {
+                const on = parseDiseaseLine(lineText)
+                if (on != null) setHealthReport(prev => applyDisease(prev, batch.replay && curEvtAt > 0 ? curEvtAt : Date.now(), on))
+                // Poison: a needle trap's "You are poisoned!" and the same two
+                // empath lines ("… the internal poison is gone.", 2026-12-10).
+                // The Poisoned flag never comes on, so the icon follows these.
+                const pon = on == null ? parsePoisonLine(lineText) : null
+                if (pon != null) setHealthReport(prev => applyPoison(prev, batch.replay && curEvtAt > 0 ? curEvtAt : Date.now(), pon))
+              }
+              // A Regenerate pulse that names no inside wound, while the last
+              // reply still has one, may mean the healing is done: Squabbles'
+              // 13:44 run (2026-12-10) dropped the wounds line without ever
+              // printing "wounds … fully healed", and HEALTH then found none.
+              // It is NOT taken as healed: a weaker cast (09:48 the same day)
+              // skipped a still-wounded head for five pulses. So it only marks
+              // a check (the doll's hint; ⚙ "Read HEALTH when hurt inside"
+              // reads HEALTH). Knowledge.md, "Regenerate doesn't always say …".
+              if (gameFamily === 'DR') {
+                const rp = regenPulseRef.current
+                if (!prompt && lineText.startsWith('You feel a surge of life energy as your regeneration pulses')) {
+                  rp.open = true; rp.wounds = false
+                } else if (rp.open && !prompt && lineText.startsWith('The internal wounds to your ')) {
+                  rp.wounds = true
+                  // Wounds being healed that the doll doesn't know about. Only
+                  // when the last reply has NO inside wound: HEALTH leaves out
+                  // negligible ones, so naming one part HEALTH skipped proves
+                  // nothing (Knowledge.md).
+                  // The window's nerve slot counts as a known inside wound: a
+                  // rank there means dropNerveWound took it out of the reply.
+                  if (lineText.endsWith('feel better.') && !healthReportRef.current?.wounds.some(w => w.internal && !w.scar)
+                    && !/^Nsys[1-9]/i.test(injuryStateRef.current.nsys?.name ?? ''))
+                    setHurtCheckAt(batch.replay && curEvtAt > 0 ? curEvtAt : Date.now())
+                } else if (rp.open && prompt) {
+                  rp.open = false
+                  // No wounds named: whatever it was healing is done, so the
+                  // "doll is missing wounds" check above has nothing left.
+                  if (!rp.wounds) setHurtCheckAt(null)
+                  if (!rp.wounds && healthReportRef.current?.wounds.some(w => w.internal && !w.scar))
+                    setHealCheckAt(batch.replay && curEvtAt > 0 ? curEvtAt : Date.now())
+                }
+              }
+              // Healing finished on a part: "The internal wounds to your head
+              // and right hand are fully healed." (healthExtract.ts
+              // parseHealLine; Squabbles' Regenerate, 2026-12-10), or an
+              // empath taking them: "Your internal head, … wounds feel fully
+              // healed." "… feel better" gives no level and is not read.
+              if (!prompt && gameFamily === 'DR' && lineText.endsWith('fully healed.') && (lineText.startsWith('The ') || lineText.startsWith('Your '))) {
+                const ev0 = parseHealLine(lineText)
+                // "The internal SCARS to your … are fully healed." also ends
+                // the inside WOUND on those parts (Sekmeht, 2026-12-10): in
+                // Squabbles' 13:44 run Regenerate never printed a wounds line,
+                // only scars ones, and HEALTH then found no wounds; in every
+                // capture a part's scars finished in the same pulse as its
+                // wound or after it. So a scars line is applied as both.
+                // The EXTERNAL scars line too: Squabbles' 14:34 run healed the
+                // outside skin rash with "feel better" pulses and only then
+                // "The external scars to your skin are fully healed.", never a
+                // wounds line, and in all six outside scars lines captured the
+                // part's outside wound was already gone (Knowledge.md).
+                const evs = !ev0 ? [] : ev0.scar ? [ev0, { ...ev0, scar: false }] : [ev0]
+                for (const ev of evs) {
+                  const before = healthReportRef.current
+                  const rep = applyHeal(before, ev)
+                  healthReportRef.current = rep
+                  setHealthReport(prev => applyHeal(prev, ev))
+                  setInjuryState(prev => healInjuries(prev, ev, before))
+                  setInjuriesBy({ by: 'heal', at: batch.replay && curEvtAt > 0 ? curEvtAt : Date.now() })
+                }
+              }
+              const cap = healthCapRef.current
+              if (cap) {
+                if (prompt) {
+                  healthCapRef.current = null
+                  // On a replay the reply is from earlier: stamp its own time,
+                  // not now, or "last checked" shows the takeover.
+                  const at = batch.replay && curEvtAt > 0 ? curEvtAt : Date.now()
+                  const rep = cap.source === 'perceive' ? parsePerceiveLines(cap.lines, at) : parseHealthLines(cap.lines, at, cap.source)
+                  // The doll's appearance LOOK (once a login): looks and moonskin
+                  // only, never the wound reading. Live, the ask marker says so
+                  // (good for 15 s, so a slow reply still counts). On a replay
+                  // (a window taking the character over) there is no marker: a
+                  // LOOK within 10 s after a HEALTH is that same login's
+                  // appearance LOOK, and must not replace the HEALTH (bug check,
+                  // 2026-12-11). It reads your wounds after all when there is no
+                  // HEALTH or PERCEIVE for it to undo, or when it says you are
+                  // dead: HEALTH is refused then, and a login while dead can beat
+                  // the Dead flag to the doll's first read (Sekmeht, 2026-12-11:
+                  // the destroyed parts showed only after a LOOK typed by hand).
+                  const prevRep = healthReportRef.current
+                  const lookSaysDead = cap.source === 'look' && cap.lines.some(l => /\bYou appear to be dead\b/.test(l))
+                  const wouldUndo = prevRep?.source === 'health' || prevRep?.source === 'perceive'
+                  const looksOnly = cap.source === 'look' && !lookSaysDead && wouldUndo && (batch.replay
+                    ? prevRep?.source === 'health' && rep.at >= prevRep.at && rep.at - prevRep.at < 10_000
+                    : looksAskRef.current > 0 && Date.now() - looksAskRef.current < 15_000)
+                  if (cap.source === 'look' && !batch.replay) looksAskRef.current = 0
+                  // A LOOK at yourself also says what you look like.
+                  if (cap.source === 'look') {
+                    silentLooksRef.current = sessionIdRef.current // this connection's LOOK is done
+                    const read = parseLooks(cap.lines)
+                    const ms = moonskinFromLook(read)
+                    if (ms != null) setMoonskin(ms)
+                    const next = mergeLooks(characterLooksRef.current, read)
+                    if (Object.keys(read).length && !sameLooks(characterLooksRef.current, next)) {
+                      characterLooksRef.current = next
+                      localStorage.setItem(scopedKey(profile, 'detectedLooks'), JSON.stringify(next))
+                      setCharacterLooks(next)
+                      scheduleProfileSaveIfIdle(session.account, profile, session.game, session.useLich)
+                    }
+                  }
+                  if (looksOnly) { if (silentHealthRef.current.why === 'looks') silentHealthRef.current.at = 0 }
+                  else {
+                    // LOOK and PERCEIVE have no bleeding table: keep the last
+                    // HEALTH's. Whether they mention poison isn't known (no
+                    // capture), so they only ever add it. Disease isn't kept: a
+                    // LOOK at yourself says "Your skin is covered with open
+                    // oozing sores." (Sekmeht, 2026-12-10) and a PERCEIVE lists
+                    // it too, so a reply without it means it's gone.
+                    // Lodged items are HEALTH's too (no LOOK or PERCEIVE of one
+                    // captured yet), so those keep the last HEALTH's list.
+                    // Written to the ref at once too: later lines of this batch
+                    // (a tend, a heal) read the reply just closed (bug check).
+                    // State keeps the updater, so it composes with other updaters
+                    // queued in this batch (a poison line, a bolt removed).
+                    const merged = (prev: HealthReport | null): HealthReport => (rep.source !== 'health'
+                      ? { ...rep, bleeders: prev?.bleeders ?? [], lodged: prev?.lodged,
+                          ...(rep.poisoned ? {} : { poisoned: prev?.poisoned, poisonLines: prev?.poisonLines }),
+                          // A PERCEIVE has no fire line seen yet: keep the last fire (LOOK prints its own).
+                          ...(rep.source === 'perceive' && !rep.burning?.length ? { burning: prev?.burning } : {}) }
+                      : rep)
+                    healthReportRef.current = merged(prevRep)
+                    setHealthReport(merged)
+                    if (gameFamily === 'DR') setInjuryState(prev => { const next = injuriesFromHealth(prev, rep); return sameInjuries(prev, next) ? prev : next })
+                    // Only the doll's own HEALTH/LOOK is "auto" (on open, or
+                    // hurt inside); a PERCEIVE is always the player's.
+                    const auto = cap.source !== 'perceive' && silentHealthRef.current.at > 0
+                    if (auto) silentHealthRef.current.at = 0
+                    const why = silentHealthRef.current.why
+                    if (gameFamily === 'DR') setInjuriesBy({ by: rep.source ?? 'health', at: rep.at, ...(auto && why !== 'looks' ? { auto: why } : {}) })
+                  }
+                }
+                else if (cap.lines.length >= 80) healthCapRef.current = null
+                else cap.lines.push(lineText)
+              } else if (!prompt && gameFamily === 'DR' && PERCEIVE_SELF_START_RE.test(lineText)) {
+                healthCapRef.current = { lines: [], source: 'perceive' }
+              } else if (!prompt && lineText.startsWith('Your body feels') && HEALTH_START_RE.test(lineText)) {
+                healthCapRef.current = { lines: [lineText], source: 'health' }
+              } else if (!prompt && gameFamily === 'DR' && lineText.startsWith('You are ')) {
+                const m = SELF_LOOK_RE.exec(lineText)
+                const own = m && new RegExp(`\\b${session.character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(m[1])
+                if (own) healthCapRef.current = { lines: [lineText], source: 'look' }
+              }
+            }
             // The prompt that closes an assess block. Empty ⇒ combat is over:
             // queue a disengage IN ORDER with this batch's other engagement
             // lines, and clear the snapshot and the range below.
@@ -3428,6 +3989,27 @@ export default function GameWindow({
                 hit = true; s.time--   // L4 = block end
               }
               if (hit) suppressSync = true
+              // The doll's silent HEALTH/LOOK: every line of that one reply (the
+              // capture above starts on its first line and ends at its prompt,
+              // which stays, like the sky sync's).
+              const sh = silentHealthRef.current
+              if (sh.at > 0) {
+                if (Date.now() - sh.at > SKY_SYNC_WINDOW_MS) sh.at = 0
+                else if (healthCapRef.current) suppressSync = true
+              }
+              // The doll's silent INFO: its whole sheet, "Name: … Race: …" to
+              // the prompt (which stays). The parser has already read the race
+              // and gender from it.
+              const si = silentInfoRef.current
+              if (si.at > 0) {
+                if (si.open) {
+                  if (prompt || ++si.n > 40) { si.open = false; si.at = 0 }
+                  else suppressSync = true
+                } else if (Date.now() - si.at > SKY_SYNC_WINDOW_MS) si.at = 0
+                else if (!prompt && lineText.startsWith('Name:') && lineText.includes('Race:')) {
+                  si.open = true; suppressSync = true
+                }
+              }
             }
             // Session-log capture — skip room sub-streams (current state, not
             // history), `raw`/blank lines, and consumed sky-sync replies.
@@ -3779,7 +4361,33 @@ export default function GameWindow({
             }
             break
           case 'injury-update':
-            setInjuryState(evt.parts)
+            // DR re-sends this dialog about once a minute with nothing changed
+            // (Knowledge.md). Keep the old object then, so the panel and every
+            // open Experience (all share one props list) don't re-render for it.
+            setInjuryState(prev => sameInjuries(prev, evt.parts) ? prev : evt.parts)
+            // Stamped on every arrival, unchanged ones too: "how long since the
+            // game last told us" is the point. A replayed one has no known time,
+            // so it stamps nothing rather than "just now".
+            if (!batch.replay) setInjuriesBy({ by: evt.via === 'healme' ? 'healme' : 'xml', at: Date.now() })
+            // HEALME heals everything: Agan's HEALTH one second after it
+            // (2026-12-08, 09:15:17) said "You have no significant injuries."
+            // and no longer "Your wounds are infected." So the last reply is
+            // emptied: the dialog's all-clear already drops body parts, but
+            // skin, nerves (HEALTH-only) and infection would otherwise stay
+            // until the next HEALTH. Poison too, though no capture shows HEALME with
+            // poison yet: it is a full heal. Disease likewise (inferred: no
+            // capture of HEALME while diseased). Its time and source are kept.
+            if (evt.via === 'healme') setHealthReport(prev => (prev ? { ...prev, wounds: [], bleeders: [], infected: false, diseased: false, poisoned: false, poisonLines: undefined, burning: [], lodged: [] } : prev))
+            // A nerve rank in the window: the window tracks the nerves live
+            // from here, so the last reply's nerve level (fixed at its
+            // reply) mustn't hold the outline above it as it heals
+            // (healthExtract dropNerveWound). A healthy slot drops nothing:
+            // in Agan's 2026-12-08 capture the slot stayed healthy while HEALTH
+            // had nerves (Knowledge.md).
+            else if (/^Nsys[1-9]/i.test(evt.parts.nsys?.name ?? '')) {
+              healthReportRef.current = dropNerveWound(healthReportRef.current)
+              setHealthReport(prev => dropNerveWound(prev))
+            }
             break
           // GS4's timed-effect dialogs: each block replaces its dialog's whole
           // list. The clear='t' block and its refill share one line, so they
@@ -3858,11 +4466,42 @@ export default function GameWindow({
             // match → leave the dropdown alone (the fallback rule).
             const ownName = new RegExp(`\\b${session.character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
             if (!ownName.test(evt.name)) break
+            if (evt.race && gameFamily === 'DR') {
+              if (localStorage.getItem(scopedKey(profile, 'detectedRace')) !== evt.race) {
+                localStorage.setItem(scopedKey(profile, 'detectedRace'), evt.race)
+                characterBodyRef.current = { ...characterBodyRef.current, race: evt.race }
+                setCharacterRace(evt.race)
+                scheduleProfileSaveIfIdle(session.account, profile, session.game, session.useLich)
+              }
+              // INFO is the doll's starting choice: an own sheet puts a picked
+              // race back on it (the guild badge's rule). Never on a replay.
+              if (!replayingRef.current && dollPickRef.current.race) {
+                storeDollPick({ gender: dollPickRef.current.gender })
+                scheduleProfileSaveIfIdle(session.account, profile, session.game, session.useLich)
+              }
+            }
             const mapped = guildToFocusOption(evt.guild)
             if (mapped) {
               localStorage.setItem(scopedKey(profile, 'detectedGuild'), evt.guild)
               setCharacterGuild(evt.guild)
               handleFocusChange(mapped)
+            }
+            break
+          }
+          case 'character-gender': {
+            // The Gender line carries the Name of the sheet line above it, so
+            // the same own-sheet check applies.
+            const ownName = new RegExp(`\\b${session.character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+            if (!ownName.test(evt.name) || gameFamily !== 'DR') break
+            if (localStorage.getItem(scopedKey(profile, 'detectedGender')) !== evt.gender) {
+              localStorage.setItem(scopedKey(profile, 'detectedGender'), evt.gender)
+              characterBodyRef.current = { ...characterBodyRef.current, gender: evt.gender }
+              setCharacterGender(evt.gender)
+              scheduleProfileSaveIfIdle(session.account, profile, session.game, session.useLich)
+            }
+            if (!replayingRef.current && dollPickRef.current.gender) {
+              storeDollPick({ race: dollPickRef.current.race })
+              scheduleProfileSaveIfIdle(session.account, profile, session.game, session.useLich)
             }
             break
           }
@@ -6183,7 +6822,7 @@ export default function GameWindow({
     onShowInLog: showInLog,
     discoveredStreams,
     streamTitles,
-    injuryState,
+    injuryState: injuryView,
     effectsState,
     gsExperience,
     gsEncumbrance,
@@ -6625,6 +7264,14 @@ export default function GameWindow({
       return <div className="ui-empty">{def.label} is a DragonRealms Experience; there is nothing for it to show in GemStone IV.</div>
     }
     const C = def.component
+    // The Injuries Doll's inputs go to the doll only. Every Experience is a
+    // memo'd component taking this one prop list, so a value here that only the
+    // doll reads would still re-render the others whenever it changed, and
+    // healthPct changes on every health tick (pitfall #140, the Spell Monitor's
+    // lesson). Other Experiences get these as undefined, which never changes.
+    const dollProps = expId === 'injurydoll'
+      ? { injuries: injuryView, healthPct, health: healthReport, injuriesBy, healCheckAt, hurtCheckAt, acid, disintegratedAt, body: dollBody, onPickBody: pickDollBody }
+      : null
     return (
       <C
         character={session.character}
@@ -6656,6 +7303,8 @@ export default function GameWindow({
         spells={spellsState}
         spellsPulse={spellPulseRef}
         group={groupState}
+        connected={!dropped}
+        {...dollProps}
       />
     )
   }
@@ -7256,7 +7905,7 @@ export default function GameWindow({
           rightHand={rightHand}
           leftHand={leftHand}
           roomState={roomState}
-          injuryState={injuryState}
+          injuryState={injuryView}
           lines={lines}
           streamLines={overviewStreamLines}
           monitorLines={monitorLines}

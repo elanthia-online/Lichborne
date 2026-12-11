@@ -34,7 +34,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose'
 import { confirmAction, confirmDelete, confirmDiscard } from '../confirm'
 import type { CharacterProfile } from '../profile-types'
 import { loadLastSessionCharacters, exportSharedProfile, reportUnreadableProfiles } from '../profile'
-import { loadBulkSets, saveBulkSets, removeBulkSet, upsertBulkSet, BULK_SET_NAME_MAX, BULK_SETS_KEY, BULK_SETS_CHANGED_EVENT } from '../bulkSets'
+import { loadBulkSets, saveBulkSets, removeBulkSet, upsertBulkSet, teamConnectOrder, BULK_SET_NAME_MAX, BULK_SETS_KEY, BULK_SETS_CHANGED_EVENT } from '../bulkSets'
 import ContextMenu, { type CtxItem } from './ContextMenu'
 import CharacterNotesEditor, { guildLabel, type ProfilePatch } from './CharacterNotesEditor'
 import { type LichInstall, coerceLichInstall, announceCharacterLichChanged, gameOptionByCode } from '../lichSettings'
@@ -946,12 +946,10 @@ export default function Launcher({ onConnect, onAddNew, onAttach, onAttachCharac
   function launchSet(setName: string) {
     const set = bulkSets.find(s => s.name === setName)
     if (!set || !characters) return
-    const wanted = new Set(set.characters.map(n => n.toLowerCase()))
-    const resolved = characters.filter(c => !c.hidden && wanted.has(c.profile.toLowerCase()))
-    // One per account — DR's rule, and the set may predate a character moving.
-    const perAccount = new Map<string, LauncherCharacter>()
-    for (const c of resolved) if (!perAccount.has(c.account)) perAccount.set(c.account, c)
-    if (perAccount.size > 0) onConnectSet?.([...perAccount.values()])
+    // In the TEAM's order, never the card list's (B664, Qij); one per account,
+    // since the set may predate a character moving.
+    const picks = teamConnectOrder(set.characters, characters)
+    if (picks.length > 0) onConnectSet?.(picks)
   }
 
   const [showHidden, setShowHidden] = useState(false)

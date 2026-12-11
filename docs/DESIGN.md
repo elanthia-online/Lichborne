@@ -2027,6 +2027,16 @@ is a team?" with no help text.
   (Sekmeht: *"think of favorites as their quick select to things"*), so it holds
   pinned teams AND favourited characters, teams first because a team is the
   bigger action. Pinning promotes; the Teams block still lists everything.
+- **A team connects in the order its row lists (B664, v1.3.0, Qij).** That is
+  the team's saved order, which Team Login writes by account name (its list is
+  account-sorted). `teamConnectOrder` in bulkSets.ts walks the members and
+  resolves each against the cards. It must never filter the cards instead: those
+  are sorted by character name, and doing that connected teams alphabetically
+  while the row showed another order. The Keep/Switch chooser keeps each
+  switched character in its place (the prompt carries the original `order`).
+  Two cases still won't follow it: a character whose old disconnected tab is
+  open reconnects into that tab and keeps its spot; a failed member retried
+  after the run lands last.
 - **Rows state what Connect will do.** Members already logged in are struck
   through, since `planReconnect` skips them; archived members (F79 archives
   rather than deletes) are faint italic; the button counts only who it will
@@ -6709,7 +6719,7 @@ A tester logs in, plays for an hour, opens the modal, sees their session, scroll
 
 ### 28.13 Capture XML — the received stream to disk, on demand (v0.21.0)
 
-Sekmeht (2026-10-29): "collect a dump of enabled settings, then the xml log… then I can ask you here to look at the xml… a button (capture XML)… a slash command would be great too." Deliberately one button, one command, one file — not a diagnostics bundle. [rawRecorder.ts](../src/main/rawRecorder.ts) in main: while capture is on for a session, every line received from Lich (or the game) is appended, stamped `[HH:MM:SS.mmm]`, to `{userData}/Logs/raw/{Character}_{YYYY-MM-DD}.xml` (since the GS4 stack, `{Name@SHARD}_…`, §56.7.3) with "capture started/stopped" marker comments, buffered one `appendFile` per second and flushed at stop and at shutdown. Switched by the Debug panel's **Capture XML** button (lit with the toggle open-state look while on; a toast names the file) and `/log xml on|off` (bare = status; the result line lands when the IPC resolves, the /simucoin shape). The flag lives per SESSION in main (`IPC.RAW_CAPTURE_SET/GET`), is stopped by `destroySession`, and the panel re-reads it on a reconnect-in-place — so it cannot be left on across a restart. Nothing the player SENDS is recorded except one stamp per command — `<!-- sent: health -->`, the FIRST WORD only, written in the `SEND_COMMAND` handler (main.ts) — so a capture can tell a slow reply from a late send (2026-11-01, Sekmeht: `health` and `backpack` replies arrived late while the game kept streaming, and the file could not say whether the command left late). The login key never reaches the recorder; what is recorded is what the session log already keeps. No retention: the player deletes the folder. **The loop it serves:** a tester names the character and the clock time; `tmp-v0210-rich/replayraw.ts <file> [from to]` (machine-local) strips the stamps and replays the window through the real `StormFrontParser` + `SceneParser`, printing room/exits/roster/cast events, the Room panel's fills and any tag leak; the settings in force are the profile YAML itself. Released builds included — a tester's capture is the point. **Late delivery can be read from a capture too:** `<prompt time>` is the server's clock and the stamp is the receipt time, so `tmp-v0210-rich/lag3.cjs <Character>` reports stalls with no extra instrumentation (it found the VPN stalls of 2026-11-01, Knowledge.md).
+Sekmeht (2026-10-29): "collect a dump of enabled settings, then the xml log… then I can ask you here to look at the xml… a button (capture XML)… a slash command would be great too." Deliberately one button, one command, one file — not a diagnostics bundle. [rawRecorder.ts](../src/main/rawRecorder.ts) in main: while capture is on for a session, every line received from Lich (or the game) is appended, stamped `[HH:MM:SS.mmm]`, to `{userData}/Logs/raw/{Name@SHARD}_{YYYY-MM-DD}_{HH-MM-SS}.xml` (the profile key, §56.7.3, so DragonRealms and GemStone alike) with "capture started/stopped" marker comments. **One file per capture, named for the moment it started** (v1.3.0, Sekmeht 2026-12-09: the earlier one-file-per-day name grew huge and had to be read to the end for something small); a second start while on keeps the same file, and a capture that runs past midnight stays in its file with a `<!-- date YYYY-MM-DD -->` line where the day changes, because the line stamps carry only the time, buffered one `appendFile` per second and flushed at stop and at shutdown. Switched by the Debug panel's **Capture XML** button (lit with the toggle open-state look while on; a toast names the file) and `/log xml on|off` (bare = status; the result line lands when the IPC resolves, the /simucoin shape). The flag lives per SESSION in main (`IPC.RAW_CAPTURE_SET/GET`), is stopped by `destroySession`, and the panel re-reads it on a reconnect-in-place — so it cannot be left on across a restart. Nothing the player SENDS is recorded except one stamp per command — `<!-- sent: health -->`, the FIRST WORD only, written in the `SEND_COMMAND` handler (main.ts) — so a capture can tell a slow reply from a late send (2026-11-01, Sekmeht: `health` and `backpack` replies arrived late while the game kept streaming, and the file could not say whether the command left late). The login key never reaches the recorder; what is recorded is what the session log already keeps. No retention: the player deletes the folder. **The loop it serves:** a tester names the character and the clock time; `tmp-v0210-rich/replayraw.ts <file> [from to]` (machine-local) strips the stamps and replays the window through the real `StormFrontParser` + `SceneParser`, printing room/exits/roster/cast events, the Room panel's fills and any tag leak; the settings in force are the profile YAML itself. Released builds included — a tester's capture is the point. **Late delivery can be read from a capture too:** `<prompt time>` is the server's clock and the stamp is the receipt time, so `tmp-v0210-rich/lag3.cjs <file | Name@SHARD>` reports stalls (a character key reads that character's newest capture) with no extra instrumentation (it found the VPN stalls of 2026-11-01, Knowledge.md).
 
 ## 29. Profile Transfer — Platform-wide Export/Import (F38, v0.10.0)
 
@@ -7081,6 +7091,8 @@ exp components, contacts — are a goldmine that most of these consume with litt
   electric tint; hover for detail. *Data:* 100% already flowing (`InjuryState`, levels 0–3 + nerves) —
   no new parsing. *Fit:* pure display, keep text labels as the accessibility/screen-reader layer.
   **Highest wow-per-effort; proves the SVG+theming pattern G1/X-series reuse.**
+  **Built v1.3.0 as the Injuries Doll Experience (§34.9 item 5)**, a pixel figure beside the
+  Injuries panel rather than a replacement for it. Bleeding by part waits on HEALTH parsing.
 
 - **G3 — Vitals as Life Orbs.** Diablo-style liquid-filled orbs (health/mana/stamina/spirit/concentration)
   as a third vitals display style beside the existing bar/compact modes — drain/refill with a wave,
@@ -8751,6 +8763,640 @@ across a full day.
      command that forces a `percWindow` repaint, and one was not guessed (Principle #10). The
      parsed state sits on `ExperienceProps`, so a future Tableau strip, an Overview card field, or
      `$activespells` trigger variables are cheap follow-ons.
+
+5. **Experience #4 — Injuries Doll (BUILT v1.3.0, Beta; Sekmeht 2026-12-06).** §32's G2 Wound
+   Paper-Doll, built as an Experience: the character as a pixel figure, front and back, shaped by
+   race and gender, each wounded body part in its wound's colour with cuts and blood, healed parts
+   with scars. Registry id **`injurydoll`** (not `injuries`, the panel's id — the Moons lesson).
+   Sekmeht's calls: pixel art (his two mockups), no image files, a generic body that every race
+   and gender is a parameter set over.
+
+   - **Your own colours** ([dollLooks.ts](../src/renderer/injuryDoll/dollLooks.ts), Sekmeht 2026-12-10:
+     "not every Gor'Tog is green"). Skin colour, hair colour, hair length and eye colour are read from
+     every LOOK at yourself (the same capture the doll's wound reading uses), taking only the words
+     Elanthipedia's Character Manager lists, so wound text ("bleeding from the eyes", "sores all over
+     the skin") can never be read as a colour. Each LOOK replaces only the fields it had, so a headless
+     corpse keeps the eyes and hair. Stored per character (`detectedLooks`, identity, never transferred)
+     and applied only while the doll draws the INFO sheet's race (a picked body keeps its race's own
+     colours). The colours override the palette's skin, hair and eye; the hair length picks the rig's
+     hair shape (bald = none, thinning/cropped/short = short, shoulder length and longer = long), and a
+     race drawn hairless never grows hair. Texture words (smooth, weathered, …) and patterns (calico,
+     mottled, …) give no colour. While the doll is open, it sends a silent `look <name>` once per
+     connection (skipped when you LOOKed at yourself first; a stored reading can be stale), 4.5 s after it opens;
+     that LOOK (`why: 'looks'`) reads only appearance and moonskin and leaves the wound reading alone, behind the same ⚙ as its HEALTH and INFO. Bald is read from its own
+     sentence ("You are bald, with pale skin.", Squabbles 2026-12-11) and draws no hair. An eye colour within 2:1 contrast of the skin is moved darker
+     (or lighter, if it is the lighter of the two) with its hue kept (`eyeOnSkin`): steely grey eyes vanished on
+     Sekmeht's green-grey skin. The sentence shapes are in Knowledge.md. No slash command, by
+     decision (the doll's ⚙ covers it). Harness `tmp-injury-doll/looks.ts`; `sheet.ts` writes
+     `looks-dark.png` / `looks-light.png`.
+   - **Moonskin** (Sekmeht, 2026-12-11). A Rakash takes a wolf-man form while Katamba is full
+     (Elanthipedia "Moonskin", "Rakash"). The doll draws it from `moonskinParams`: fur texture, a
+     lighter muzzle with a dark nose and a fang at each corner of a wider mouth, claws on the
+     bottom row of each hand (a `claw` material, baked ivory), tall ears, a thick tail and a heavier build.
+     Outside moonskin a Rakash is drawn as a Human with no tail and no wolf's ears ("They look much like
+     Humans most of the time", Concept:Rakash; Sekmeht, 2026-12-11). A Prydaen never changes form:
+     its fur, tufted ears, long tail and claws are always drawn. Both were given more of their
+     animal from Simutronics' race art (shapes only; colours stay the LOOK's): the werewolf a
+     snarl with fangs, a big dark nose, shaggy jaw and a pale ruff, bare feet; the cat slit pupils,
+     a pink nose and inner ears, the mouth's two ends, whiskers, a mane from its LOOK, bare feet
+     (`beastFace` in dollParams.ts). The other races got the same treatment from the art and an
+     audit of Elanthipedia's Concept pages: S'Kra Mur a reptile face (nostrils, a long mouth, a pale
+     chin and throat, slit pupils) and a crest on the men; Elotheans a high hairline; Halflings
+     rosy cheeks, curly hair and furry feet; Gnomes a big round nose. Human, Elf, Dwarf, Gor'Tog and
+     Kaldar already matched. Concept:Rakash's creation text gives "a short tail" to the furry "half-Human form" with a short snout, i.e. moonskin, so the Human form has none (Sekmeht)
+     and "tall and curved" ears (not drawn: Sekmeht and the art show human ears).
+     The switch is the game's own text, NOT the computed window the Moons experience shows
+     (Sekmeht: the LOOK at login can tell): the change lines ("…mental tug from the black moon
+     Katamba…", "…now covered in fur and powerfully muscled…" on; "…your fur begins to fall out
+     in clumps…", "…vulnerable without your claws." off), read always since they send nothing,
+     plus a LOOK at yourself (fur named → moonskin, skin named → human form). The fur colour is
+     `DollLooks.fur`, separate from `skin`, because the Character Manager gives a Rakash both
+     (its "Rakash (Moonskin Fur)" table pairs each fur with a skin, and Shifting changes them
+     apart); until a moonskin LOOK names it, the race's own colour. Not stored: it lasts about
+     27 hours and the quiet LOOK reads it again each login. Unverified: how a moonskin LOOK
+     reads (no capture yet). Markings and face shape (Character Manager) aren't drawn.
+     "Rakash (moonskin)" is also an entry in the body list, so anyone can see the form.
+   - **Facial hair** (Sekmeht, 2026-12-11). A LOOK at yourself sets the beard (none, short, long,
+     goatee; sparse when "patchy/sparse/thin") and the mustache (none, thin, full, or drooping
+     when the sentence says it droops), read from Vinari's whole clipper ladder. Drawn for any
+     gender; never for Gor'Tog, S'Kra Mur or Prydaen. The mustache sits on the row above the mouth,
+     a shade darker than the hair so it shows over a beard; a full one takes the mouth's corners
+     and a drooping one hangs below them. Unverified: a goatee's and stubble's LOOK wording.
+   - **The rig** ([dollRig.ts](../src/renderer/injuryDoll/dollRig.ts), pure, harnessed). A body is
+     a list of simple shapes (tapered capsules, ellipses, trapezoids), each owned by a DR wound
+     location and a material, rasterised onto a 48×84 grid, last piece wins. Outline pixels
+     (around the body, and where a limb meets another limb drawn in front of it) belong to the
+     part in front. Pixels group into one SVG path per (part, material, shade).
+   - **The art pass (Sekmeht: "real graphical polish", 2026-12-07).** `shadeFigure` in dollRig.ts,
+     all of it shade or material changes on pixels a part already owns, so wound locations, rims
+     and the harness are untouched:
+     - *Volume.* Light from the upper left. Each limb (one GROUP) is shaded as a cylinder across
+       every row: a highlight one pixel in from its left edge, a shadow band on the right a fifth
+       of its width (at least two pixels; wider darkened half of each face), the last pixel
+       deepest. A pixel under a part drawn in front of it (the neck under the chin, a thigh under
+       the tunic) is in that part's shadow; one with open air above it catches the light. Six
+       shades: base, light, hi (hair sheen), dark, deep, tex.
+     - *Hue shift.* Highlights mix toward a warm cream, shadows toward a dark violet, never plain
+       black and white, so shadows don't turn muddy (CSS `.idoll-sh-*`).
+     - *Selective outline.* Each outline pixel remembers the material it borders (`olMat`) and is
+       drawn as a deep shade of it, so a tunic is edged dark green and skin dark brown.
+       `DollOutline.mat`; nerve damage and hover still override the fill.
+     - *Clothes.* A short tunic skirt below the belt, an open V collar of chest skin (front), a
+       belt pouch on the character's left hip (both views), a dark row where the tunic ends over
+       skin or trousers (sleeve cuffs, the hem), a fold at each boot top, a dark sole.
+     - *Face.* Brows over the eyes, one skin row above them where there's room (hair colour, or a
+       dark brow ridge on hairless races), a nose shadow, and eye colours per race (stylistic:
+       amber S'Kra Mur, green Prydaen, brown Rakash).
+     - *Textures.* S'Kra Mur scales as a diagonal lattice, Prydaen fur as short staggered
+       strokes, hair as strands; on mid-tones only.
+     - *Staging.* A faint patch of floor under the feet (`rig.ground`, not a part; the scene's
+       text colour at 8%, so a shadow on a light theme and a lit spot on a dark one) and a soft
+       radial pool of light behind the stage, also from the theme.
+     - *Marks.* Darker cuts and brighter blood so they read on a red-tinted limb; scars a pale
+       pink, not white (white read as glare).
+     Judged on `tmp-injury-doll/shot/` close-ups (`zoom.ps1`, `-Big`), dark and Classic Light,
+     against copies of the old sheets in `shot/before/`; `ascii.ts` prints a view's pixels by
+     material and shade for details too small to see in a screenshot.
+     Cached per race+gender at module scope (world data, pitfall #159). `rig.box` is the figure's
+     own extent over both views, so a slim body fills the window as well as a Gor'Tog.
+   - **Races and genders** ([dollParams.ts](../src/renderer/injuryDoll/dollParams.ts)): a Human
+     man's measurements plus a per-race delta (head size, widths, limb thickness, ears, tail,
+     beard, hair, fur, scales, bare feet), with a woman's torso widths. Physical facts from the
+     Elanthipedia race pages (read 2026-12-06); where a page is silent (most skin and hair colours,
+     Elf ears), the value is a stylistic default. Every race fills the same height; a short race
+     reads short by its proportions.
+   - **A soft silhouette (2026-12-09, Sekmeht: a "dark aura" round the doll on a light theme).**
+     The rig now marks each outline run `outer` (an empty pixel touching the body) or inner (a
+     line where one limb crosses another). Inner lines keep the dark ink; the silhouette
+     (`.idoll-ol--outer`) is the material it edges darkened half-way, then mixed 62/38 into
+     `--experience-scene-bg`, so on a light theme the edge is a soft step down from the figure and
+     on a dark one it still separates the figure from the background. The nerve-damage outline
+     rules are more specific and still recolour both. A gap one or two pixels wide with the body on
+     both sides (between the legs, an arm and the waist) is a crease, not the silhouette, and
+     keeps the dark ink; blended, it filled with a grey strip on a light theme (Sekmeht). The
+     feet are clipped at the inner edge of their own ankle (`xMin`/`xMax` on the foot piece), so
+     the two boots keep the legs' gap instead of meeting in the middle. Bare feet (Halflings):
+     the trousers stop two rows above the ankle with a dark hem, so a strip of skin shows above
+     the furry foot; with the fur the same brown as the trousers and no ankle, they read as boots
+     with a faded sole (Sekmeht, 2026-12-09).
+   - **Eyes (2026-12-09, Sekmeht).** Each eye's `<g>` carries an invisible `.idoll-hit` rect two
+     grid pixels larger all round (one wasn't enough), stopped at the middle of the face so the two
+     never overlap (it is drawn after the head, so it wins the pointer there), since
+     a 1×2 eye was hard to hover or click. The right eye was placed with `floor(ex) - eyeW + 1`,
+     which put it a pixel nearer the middle than the left one's mirror: every face's eyes sat half
+     a pixel right; it is now `floor(ex) - eyeW`. S'Kra Mur eyes are 2×2 in a brighter gold
+     (`#f2c230`), and on a textured race (scales, fur) the texture is cleared from the skin
+     pixels round each eye, or a small eye disappears into it. **An eye's ring (hover and wound)
+     is the skin round it, all eight ways**: by the general rim rule an eye, inside the head with
+     no line round it, was ringed on its own one or two pixels, so a hover painted over the eye
+     and barely showed. **The hover ring is light on every theme**: a 45% accent tint over white
+     with a thin dark drop-shadow edge. It sits on the figure's own colours, not the page, and the
+     old mix toward `--text-primary` came out near-black on Classic Light (whose accent is a dark
+     blue). The status-icon column centres its icons (`align-items: center`): they are 11 and 13
+     art pixels wide and left-aligned looked ragged.
+   - **Eye wounds are graded, not painted (2026-12-11, Sekmeht).** An eye is a pixel or two, so a
+     wound can't be drawn on it the way it is on an arm. Filling it with the blood colour at every
+     level made Valadus' "faint scuffing to the right eye" read as bleeding. Now: light keeps the
+     eye's own colour and puts a dark scuff on the skin at its outer corner; moderate scuffs above
+     and below and reddens the eye's bottom row; severe turns the whole eye red with blood running
+     two pixels below (`woundMarks`, harness `tmp-injury-doll/eye-marks.ts`).
+   - **Arm length (2026-12-09, Sekmeht: Gor'Tog, Halfling, Gnome and Kaldar arms looked wildly
+     off).** `armReach` was a share of the LEG length below the crotch, so a short-legged race
+     (Gnome 0.25, Halfling 0.2) hung its fingertips at or past the knee, and big hands pushed
+     them further. It is now where the fingertips land, a share of the way from the crotch to the
+     knee (0.45 for everyone), and the wrist is placed back from that by the hand's own size, so
+     arm length runs 0.96–1.09 of the shoulder-to-crotch length on every race (a person's is
+     about 1). A big race's `scale` now thickens its arms by `scale^0.7` and its hands by
+     `scale^0.5`, legs keeping the full scale: a Gor'Tog's arms were as thick as its legs and its
+     hands larger than its head.
+   - **A woman's figure (2026-12-08, Sekmeht: "curves you can see, nothing exaggerated").**
+     `BodyParams.curvy` (every race's woman; `bust` stays separate, off for S'Kra Mur). The sleeves
+     and forearms cover the torso's sides, so a narrower waist number alone changed nothing on
+     screen; what made it show: her upper arms 0.85 as thick and her arms hanging a little further
+     out (`ARM_OUT_CURVY`), a waist drawn from where the forearm's inner edge is at that height
+     (`curves()`: 3.2 px clear of it, never under 0.45 of the shoulders), hips at least as wide as
+     the shoulders with a wider tunic hem, thighs 1.3 as full at the hip tapering to the knee, and
+     the bust as two shaded ellipses (light upper left, shade below, a deeper curve under each)
+     instead of a flat shadow line. Front and back both get the waist and hips. The neck bandage
+     now counts a row only when it holds three or more pixels, since a Gnome woman's hair left two
+     stray neck pixels that made her one-row neck read as two (an all-shade bandage).
+   - **Hair and beards take the part they lie over** (`overBody`): long hair down the back is the
+     back, a beard over the throat is the neck. Before that, a Dwarf woman's neck was hidden from
+     both sides and long hair hid back wounds.
+   - **Tails are drawn only from behind.** From the front they peeked out by a foot as stray pixels.
+   - **Colours.** The figure's palette is baked (UX #9a), set as custom properties on the root. A
+     part's state is a class on its `<g>`: `--idoll-tint` mixes the theme's `--injury-wound{1,2,3}-color`
+     into every material through `color-mix` in CSS PROPERTIES (never SVG attributes), and a
+     **ring** in the pure wound colour is drawn above the whole figure. The ring is the part's
+     `rims` path, NOT its own outline: outline pixels belong to the part in front, so colouring a
+     part's own outline left the chest, abdomen and back (behind the arms) and the neck (behind
+     the head) almost unringed and the eyes not at all (measured: eyes 0%, chest 0–8%, neck from
+     behind 4–6% of the edge; bug check 2026-12-06). A rim is every outline pixel along the
+     part's edge, whoever owns it, plus the part's own edge pixels where it meets another part
+     with no line between (chest/abdomen, an eye in the head, hair crossing head to neck). Rings
+     are drawn worst wound last, so where two wounded parts meet the worse colour shows; they
+     take no pointer events, so hover still reaches the part. `tmp-injury-doll/rim.ts` and
+     test.ts check every part of every body is ringed all round and nowhere else. Nerve damage
+     turns every outline violet, under the rings, stronger per level (`idoll--nerve1/2/3`: 55%,
+     80%, full violet, and at severe a faint violet cast on unwounded skin), so the three levels
+     read on the figure and not only in the chip.
+     Marks (cut, blood, tear, scar) are deterministic pixel patterns per body and part; a heavier
+     wound uses more and longer marks, and a severe one drips below the part. **Scars sit only on
+     bare skin** (Sekmeht's review: scar lines on a tunic or boots read as paint). A part with no
+     skin in a view (a clothed chest or back, legs in trousers) shows no scar lines, and the list's
+     dashed scar chip names it; a long-haired head from behind falls back to its ear pixels.
+     **Every scarred part with no open wound also gets a dotted ring** (Sekmeht, 2026-12-10): `rimDots`,
+     the rim's pixels in a checkerboard, in the scar's rank colour, drawn under the wound rings. A
+     heavy scar (a partially paralyzed hand, "constant twitching") still costs you, and a scar on a
+     clothed part otherwise showed nothing at a glance.
+     **Lodged items** (2026-12-10, a crossbow box trap): HEALTH's `You have a crossbow bolt lodged
+     shallowly into your chest.` is read as Lich reads it (`parseLodged`; item, part, depth 1–5) into
+     `HealthReport.lodged` and drawn by `lodgedMarks`: an entry pixel on the part and a shaft up and away
+     from the figure's middle, 8 pixels loosely hanging down to 3 savagely, fletched for an arrow, bolt or
+     quarrel, with a dark edge so it reads over any shirt and on any theme (baked palette, a depicted
+     object). The removal line drops it at once (`parseRemoveLine`/`applyRemove`); LOOK and PERCEIVE keep
+     the last HEALTH's list. Leeches and mites will join it once captured.
+     **Acid** (2026-12-10): the spray names the part, a sizzle comes every 20 s, and nothing ends it, so
+     GameWindow's `acid` state goes off `ACID_GRACE_MS` (30 s) after the last sizzle: the doll's one
+     deliberate timer. **Ash**: `* <Name> just disintegrated!` (own name, death stream; the line
+     arrives with a space before the `*`, so `isOwnDisintegration` trims first, B676) sets
+     `disintegratedAt`; `ashPile` replaces the figure while dead and nothing newer says the body is
+     less than completely destroyed. Healing brings the destroyed figure back; all parts useless without
+     the line is never ash (Sekmeht). From the front, two eyes in the character's own eye colour
+     poke out of the top of the heap and blink every 3.5–7 s (Sekmeht, 2026-12-11): a timer adds
+     `idoll-ash--blink` to the scene for 160 ms, which swaps the open eyes for a closed lid; the
+     eyes stay open while the window is minimized or epilepsy-safe is on.
+   - **Scale.** Whole device pixels from 4× up, half steps below (rounding 2.9× down to 2× cost too
+     much). The two views go side by side or stacked, whichever draws larger.
+   - **The body.** The parser's `info` capture now carries the Race (`character-guild.race`) and
+     the Gender line under it (`character-gender`, tied to the Name line at most two lines above;
+     Lich `drparser.rb:23-24`). GameWindow keeps `detectedRace`/`detectedGender` per character
+     under the guild's own-sheet check, DR only, never transferred (identity). Until a sheet is
+     seen, a picker in the doll sets `dollBody` (a plan said Edit Profile; the doll is its only
+     user, so the choice is made where it's seen, UX #11). **Revised 2026-12-08 (Sekmeht): INFO
+     is the starting choice, the picker can change it.** A pick wins over the sheet; a pick equal
+     to the sheet isn't stored (so picking it again follows the sheet); an own-sheet INFO (typed,
+     or the doll's own) clears the picks, the guild badge's rule. The picker is ⚙ "Body picker",
+     on by default, and still shows while no body is known; its "Use INFO" puts the menus back on
+     the sheet, or sends INFO when none has been seen. While the race or gender is unknown the
+     doll sends INFO itself, once per connection, 3 s after it is open (a second after its
+     HEALTH, so the replies don't interleave), behind the same ⚙ as the HEALTH, renamed "Read
+     HEALTH and INFO when opened". The reply is hidden from its "Name: … Race: …" line to the
+     prompt (`silentInfoRef`, at most 40 lines, `SKY_SYNC_WINDOW_MS` to start); the parser has
+     already read the race and gender from it. An INFO you type always shows. A pick is stored
+     as `{ v: 2, race?, gender? }`; one without `v` dates from the old rule (a pick only until a
+     sheet is seen), so on load it gives way, field by field, to a sheet that is known (bug check
+     2026-12-09: an old pick otherwise overrode the INFO sheet).
+   - **What the doll can know.** The dialog has 15 parts, three wound ranks, `Scar1-3`, `Nsys1-3`,
+     and (found 2026-12-08) a per-part **bleeding marker**: `cmd="tend my <part>"` on exactly the
+     parts bleeding untended, inside or out (Knowledge.md, 41 of 46 HEALTH replies agree with it
+     exactly, the other 5 are the window being stale). The parser keeps it as
+     `BodyPartState.tend`; HEALTH sets it from its table (`injuriesFromHealth`) and tending lines
+     flip it at once (`tendInjuries`), so the parts state is always the newest of the three. A tend
+     clears the marker only when the reply WITH that tend applied has no other side of the part
+     still bleeding untended (Sekmeht: tending the outside lost the inside option); and a marked
+     part whose outside is known bandaged and inside isn't is bleeding INSIDE (`withDialogBleeding`;
+     every tending line is seen, so the outside didn't give out unseen).
+     `withDialogBleeding` (dollHealth.ts) then decides where blood runs: a marked part with
+     untended bleeding in HEALTH keeps HEALTH's rate; a marked part without it bleeds outside at
+     the lowest step, rate unknown (`fromDialog`, "bleeding, not tended"); an unmarked part HEALTH
+     called bleeding has stopped. A marked part bleeds whatever the Bleeding flag says, since the
+     flag goes off at death and the corpse still bleeds. The Injuries panel shows "· bleeding" on
+     marked parts. Poison also comes from HEALTH (`HealthReport.poisoned`, Lich's two lines;
+     `IconPOISONED` stayed off while HEALTH said "You have a critically poisoned chest."), shown
+     until a newer HEALTH or HEALME (a LOOK only adds it). Before this the dialog was believed to
+     have no bleeding by part.
+   - **Fire** (2026-12-08, the whole cycle captured, Knowledge.md). `parseFireLine` reads catching
+     (`… setting it on fire!`), each `… as the flames consume your <part>!` (so a fire that started
+     unseen, or before a relog, shows from its next line) and `The flames extinguish themselves.`
+     (clears every part: it names none, and only one part has ever burned at once). HEALTH and LOOK
+     both say `Your neck is on fire.`, so a reply replaces the set (`HealthReport.burning`); HEALME
+     empties it, and the doll shows none while dead. Drawn as 1–4 small flame tongues per part
+     (`FLAME` in dollRig.ts, more on a bigger part, root on the part, tip above, drawn over every other
+     mark), plus the flame status icon (now shown: six icons), ⚙ "Fire".
+   - **Tend menu** (Sekmeht, 2026-12-08). Clicking or right-clicking a part opens a `ContextMenu`
+     (`tendItems`), listing only what that part has to tend, from the merged view (HEALTH, the
+     window's marker, tending lines): open untended bleeding outside and/or inside (a marker with no
+     HEALTH counts as outside, and a plain TEND takes whichever side is there), else a disabled
+     "Nothing to tend on the <area>". Settled by Agan's log (2026-12-08, 17:17–17:27): a plain
+     `tend my back` / `unwrap my back` stays on that part and does the outside first, then the
+     inside on the next use; a side word at the end IGNORES the part (`tend my chest external`
+     tended the chest and the back), i.e. it is TEND MY EXTERNAL / INTERNAL. So the menu is flat:
+     `Tend <area> (external|internal)` and `Unwrap <area> (external|internal)`, each naming the ONE
+     side the plain command will act on next (the outside while it's open, then the inside), and
+     `Tend all ▸ External / Internal / Objects` for the whole-body forms. External and Internal
+     are greyed, reading "(nothing bleeding)", when no part bleeds untended on that side
+     (2026-12-09, Sekmeht: the game only answers "There are no areas that are bleeding."). The
+     menu has no tooltips, so the reason is in the label. They stay offered when the doll can't
+     tell: no injuries window and no HEALTH yet, or the Bleeding indicator is on with nothing here
+     to explain it. A part known only from the window's marker counts for BOTH sides: it is drawn
+     as the outside, but the marker doesn't say which side bleeds (bug check 2026-12-09). Objects
+     always stays (lodged items aren't in what the doll knows). (Earlier drafts had
+     per-side submenus and `int`/`internal` forms; the log showed none of them target one part.)
+     Commands go through the echoing `onCommand` (a user click, like the map's), the
+     menu is offered only while connected and closes when the character's tab is hidden. No slash
+     command: the figure is the surface (§34.6).
+   - **The doll's own HEALTH** (Sekmeht, 2026-12-08). At login the doll can't know about a bandage:
+     the window marks only UNTENDED bleeding, so a tended wound looks like a wound that isn't
+     bleeding, and only HEALTH/LOOK says otherwise (no inference from rank: an unmarked severe chest
+     was neither, 15:41:47). So once per connection, 2 s after the doll is open (already open at
+     login, or the first time it's opened), GameWindow sends HEALTH raw (`look <name>` while dead)
+     and hides that one reply (`silentHealthRef`: armed until the capture's prompt, every line of the
+     capture suppressed from display, log and triggers; `SKY_SYNC_WINDOW_MS` backstop; a HEALTH you
+     type is never hidden). Skipped when a real reply (one with a `source`) was already read this
+     connection; reset on a reconnect-in-place. After it the doll stays current from the text, so
+     the tend menu never needs a "check" row. "Updated by HEALTH (on open)" says where it came from.
+     ⚙ "Read HEALTH when opened" (now "Read HEALTH and INFO when opened"), on by default. A command the player didn't type, chosen because
+     opening the doll is the opt-in; Lich scripts with upstream hooks see it. Known wart: a window
+     takeover's replay shows the hidden reply (as with the Moons ⟳).
+     **Hurt where the window can't show (B668, 2026-12-10).** A box trap leaves only inside wounds,
+     so the doll had nothing but the Bleeding flag (Sekmeht: health 100 → 89, every window after it
+     all healthy). Two parts, Sekmeht's choice of "both, silent read off by default": (a) alive,
+     connected, bleeding or below 100% health, and no part wounded on the doll ⇒ the Refresh line
+     reads "Hurt where the window can't show" (one line, cut short with "…", never its own row) and
+     Refresh is lit (`idoll-health-btn--lit`); hidden once a reply read since then found nothing.
+     (b) ⚙ "Read HEALTH when hurt inside" (`autoread`, `defaultHidden`): on the Bleeding flag's
+     rising edge, with the window marking no part `tend`, GameWindow sends HEALTH silently after
+     1.5 s (checked again then), through the same hidden-reply path; once per new bleed, at most
+     once a minute (`silentHealthRef.last`), never while dead or while another read is arriving,
+     and not in the first 3 s after a mount (a takeover's replay restores the flag). Off by
+     default because it answers a game event with a command, closer to scripting than the read on
+     open. `InjurySource.auto` is now `'open' | 'hurt'`, and "Updated by" says "(hurt inside)".
+     **Regenerate (B669, 2026-12-10).** Squabbles' 13:44 cast printed wounds "feel better" on 12, 8,
+     then 4 parts and then no wounds line, and only SCARS "are fully healed" lines, so the doll kept
+     every inside wound until a HEALTH. Two rules: an internal scars "fully healed" line is applied
+     as scars AND wounds for those parts (in every capture a part's scars finished with or after its
+     wound; Sekmeht's call); and a pulse (`regenPulseRef`, its "regeneration pulses" line to the
+     prompt) that names no inside wound while the last reply still has one sets `healCheckAt`: the
+     doll says "Healing may be done" with Refresh lit, and the ⚙ autoread option reads HEALTH
+     ("Updated by HEALTH (after healing)"). It never clears on that alone: the 09:48 cast, weakened
+     by empathic shock, skipped a still-wounded head for five pulses. The opposite case: a pulse says
+     inside wounds "feel better" while the last reply holds none (after LINK UNITY drew a patient's
+     wounds in) sets `hurtCheckAt`, which shows the "Hurt where the window can't show" hint and
+     drives the same ⚙ read ("(hurt inside)"); a pulse naming no inside wound clears it. Only when
+     the reply has NO inside wound, since HEALTH leaves out negligible ones a perceive lists, or a
+     ranked nerve slot (below). **B673/B674 (Squabbles' 14:34 run):** an EXTERNAL scars line is
+     applied as both too (Regenerate never printed a wounds line for an outside wound, and the window
+     never shows the skin, so the rash outlived its own healing), and a window update whose `nsys` has
+     a rank drops the reply's nerve wound (`dropNerveWound`): that slot went 3 → 2 → 1 → healthy as
+     the nerves healed while HEALTH's level stood still. A healthy slot drops nothing, because Agan's
+     2026-12-08 slot stayed healthy while HEALTH had nerves. The global Bleeding, Poisoned and Diseased indicators (the Icon
+     Bar's, coloured with its `--ind-*-color` vars) are chips, never a guess at where, and
+     since 2026-12-07 also **status icons** beside the figure (Sekmeht: keep the figure bright
+     when dead, show a skull and crossbones instead): [dollIcons.ts](../src/renderer/injuryDoll/dollIcons.ts)
+     turns small character grids into pixel paths with an auto dark outline (so they read on
+     any theme), drawn in a column at the stage's top-left at 0.6 of the figure's pixel size,
+     rounded to whole device pixels; ⚙ "Status icons". The dead figure is no longer greyed.
+     **Stunned (2026-12-10, Sekmeht)** sits second, under the skull: a star and two sparkles
+     (11×11, the skull's size), lit by the game's own Stunned flag (`indicators.stunned`, the same
+     flag as the Icon Bar and the tab's 💫), greyed like the rest otherwise. Seven icons now; the
+     split puts four on the left and three on the right. `tmp-injury-doll/icons.ts` draws every
+     icon on dark and light, lit and greyed, from the real art and the stylesheet's fills.
+     **Since 2026-12-09 the icons never sit on the figure** (Sekmeht: in a narrow panel the lower
+     icons covered the arm). [dollLayout.ts](../src/renderer/injuryDoll/dollLayout.ts) (pure; the fit
+     moved there from the component) tests each icon against the figure's real outline, row by
+     row, and takes the first that clears: one column top-left; three in each top corner; rows
+     across the top with the figure fitted below them (the stage's `padding-top`, free in a narrow
+     tall panel); or the figure smaller until one column clears, never below two thirds, the larger
+     figure winning between the last two. The stage's centring arithmetic is mirrored there, so
+     change both together. `tmp-injury-doll/layout.ts` (every race and gender, 120–700 px panels,
+     density 1/1.5/2: never over the figure from a scale of 2 up) and the shot harness's `FIT` sheet,
+     which asks the browser what is under every icon.
+     Since 2026-12-08 all five (dead, bleeding, poisoned, diseased, infected) are ALWAYS drawn,
+     greyed out (`.idoll-icon--off`: `grayscale(1)`, opacity .35) until they apply, and fade to
+     colour over 400 ms when they do (UX #9: one artwork, two treatments; no fade under
+     epilepsy-safe). Sekmeht noticed the column shifting as icons came and went; a fixed
+     column can't. A greyed icon's tooltip says what it lights up for.
+     On fire and acid are DRAWN (flame, acid drop) but not shown: neither has an indicator or
+     a captured message, so nothing can switch them on yet; a capture of their start and end
+     messages is what's needed. A **health bar** sits under the figure (⚙ "Health bar"),
+     built from the vitals bar's own classes and `healthBand` thresholds so the two can't
+     disagree; `healthPct` (rounded, so repeats change nothing) rides `ExperienceProps`. HEALTH
+     detail (phase 3) can place what it names, e.g. gangrene in a wound. **The tail is the
+     dialog's `rightFoot` slot** (Sekmeht: a tail wound is rare but real; a Rakash gets the same
+     15 slots, and `rightFoot` is the one DR never otherwise fills; inferred, no capture of a tail
+     wound yet, Knowledge.md). `DR_TAIL_SLOT` in injuryParse.ts is the one statement of it:
+     `injurySections(family)` / `injuryPartLabel(id, family)` name it "Tail" and list it under
+     Other on DragonRealms, and keep "Right Foot" under Legs on GemStone, which has real feet. The
+     Injuries panel (`family` prop) and the Overview card (`summarizeInjuries(parts, family)`) use
+     them; the doll moves the state onto its `tail` part, so the tail takes the tint, ring and
+     marks like any part (scars only where the tail is skin: S'Kra Mur and Prydaen, not Rakash
+     fur). A tailless race with that slot filled gets the "Tail" chip and nothing drawn: what the
+     game reports is shown. Feet are drawn as part of the legs; hands are real locations and are
+     drawn (Knowledge.md).
+     An empty dialog reads "No wounds." (B422).
+   - **`injuryState` keeps its identity** across DR's once-a-minute identical repeats
+     (`sameInjuries`), so the panel and every open Experience don't re-render for them.
+   - **HEALTH (phase 3, built 2026-12-07; Sekmeht's rules).** [healthExtract.ts](../src/shared/healthExtract.ts)
+     mirrors Lich's `common-healing-data.rb` tables (22 bleed rates, the 8-level wound map) and
+     `parse_wounds` / `parse_bleeders` verbatim; one difference, every "You have …" wound line
+     is kept, where Lich keeps the last. Lines are trimmed at both ends, as Lich's
+     `DRC.strip_xml` does (the game indents the Bleeding table). GameWindow collects a reply from
+     "Your body feels" up to the prompt (`healthCapRef`, Lich's `capture_to_prompt` framing,
+     dropped after 80 lines with no prompt), replays included, and clears it on a
+     reconnect-in-place. The doll gets the last reply as `health` and draws, per part
+     ([dollHealth.ts](../src/renderer/injuryDoll/dollHealth.ts)):
+     - **Useless parts follow the words** (Sekmeht, 2026-12-07). Each level-8 wording in the
+       mirrored table carries a `look` (ours, not Lich's): torn ("an ugly stump for", "torn
+       away", "completely destroyed", "mostly non-existent"), crushed ("shattered … useless",
+       "shattered rib cage / spinal cord", "oddly rearranged"), limp ("completely paralyzed",
+       "pallor", "bizarrely twisted"), cavity ("pulpy cavity", "empty … socket"), blind. A part
+       with several takes the worst (torn > cavity > crushed > blind > limp), a raw one over a
+       healed one. `partLook` turns that into what each body part shows:
+       - neck: no head (and so no eyes or hair), whatever the words; a stump on the neck.
+       - arm torn: ends at the ELBOW and takes its hand (`DollCut` 'rightForearm'); leg torn:
+         ends at the KNEE ('rightShin'); hand torn on its own: ends at the wrist. In the game a
+         hand doesn't bleed once its arm is gone, so a hand on a cut arm is simply not drawn.
+         Stumps are raw flesh with a pixel of bone, or healed skin when a scar made it useless
+         ("an ugly flesh stump"). A cut figure keeps the whole figure's box.
+       - arm, leg, hand, head or tail crushed: a dark cast and black crack lines; limp:
+         greyed (`.idoll-limp`, a CSS filter on the part).
+       - chest, abdomen, back: torn = a gaping hole with a raw rim, or scarred over when
+         healed; crushed = bruised and cracked; limp = greyed.
+       - eye: an empty socket (dark, raw or scarred rim), or clouded white when blind.
+       The marks ride `HealthMarkInput.useless`; a useless mark alone counts in
+       `hasHealthMarks` (bug check: it didn't, and holes and sockets drew nothing). All of it
+       hangs on the ⚙ "Useless parts" layer (id `missing`).
+     - **Bleeding outside** is red blood, in four steps over the game's 22 levels (`bleedStep`:
+       slight–moderate, bad–very heavy, severe–very profuse, massive–death awaits; a tended rate
+       counts one less, Lich adds one): more streaks, longer, two pixels wide from step 3, drips
+       off the part from step 2, two streams of drips at step 4. The list names the game's own
+       rate ("bleeding: very heavy").
+     - **Bleeding inside** is a purple bruise (darker for severe and worse); an internal wound
+       with no bleeding a light one. Tended inside stays bruised.
+     - **Tended outside** is a bandage: a forehead band, a patch and strap over an eye, a sash
+       across the torso, wraps on limbs and the tail, hands and neck wrapped whole; blood seeps
+       through while it still bleeds. Clotted is a dried crust.
+     **Honesty:** the reply is a snapshot. A part's detail is kept only while the live dialog
+     still shows it hurt or scarred. No dialog yet keeps everything (DR sends none until
+     something changes); a dialog with every part healthy is "all clear" and drops everything
+     but skin (bug check: treating it as "no dialog" left a healed figure headless and
+     bandaged until the next HEALTH). Nothing is drawn as running blood while the game's
+     Bleeding flag is off.
+     A **Refresh** button (top right, under "Updated by", since 2026-12-08; sends HEALTH alive, `look <name>` dead) sends it (through the echoing
+     send, so the reply shows as usual); a part HEALTH describes that the dialog
+     doesn't list (skin) gets its own chip in HEALTH's words.
+     **Death, and a newer reply rebuilds the window (Sekmeht, 2026-12-07).** Agan's capture on
+     Test showed the game stops sending body parts at death and never resumed in ten minutes,
+     through a HEALME and fresh hits (Knowledge.md, "Death, HEALME and the injuries dialog"),
+     so the panel, doll and Overview card all froze on the pre-death wounds. Three fixes:
+     - **HEALME's `You are healthy now!`** makes the parser (DR only, main stream, never from a
+       line that pushes a stream, the text must start the line) emit an all-healthy
+       `injury-update` of the 15 slots, so every consumer and main's replay snapshot follow it.
+     - **LOOK's own wording** at the lowest level (`faint scuffing to the …`, `some faint
+       scars along the …`, Elanthipedia's Damage page) is added to the table; Lich's table is
+       HEALTH-only. Without it, Agan's LOOK while dead had one unread piece and cleared nothing.
+     - **A LOOK at yourself counts as a reply** (`SELF_LOOK_RE`: `You are <name>, a <race>.`,
+       the name checked against the character). It is the only wound source while dead, so
+       the doll's button sends `look <name>` then (HEALTH is refused; a bare LOOK shows the
+       room and `look self` isn't understood, Knowledge.md). It has no bleeding table, so the
+       last HEALTH's bleeders are kept.
+     - **On DragonRealms a reply rebuilds the window's 15 slots** (`injuriesFromHealth` in
+       injuryParse.ts), shared with the Injuries panel and Overview: a listed wound is shown
+       (levels 1–2 light and 6–8 severe for certain, since 1, 2 and 6 were seen beside the
+       game's rank and ranks only rise; for 3–5 the window's own rank if it shows one, else
+       `woundRankFromHealth`'s INFERRED moderate); an unlisted wound is cleared;
+       a scar is cleared only by a HEALTH that lists none there (LOOK may not list scars);
+       nerves are left alone; a reply with a wording no rule read (`unknown` > 0) clears
+       nothing. The game's next real update replaces it, as always, EXCEPT for inside
+       wounds (B665, 2026-12-10): the window shows outside wounds only (Sekmeht's box
+       trap: inside head and hand wounds, every update all healthy; Knowledge.md), so what the
+       panels, the doll and the Overview read is a DERIVED `injuryView` = `withInsideWounds(
+       injuryState, healthReport)`. A part the window calls healthy keeps the reply's inside
+       wound, ranked from it, marked `inside` (with `tend` when the reply has it bleeding inside
+       untended), or, with no inside wound, its inside SCAR (`Scar<rank>` from `PartHealth.scarInternal`,
+       B670: a concussion left Squabbles "a confused look with sporadic twitching of the forehead",
+       level 7, and the doll showed nothing); `reconcileHealth` keeps only that part's inside detail
+       (`insideOnly`, scars included). "The internal scars to your … are fully healed." removes it
+       from the reply, so it goes with no extra code. A part the window DOES show wounded keeps the
+       window's part but takes the reply's inside rank when that is worse (B671: the window ranked
+       Sekmeht's head `Injury1` for minor cuts while the inside was very devastating); it isn't
+       marked `inside`, so `reconcileHealth` keeps both sides' detail. `woundRankFromHealth(3)` is
+       now 1 (a TOUCH's "minor" on five parts the window ranked `Injury1`). "Tend all ▸ External"
+       ignores the skin (B672: it can't be tended; the game said "There are no areas that are
+       bleeding."). It
+       goes with a newer reply that drops it, or HEALME. Derived, not stored, because
+       `healthReportRef` lags a LOOK in the same batch. LOOK's own bleeding sentence ("You are
+       bleeding with widespread discoloration in …") is not read yet.
+     - **An empath's PERCEIVE HEALTH SELF is a third reply source (2026-12-10).**
+       `parsePerceiveLines` (healthExtract.ts) mirrors Lich's `parse_perceived_health_lines`;
+       the game's 13 levels go onto HEALTH's 8 by Lich's own grouping (`healthLevelFrom13`),
+       and a level-8 wound takes its look from HEALTH's wording rules when its words name the
+       part. GameWindow starts on main's "…drawing out the truth of your own injuries." (a
+       TOUCH of someone else says "…the truth behind <Name>'s injuries" and never matches),
+       collects the `familiar` stream's lines (the game pushes the list there), and ends at
+       the main prompt. `source: 'perceive'`: no bleeding table, so the last HEALTH's bleeders
+       stay (as for LOOK), but it lists scars, so `injuriesFromHealth` clears an unlisted one
+       (as for HEALTH). Only empaths ever get the start line, so no guild check is needed.
+       `sourceWord` names the source in every doll tooltip; "Updated by PERCEIVE".
+     - **The Bleeding flag and healing lines (B667, 2026-12-10).** `injuryView` is
+       `withBleedingFlag(withInsideWounds(…), flag, dead)`: alive with `IconBLEEDING` off,
+       no part is marked bleeding (an inside-only part's mark comes from the last reply, and
+       the flag is the only word that it stopped; Squabbles' flag went off 0.7 s after a
+       HEALTH listing inside bleeding). A corpse keeps its marks. "The internal wounds (or
+       scars) to your … are fully healed." is read beside tending and fire (`parseHealLine`), and so is an empath's take, "Your internal head, … and left eye wounds feel fully healed.":
+       `applyHeal` drops those wounds and that side's bleeding from the last reply, and
+       `healInjuries` returns a part hurt only on that side to healthy, so the panel and
+       the doll clear at once ("Updated by Healing"). Regenerate's "… feel better" pulses
+       give no level and are not read. Replayed in order on a
+       window takeover, which gives the same result as live.
+     **Tending, read as it happens (Sekmeht, 2026-12-08).** The injuries dialog never changes
+     when a wound is tended, and HEALTH can't be had while dead, so a doll fed only by HEALTH
+     showed no bandages after Binu tended a dead Agan. `parseTendLine` / `applyTend`
+     (healthExtract.ts) read the lines about YOUR wounds, from Agan and Sekmeht's captures:
+     `You work carefully at tending your wounded chest.` / `Sekmeht works carefully at tending
+     your wounded head.` (outside), `…binding your wounded chest, attempting…` / `…as he
+     attempts…` (inside; TEND does the outside wound first, per the game's own help), and `The
+     bandages binding your chest soak through with blood, becoming useless, and you begin
+     bleeding again.` (outside off: an UNWRAP printed it, and the next HEALTH had the chest
+     bleeding outside, still tended inside; it is also how a bandage wears out). The inside one
+     wearing out is `The bandages compressing your chest fall apart, becoming useless, and the
+     spread of the internal bruising resumes.` (captured 09:02). Bandages lasted about 31
+     minutes in that capture; the doll doesn't time them, it waits for the line. A tend sets
+     that part's bleeder to "(tended)" (what HEALTH listed after every tend); a bandage off sets
+     it bleeding with no rate words (the tip says "bleeding again", the drawing is the lowest
+     step) until the next HEALTH replaces it all. Lines about someone else ("his wounded …")
+     and the part-less lodged-item tend don't match. "Updated by Tending". The 5-minute "a good
+     time to change the bandages" reminder is not read (it changes nothing on the body).
+     `tmp-injury-doll/tend.ts` replays the 2026-12-08 capture (14 tending lines, all six
+     bandages wearing out included) and checks 52 predicted bleeder states against the next
+     HEALTH: all agree.
+     **Infection (Sekmeht, 2026-12-08).** HEALTH ends with `Your wounds are infected.` while
+     the game's Diseased indicator stays OFF (none all session), so `HealthReport.infected`
+     (Lich's diseased lines: dormant infection, infected or badly infected wounds) drives its
+     own status icon, a purple bacterium, kept apart from Diseased. **Disease (2026-12-10):** Lich's
+     third diseased line, `Your body is covered in open oozing sores.`, came from a box trap's
+     `You are diseased!`, so it is a disease, not a wound infection: `HealthReport.diseased`
+     (`HEALTH_DISEASED_RE`, also a LOOK's `Your skin is covered with …`) and the trap line
+     itself (`applyDisease`, read as it prints) light the Diseased icon, since the game's Diseased
+     flag never came on. A HEALTH, LOOK or perceive that doesn't say it clears it;
+     HEALME clears it (inferred). A LOOK at
+     yourself sets it the same way (INFERRED: Sekmeht's LOOK at Agan said `His wounds are
+     infected.`; the self form is not captured). It stays until a newer HEALTH or LOOK no
+     longer says it, or a HEALME (which cured it in the capture: the HEALTH a second later had
+     no infection line), and its tooltip gives that reply's clock time.
+     **Nerves from HEALTH (Sekmeht, 2026-12-08).** The doll listed "Skin · severe · bruised
+     inside" for a character at full health. HEALTH's nerve wordings (`some severe twitching`,
+     `difficulty controlling actions`, `partial paralysis of the entire body`) are skin,
+     internal in Lich's table, since DR has one skin/nerve location, and the injuries dialog's
+     nerve slot stayed healthy all the while (Knowledge.md). `healthByPart` now groups an inside
+     skin wound as `nerves`; `reconcileHealth` always keeps it (the dialog can't vouch); the doll
+     draws the nerve outline at the worse of the dialog's rank and `woundRankFromHealth` of
+     HEALTH's level, its chip tooltip says it came from HEALTH, and "Skin" keeps only outside
+     wounds. A HEALME now empties the last reply (wounds, bleeders, infection), since the HEALTH
+     after one listed nothing. The Injuries panel still shows only the dialog, so it shows no
+     nerve damage from HEALTH (not changed: the dialog's once-a-minute re-send would undo it).
+     Not built: acid and fire (Sekmeht asked; the Damage article describes both, but no game
+     wording, indicator or Lich rule for either was found, so they wait for a capture), lodged
+     items and parasites, a silent ⟳.
+   - **Hover is a state** (`hover` in the component, the part's `<g>` and each list chip set it),
+     drawn as a ring in the accent above every wound ring plus a brightened part, so a part
+     already ringed in its wound colour still shows which one is hovered (Sekmeht: the old
+     `:hover` outline was hidden under the wound ring). A chip lights its part.
+   - ⚙ layers: Back view, Wound colours, Cuts and blood, Scars, Bleeding and bandages, Missing
+     parts, Nerve damage, Severe pulse (a 0.8 s timer, not a CSS animation; off under epilepsy-safe, see Performance below), Wound list.
+     **Defaults (Sekmeht, 2026-12-11): every layer on except Wound colours and Wound list.**
+     With Wound colours off the wound outlines are hidden, so the severe pulse has nothing to
+     brighten until it is turned on. The dotted scar rings belong to Scars, not Wound colours
+     (Sekmeht, 2026-12-11), so a scar under clothing shows on a fresh doll.
+     **Keyboard, like the Tableau's figures (Sekmeht, 2026-12-11: "it should have similar
+     consistency with those other experiences"):** each body part is one Tab stop (from the
+     front; the back view adds only the back), focus lights it with the hover ring (the global
+     focus outline is turned off on parts, `.idoll-svg .idoll-part:focus-visible`, since it would
+     box the part's bounds), and Enter/Space opens the tend menu at the part with focus on its
+     first item (`focusFirst`, keyed per opening). A keypress never tends: that still takes a
+     choice in the menu. Checked in `tmp-injury-doll/perf/page.tsx` (13 stops on a Human,
+     menu opened, focus inside, nothing sent).
+   - **The wound list is OFF by default, and the health bar has the full width under the figure**
+     (Sekmeht, 2026-12-07): a HEALTH reply added chips under the figure, the list grew and the
+     measured stage shrank, so the figure shifted; with many wounds the chips were also
+     distracting. The figure's hover tips (`tips` in InjuryDollExperience) now carry what
+     only the list said: a level HEALTH gives a part the dialog doesn't, the useless note
+     (a cut-off hand's on its arm, since the hand isn't drawn) and nerve damage on every
+     part. The button went HEALTH → **Refresh** (Sekmeht: labelled HEALTH and stacked over the
+     bar, it read as health shown twice; beside the bar it squeezed the bar) → **Show details**
+     at the top right, on the line under "Updated by" (Sekmeht, 2026-12-08: the dialog sends each wound's
+     level, and only HEALTH or LOOK fills in the rest, so that is what the button does) → **Refresh**
+     again, in the same place (Sekmeht, 2026-12-08, once the doll read HEALTH itself on open). The
+     corner (`.idoll-top`, label over button) is always rendered, one line each (it reads
+     "No update yet" before anything has), and the bar under the figure is one line, so a reply can't resize the
+     stage. Turned on, the list is a FIXED two rows that scroll, so the figure is
+     the same size with two wounds or twenty. Known loss with the list off: a part with no place on the figure
+     (skin) is named only by the list. **No slash command, by design** (§34.6).
+   - **"Updated by" (Sekmeht, 2026-12-07).** Top right, above Refresh: what last
+     updated the injuries (`Injuries XML`, `HEALTH`, `LOOK`, `HEALME` or `Tending`) and how long ago (`formatAgo`, shared with the Spell Monitor). GameWindow keeps
+     `injuriesBy {by, at}`: the dialog stamps EVERY arrival (the once-a-minute re-send included,
+     since "how long since the game last told us" is the point; `sameInjuries` still keeps the
+     parts object), a HEALTH/LOOK reply stamps its own time, HEALME's update carries `via:
+     'healme'` from the parser, a replayed dialog stamps nothing (its time is unknown), and a
+     reconnect-in-place clears it. `UpdatedBy` is a leaf with its own clock (pitfall #168),
+     waking when the printed age next changes; its tooltip gives a clock time, not the age
+     (pitfall #145). ⚙ "Last update". The HEALTH button lost its timestamp to it. A tending
+     line stamps `tend` (a replay stamps it with the line's own time).
+   - **Harness** `tmp-injury-doll/` (machine-local): `test.ts` (8,907 checks: every race, gender,
+     view and part; rings; scars only on skin; the `info` lines; the name mapping; HEALTH parsing
+     from Lich's spec and a real reply; bleeding steps, bandages and bruises on every part; cut
+     figures), `shot/` `HEALTHSHEET=dark,classic-light` (15 HEALTH cases), `rim.ts`
+     (ring coverage report), `sheet.ts` (contact sheets as PNG with no
+     browser), `shot/` (the real component under several themes in offscreen Electron; one page
+     load only, a second fails here; `RACESHEETS=dark` writes a per-part and a severity review
+     sheet per race to `shot/races/` with cell IDs race-gender-part, `EXTRAS=dark` the poison,
+     disease, nerves and tails sheet; `MOONGATE=dark,classic-light` the moongate LOOK plus an
+     alive, infected cell from 2026-12-08), `tend.ts` (tending lines and infection, above),
+     `replay-doll.ts <capture> --render` (every capture event through the parser and GameWindow's
+     merge, then the real component rendered for every race and gender, list off and on; a throw is
+     reported with its time. It found B675, a throw that blanked the whole window; run it over all of
+     `Logs/raw` after touching the doll. 2026-12-10: 50,732 renders over 25 captures, none throw).
+   - **Performance (measured 2026-12-08, `tmp-injury-doll/perf/`: the real component, production
+     React, each change inside `flushSync`, median of 200, a MutationObserver counting DOM
+     changes).** A prop change the doll doesn't use re-renders it in about 0.3 ms with no DOM
+     change (DollFigure is memo'd; paths are cached per body); a dialog re-sent unchanged 0.4 ms,
+     none; a health tick 0.4 ms, 3 changes (the bar); a tending line or a new wound level
+     0.6 ms, 5–8 changes; hover 0.1 ms. One-time: the first open about 54 ms (the body is built
+     and cached), a body not seen before (a new stump) about 13 ms. Three changes came out of
+     it. **(1)** The doll's inputs are passed to the doll only (`dollProps`): they were on the
+     prop list every Experience shares, so each health tick re-rendered Moons, the Tableau and
+     the Spell Monitor. **(2)** The severe pulse was an infinite `steps()` opacity animation on
+     the ring paths: about 1% of a core in the renderer and 1% in the GPU process per open doll
+     at idle (app metrics, 8 s windows). Moving it to its own composited element changed nothing,
+     `linear` cost 5% GPU; a 0.8 s timer flipping one class costs about a third, so it is now
+     that (severe rings in their own SVG, `.idoll--dim`, skipped while the window is minimized
+     or epilepsy-safe is on; CLAUDE.md pitfall #205). The pulse BRIGHTENS the ring
+     (`filter: brightness(1.6)`), never fades it: faded to 35%, a red ring on a part already tinted
+     red all but vanished half the time (Sekmeht's Gor'Tog chest, 2026-12-08 bug check). The same
+     check moved the light and moderate rings above the cuts, blood and bandages, and measured
+     every ring against its neighbours on all 11 races × 2 genders × 3 levels × dark and Classic
+     Light (`tmp-injury-doll/shot/main.js` RINGSTAT, CIE76 ΔE): 25–51 at the 10th percentile,
+     44–75 median; the Gor'Tog's are the clearest. **(3)** A `connected` flag (every
+     Experience): while disconnected "Updated by" reads "Disconnected · last update by … at
+     HH:MM" with no clock, Refresh is disabled, and the Spell Monitor's readout says
+     "disconnected · last at HH:MM" and stops its 1 Hz clock (Sekmeht noticed the age still
+     counting after a disconnect).
+   - **Performance re-measured 2026-12-11** (Sekmeht: "I don't want having it open to kill
+     Lichborne"), after the status icons, looks, moonskin and the ash eyes. Same harness, updated
+     for the new ⚙ defaults and an ash mode. A re-render for a prop the doll doesn't read (a room,
+     speech or combat change: every Experience shares one prop list) 0.5 ms with nothing in the
+     page touched; a health tick 0.5 ms; a tend 0.8 ms; a wound change 0.8 ms (7.5 page
+     changes); hover 0.1 ms; first mount 99 ms (once per body, then cached at module scope); a
+     new cut 20 ms once; turning to ash 2.7 ms (104 page elements against 371), 0.3 ms per
+     re-render after. Idle in every mode (a fresh doll's defaults, pulse on, pulse off, ash with
+     blinking eyes): within about 1% of one core in the renderer and the GPU, the same range as
+     no doll. The text readers in GameWindow, which run on every game line whether or not the
+     doll is open, cost 0.40–0.44 µs a line over three real days, 144 ms in total for Sekmeht's
+     360,000-line 2026-11-28; under 500 lines a day get past their substring checks
+     (`tmp-injury-doll/perf/lines.ts`). Nothing needed changing.
+   - **Still to verify live:** what the game says for acid and fire; whether a LOOK at yourself says `Your wounds are infected.` (The Bleeding
+     table's layout is now captured: Agan, 2026-12-08, matches Lich's spec.)
+   - **The 2026-12-11 bug check (before release)** read the doll's UI, its GameWindow wiring, the
+     rig and looks, and the HEALTH parsers. It found three real bugs: the appearance LOOK could
+     replace a HEALTH reading when its reply came late or was replayed (B677: its marker now lasts
+     15 s, a replayed LOOK right after a HEALTH is appearance-only, a HEALTH merges with the reading
+     of the same batch); some HEALTH wordings were read at the wrong level or never (B678: nerve
+     twitching from PERCEIVE pairings, two Lich rows missing the game's comma, "slight numbness");
+     and face features searched for the mouth separately, which a Halfling's blush fooled (B679:
+     the mouth row is read once, a moonskin figure gets no facial hair). Left as known: the tend
+     menu opens only with the mouse; a stray non-wound "You have" line inside a reply would stop it
+     clearing (never seen); a reply you type during one of the doll's quiet reads is hidden too.
 ---
 
 ## 35. SceneParser — Scene-Event Capturer Registry (designed 2026-06-12; Phase 1 built)
@@ -10033,6 +10679,21 @@ case-sensitivity, zero mismatches. The one change was the permission allowlist
 (B265 / pitfall #127) — `setPermissionCheckHandler` was `() => true`, which made
 trigger notifications work *by accident* while the request handler denied them;
 both handlers now share one `ALLOWED_PERMISSIONS` set, which is also a tightening.
+
+**Security check (Electron 45.7.0, 2026-12-11, v1.3.0).** Electron 45.5.0 → 45.7.0 for
+the 109 + 84 upstream Chromium/V8/ANGLE/Skia security fixes in 45.6.1 and 45.7.0
+(Chrome 156.0.8078.129, Node 24.23.0); electron-builder 26.18.1 and a safe `npm audit
+fix` cleared the critical `cross-spawn`. Production audit: 0. Three hardening changes
+from Electron's security checklist: every window denies pop-ups (`setWindowOpenHandler`,
+logged, not opened in the browser so link safety can't be skipped) and refuses any
+navigation away from Lichborne's own page (`will-navigate` + `isOwnPage`); and the Lich
+Dashboard's script viewer escapes a file's text when highlighting fails, as the editor
+already did, instead of inserting it as HTML (B681). Checked in the packaged app over
+CDP: a pop-up returns null with no new window, a `file:` navigation stays on
+`index.html`, a reload still works. Left: a Content-Security-Policy (the renderer loads
+map pictures from the player's own Lich folder and blob URLs, so it needs its own
+testing pass), and the dev-only `tar`/`glob`/`minimatch` advisories (CLAUDE.md,
+Packaging rules).
 
 **Deferred, deliberately.** *Viewport-culling the node layer* — a real win when
 zoomed in, but culling by viewport puts `transform` into the `nodeRects` deps and
@@ -12090,7 +12751,7 @@ A percWindow block can cross a flush, so the Spell Monitor treats a reading that
 
 ### 55.11 The switch: Lichborne asks Lich for the rich stream (v0.21.0, 2026-10-29)
 
-**Decision (Sekmeht, 2026-10-29): build and ship the switch, so v0.21.0 can go on the rich stream wherever Lich supports it** ("get the jump on it before they change it on the Lich side"). This supersedes §55.9's "on hold": Mahtra's condition, a Lich release, was met by 5.23.0. **Second decision, same day (Sekmeht): the DEFAULT is Legacy (`off`) "until they want to switch it over"**, so nobody's stream changes on upgrade. **REVERSED 2026-11-01 (Sekmeht, executive decision): the default is the rich stream** (`RICH_STREAM_DEFAULT = 'auto'`, shared/types.ts, read by the renderer's `effectiveRichStream` and main's `shouldDeclareRichStream` alike), with "Legacy stream" the opt-out; absent still means "no choice made" (B544), so the default can move again. It is `auto` and not `on`: an older Lich forwards the declaration line to the game. `--stormfront` stays as the Lich front-end flag: it sets `$frontend` (session-wide mono/room-number/subtitle behaviour), while the rich-stream rewrites follow the client's `SET_FRONTEND_CAPS`; `--saga` would only add the `` sentinel (Knowledge.md §17, 2026-11-01).
+**Decision (Sekmeht, 2026-10-29): build and ship the switch, so v0.21.0 can go on the rich stream wherever Lich supports it** ("get the jump on it before they change it on the Lich side"). This supersedes §55.9's "on hold": Mahtra's condition, a Lich release, was met by 5.23.0. **Second decision, same day (Sekmeht): the DEFAULT is Legacy (`off`) "until they want to switch it over"**, so nobody's stream changes on upgrade. **REVERSED 2026-11-01 (Sekmeht, executive decision): the default is the rich stream** (`RICH_STREAM_DEFAULT = 'auto'`, shared/types.ts, read by the renderer's `effectiveRichStream` and main's `shouldDeclareRichStream` alike), with "Legacy stream" the opt-out; absent still means "no choice made" (B544), so the default can move again. It is `auto` and not `on`: an older Lich forwards the declaration line to the game. `--stormfront` stays as the Lich front-end flag: it sets `$frontend` (session-wide mono/room-number/subtitle behaviour), while the rich-stream rewrites follow the client's `SET_FRONTEND_CAPS`; `--saga` would only add the `\x1f` sentinel (Knowledge.md §17, 2026-11-01).
 
 **Roster names (B560, 2026-11-01).** DR clips the `room objs` component in a crowded room while the main-text "You also see" line stays complete. `StormFrontParser` therefore collects bold linked names from main text (`rosterLinks`, only once a `<crtrStatus>` has been seen, cleared at each prompt flush and on `reset()`), and `flushRoster` names a creature by the component's id first, then this map, and only then by legacy position. A nameless creature switches the Tableau's whole id-keyed roster row off (`every(c => c.name)`), so a missing name is never harmless. No slash command (parser data), no profile-shape change.
 

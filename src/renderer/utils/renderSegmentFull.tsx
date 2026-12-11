@@ -42,7 +42,7 @@ import type { HighlightStyle, HighlightEffect } from '../highlights'
 import { effectiveEffect, HIGHLIGHT_EFFECTS, FX_HORIZONTAL_GRADIENT } from '../highlights'
 import { resolveEffect, effectContent, type ResolvedEffect } from './highlightEffects'
 import { paintContactText } from './contactStyle'
-import { renderSegment, presetEffectContent } from './renderSegment'
+import { renderSegment, presetEffectContent, wrapExternalLink } from './renderSegment'
 
 export type MatchRange =
   | { start: number; end: number; kind: 'contact'; contact: Contact; template: ContactTemplate | null }
@@ -449,6 +449,16 @@ export function renderSegmentFull(
     else runs.push({ start, end, style, key })
   }
 
+  // B662: a web or command link split by a highlight or contact keeps its link
+  // on the WRAPPER below, so the whole link stays one click target. The
+  // highlight and contact builders draw plain spans, so a highlighted part of a
+  // `<d cmd>` used to lose its click and its underline, while the parts no rule
+  // covered became small links of their own. Same precedence as renderSegment:
+  // a web link before a command link.
+  const urlHref = seg.href && (!seg.autoHref || autoLinkUrls) ? seg.href : undefined
+  const cmd = !urlHref && seg.cmd && onSendCommand ? seg.cmd : undefined
+  const wrapsLink = !!(urlHref || cmd)
+
   const parts: React.ReactNode[] = []
   let n = 0
   const k = () => segKey * 10000 + n++
@@ -462,7 +472,10 @@ export function renderSegmentFull(
       // picks up the segment's preset / fg / bg as plain text, with the line
       // layer's colour and effect on top when a line rule matched.
       // The link stays on the wrapper below (its whole text), not on each run.
-      parts.push(renderPlainRun({ ...seg, text: matchText, exist: undefined, noun: undefined }, k(), onSendCommand, autoLinkUrls, webLinkSafety, line, offset + run.start, partOfLine ?? (lineMode ? lineText!.length : text.length)))
+      const runSeg = wrapsLink
+        ? { ...seg, text: matchText, exist: undefined, noun: undefined, cmd: undefined, href: undefined }
+        : { ...seg, text: matchText, exist: undefined, noun: undefined }
+      parts.push(renderPlainRun(runSeg, k(), onSendCommand, autoLinkUrls, webLinkSafety, line, offset + run.start, partOfLine ?? (lineMode ? lineText!.length : text.length)))
       continue
     }
 
@@ -501,7 +514,8 @@ export function renderSegmentFull(
       // A contact whose name is also a game link (the rich stream) leaves the
       // click to the link menu, which has Say to / Whisper to / Look AND the
       // Contact card. Without a link the name opens the card, as before.
-      const cardClick = seg.exist ? undefined : onContactClick
+      // A name inside a command or web link leaves the click to that link too.
+      const cardClick = seg.exist || wrapsLink ? undefined : onContactClick
       parts.push(
         <span
           key={k()}
@@ -534,5 +548,25 @@ export function renderSegmentFull(
   // (gameLinks.ts reads the nearest data-exist), since the runs inside are
   // painted by the highlight and contact builders, not renderSegment.
   const link = linkDataAttrs(seg)
-  return <span key={segKey} className={link ? 'game-link' : undefined} data-ts={seg.preset ?? (seg.bold ? 'bold' : undefined)} {...link}>{parts}</span>
+  const ts = seg.preset ?? (seg.bold ? 'bold' : undefined)
+  if (urlHref) {
+    const resolved = wrapExternalLink(urlHref, webLinkSafety)
+    return (
+      <span
+        key={segKey}
+        className="url-link"
+        data-ts={ts}
+        {...link}
+        onClick={() => window.api.openUrl(resolved)}
+        title={webLinkSafety && resolved !== urlHref ? `${urlHref} (via Play.net bounce)` : urlHref}
+      >{parts}</span>
+    )
+  }
+  if (cmd) {
+    // A split link whose text has a preset (bold counts, as in renderSegment)
+    // keeps the preset's colour on the runs inside: --cmd-link-color is only
+    // for text the game gave no preset, exactly as on an unsplit link (B663).
+    return <span key={segKey} className={ts ? 'cmd-link cmd-link--preset' : 'cmd-link'} data-ts={ts} {...link} onClick={() => onSendCommand!(cmd)}>{parts}</span>
+  }
+  return <span key={segKey} className={link ? 'game-link' : undefined} data-ts={ts} {...link}>{parts}</span>
 }

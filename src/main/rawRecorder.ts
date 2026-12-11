@@ -3,8 +3,13 @@
 //
 // While capture is on for a session, main appends every line it receives from
 // Lich (or the game, on a direct connection), stamped with the local time, to
-// `{userData}/Logs/raw/{Name@SHARD}_{YYYY-MM-DD}.xml`, keyed by the session's
-// profile key (DESIGN §56.7.3) so two namesakes on different shards keep apart. The point is diagnosis:
+// `{userData}/Logs/raw/{Name@SHARD}_{YYYY-MM-DD}_{HH-MM-SS}.xml`, keyed by the
+// session's profile key (DESIGN §56.7.3) so two namesakes on different shards
+// keep apart, DragonRealms and GemStone alike. Each capture gets its OWN file,
+// named for the moment it started (Sekmeht 2026-12-09): one file per day grew
+// huge and had to be read to the end for something small. A capture that runs
+// past midnight stays in its file, with a `<!-- date … -->` line where the day
+// changes (the line stamps carry only the time). The point is diagnosis:
 // a thing noticed in play can be cut out of the file by the clock and replayed
 // through the real parser and the render harness (`tmp-v0210-rich/replayraw.ts`),
 // with the character's profile YAML as the settings that were in force.
@@ -28,7 +33,8 @@ import { app } from 'electron'
 const FLUSH_MS = 1000
 const MAX_BUFFERED_LINES = 20_000
 const enabled = new Set<string>()   // character keys with capture on
-const writers = new Map<string, { file: string; buf: string[]; timer: ReturnType<typeof setTimeout> | null }>()
+// One writer per capturing character, holding the file its capture started.
+const writers = new Map<string, { file: string; day: string; buf: string[]; timer: ReturnType<typeof setTimeout> | null }>()
 
 function safeName(character: string): string {
   // '@' is kept: callers pass the `Name@SHARD` profile key.
@@ -39,8 +45,7 @@ function safeName(character: string): string {
 function keyFor(character: string): string {
   return safeName(character).toLowerCase()
 }
-function today(): string {
-  const d = new Date()
+function today(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 function stamp(): string {
@@ -51,8 +56,11 @@ function stamp(): string {
 export function rawCaptureDir(): string {
   return path.join(app.getPath('userData'), 'Logs', 'raw')
 }
-function fileFor(character: string): string {
-  return path.join(rawCaptureDir(), `${safeName(character)}_${today()}.xml`)
+// One clock reading for the file's date and time and the writer's day, so a
+// capture started on the stroke of midnight can't mix two days (bug check).
+function fileFor(character: string, d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return path.join(rawCaptureDir(), `${safeName(character)}_${today(d)}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.xml`)
 }
 
 function flush(key: string): void {
@@ -79,7 +87,12 @@ export function isRawCaptureOn(character: string): boolean {
 
 /** Start capturing for a character; returns the file being written, or null if it can't be written. */
 export function startRawCapture(character: string): string | null {
-  const file = fileFor(character)
+  const key = keyFor(character)
+  // Already on: keep writing the file this capture started.
+  const open = enabled.has(key) ? writers.get(key) : undefined
+  if (open) return open.file
+  const startedAt = new Date()
+  const file = fileFor(character, startedAt)
   try {
     fs.mkdirSync(rawCaptureDir(), { recursive: true })
     fs.appendFileSync(file, `[${stamp()}] <!-- Lichborne ${app.getVersion()}: capture started -->\n`)
@@ -87,7 +100,8 @@ export function startRawCapture(character: string): string | null {
     console.warn('[rawRecorder] start failed:', e)
     return null
   }
-  enabled.add(keyFor(character))
+  enabled.add(key)
+  writers.set(key, { file, day: today(startedAt), buf: [], timer: null })
   return file
 }
 
@@ -95,22 +109,23 @@ export function startRawCapture(character: string): string | null {
 export function stopRawCapture(character: string): void {
   const key = keyFor(character)
   if (!enabled.delete(key)) return
-  for (const k of writers.keys()) if (k.startsWith(key + '_')) flush(k)
-  try { fs.appendFileSync(fileFor(character), `[${stamp()}] <!-- capture stopped -->\n`) } catch { /* ignore */ }
+  const w = writers.get(key)
+  if (!w) return
+  flush(key)
+  try { fs.appendFileSync(w.file, `[${stamp()}] <!-- capture stopped -->\n`) } catch { /* ignore */ }
+  writers.delete(key)
 }
 
 /** Append one received line (with its own line ending) if capture is on. */
 export function recordRawLine(character: string, line: string): void {
   const key = keyFor(character)
   if (!enabled.has(key)) return
-  const wkey = `${key}_${today()}`
-  let w = writers.get(wkey)
-  if (!w) {
-    w = { file: fileFor(character), buf: [], timer: null }
-    writers.set(wkey, w)
-  }
+  const w = writers.get(key)
+  if (!w) return
+  const day = today()
+  if (day !== w.day) { w.day = day; w.buf.push(`<!-- date ${day} -->\n`) }
   w.buf.push(`[${stamp()}] ${line.endsWith('\n') ? line : line + '\n'}`)
-  if (!w.timer) w.timer = setTimeout(() => flush(wkey), FLUSH_MS)
+  if (!w.timer) w.timer = setTimeout(() => flush(key), FLUSH_MS)
 }
 
 /** Synchronous flush of every buffer — for shutdown. */

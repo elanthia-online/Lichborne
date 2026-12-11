@@ -32,7 +32,7 @@ Free, open source, and built by players who've used Wrayth, Genie and Frostbite 
 
 - **Panels that dock or float.** Use a neat docked layout, or drag windows anywhere. They snap together, and you can lock them in place.
 - **The Living Tableau.** A picture of the room and everyone in it. In a fight it becomes a battlefield: who's on you, your balance and position, and your roundtime.
-- **Moons and Spell Monitor** (DragonRealms). See Elanthia's sky, moon phases and weather, and every spell on you as a countdown that turns amber, then red, before it runs out.
+- **Moons, Spell Monitor and Injuries Doll** (DragonRealms). See Elanthia's sky, moon phases and weather, every spell on you as a countdown that turns amber, then red, before it runs out, and your wounds on a pixel figure of your character.
 - **21 themes**, plus a theme editor. Colour-blind, high-contrast, large-print and epilepsy-safe modes work everywhere.
 
 ### ⚙️ Power without writing scripts
@@ -140,7 +140,7 @@ On a Mac, use `Cmd` for zoom. Set your own macro keys in **Automations**.
 
 - **No code signing yet.** That's why Windows shows SmartScreen and macOS needs the one-time command.
 - **macOS builds are for Apple Silicon only.** Need Intel? Ask on [Discord](https://discord.gg/ZDkXCeR72J).
-- **A few views are DragonRealms-only:** Moons, Spell Monitor and the Graph map (with the Genie maps and Da'Maps). On GemStone IV the map is the Lich Map. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
+- **A few views are DragonRealms-only:** Moons, Spell Monitor, the Injuries Doll and the Graph map (with the Genie maps and Da'Maps). On GemStone IV the map is the Lich Map. The [User Guide](docs/Lichborne-User-Guide.md#dragonrealms-and-gemstone-iv) lists what each game gets.
 - **Maps follow what the game sends.** The Lich Map is the most accurate. If a map loses you, type `LOOK`.
 
 ---
@@ -159,7 +159,7 @@ Made with the DragonRealms and GemStone IV communities.
 
 **Developers** — Sekmeht, Binu, Tysong
 
-**Contributors** — Rakkor, Illiahanna, Elore, Morress, Legiro, Rhorgul, Thanator, Mahtra, Zithri, Qij, Kahlen, Vaddon, Crobin, Damiza
+**Contributors** — Rakkor, Illiahanna, Elore, Morress, Legiro, Rhorgul, Thanator, Mahtra, Zithri, Qij, Kahlen, Vaddon, Arriend, Crobin, Damiza
 
 **Testers** — Cirostar, Tirost, Wilhellm
 

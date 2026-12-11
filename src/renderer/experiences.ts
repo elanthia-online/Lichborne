@@ -11,7 +11,9 @@
 // discovery-filter audit. If a change here seems to need a panel-system file,
 // the design is drifting back to §34.2's rejected models — stop and re-read.
 import type { ComponentType } from 'react'
-import type { RoomState, ScenePlayer, SceneCreature, CreatureStatus, GameFamily } from '../shared/types'
+import type { RoomState, ScenePlayer, SceneCreature, CreatureStatus, GameFamily, InjuryState } from '../shared/types'
+import type { HealthReport } from '../shared/healthExtract'
+import type { DollLooks } from './injuryDoll/dollLooks'
 import type { CombatRange, AssessEntity, Engagement, StrikeEvent } from '../shared/combatExtract'
 import { sunPositionAt } from '../shared/elanthianSun'
 import { ROISAN_SECONDS, ANLAS_ROISAEN } from '../shared/elanthianTime'
@@ -23,6 +25,7 @@ import type { PlaceKey } from './components/experiences/tableauPlaces'
 import TableauExperience from './components/experiences/TableauExperience'
 import MoonsExperience from './components/experiences/MoonsExperience'
 import SpellMonitorExperience from './components/experiences/SpellMonitorExperience'
+import InjuryDollExperience from './components/experiences/InjuryDollExperience'
 
 // ── Weather & Moons state (Experience #2, v0.15.0) ─────────────────────────
 // Source of truth: the community `moonwatch.lic` script (read 2026-07-07,
@@ -1373,6 +1376,30 @@ export function liveSpellEffects(state: SpellState | undefined, now: number, inc
   ]
 }
 
+// The body the doll draws. `race`/`gender` are what it uses: a pick made in
+// the doll's picker, else the character's own INFO sheet, else null.
+// `sheetRace`/`sheetGender` are what the sheet said (null until one is seen),
+// so the picker can offer "back to INFO". An own-sheet INFO clears the picks,
+// and a pick equal to the sheet isn't stored (Sekmeht, 2026-12-08: INFO is the
+// starting choice, the picker can change it).
+// `looks` is the character's own skin, hair and eyes from a LOOK at yourself
+// (dollLooks.ts); the doll uses it only while it draws the sheet's own race.
+export interface DollBody { race: string | null; gender: string | null; sheetRace: string | null; sheetGender: string | null; looks?: DollLooks | null
+  /** A Rakash in moonskin (from the change lines and LOOKs at yourself; dollLooks.ts). */
+  moonskin?: boolean }
+
+/** What last updated the Injuries Doll. 'tend' is a tending line (a wound
+ *  bandaged, or a bandage coming off), which changes one part's bandage. */
+export interface InjurySource {
+  by: 'xml' | 'health' | 'look' | 'perceive' | 'healme' | 'tend' | 'heal'
+  at: number
+  /** The doll's own silent read: when it opened (⚙ "Read HEALTH and INFO when
+   *  opened"), when you started bleeding with no wound the window could
+   *  show, or when a Regenerate pulse named no inside wound the doll still
+   *  showed (both ⚙ "Read HEALTH when hurt inside"). */
+  auto?: 'open' | 'hurt' | 'heal' | 'death'
+}
+
 export interface ExperienceProps {
   character: string
   /** This character's id (account::character::game) — for lookups a name can't
@@ -1451,6 +1478,47 @@ export interface ExperienceProps {
   // no memo and costs the other Experiences nothing. A component reading it
   // must own a clock that re-renders it — a ref write triggers no render.
   spellsPulse?: { current: SpellPulse }
+  // v1.3.0 (Injuries Doll, Experience #4): the game's injuries dialog, part id
+  // → its <image name> (the same state the Injuries panel lists). Replaced
+  // only when a part actually changes, so its identity is stable.
+  injuries?: InjuryState
+  // Your health as a whole percentage (null before the first reading), for
+  // the doll's health bar. Rounded, so a repeat reading changes nothing.
+  healthPct?: number | null
+  // The last HEALTH reply (shared/healthExtract.ts), or null when none has been
+  // seen this connection. Adds bleeding rates, bandages, internal bruising and
+  // useless (missing) parts. Replaced only when a new reply arrives.
+  health?: HealthReport | null
+  // What last updated the injuries, and when (epoch ms): the game's injuries
+  // dialog ('xml', stamped on EVERY arrival, the once-a-minute re-send
+  // included), a HEALTH or LOOK reply, or HEALME. Null until one arrives this
+  // connection (a replay doesn't count: its time is unknown). A tending line
+  // stamps 'tend'.
+  injuriesBy?: InjurySource | null
+  // When a Regenerate pulse named no inside wound the last reply still had
+  // (the healing may be done; only HEALTH can say). The doll shows a hint
+  // until a reply newer than this arrives.
+  healCheckAt?: number | null
+  // When a Regenerate pulse healed inside wounds while the last reply had
+  // none (the doll is missing them). Same hint as a bleed the window can't show.
+  hurtCheckAt?: number | null
+  /** Injuries Doll: acid eating your armour (GameWindow, from a box trap's
+   *  spray and its sizzles), with the sprayed part (Lich's words) or null. */
+  acid?: { part: string | null; until: number } | null
+  /** Injuries Doll: when this character was disintegrated (`* Name just
+   *  disintegrated!`), cleared when he leaves death. The doll draws ash. */
+  disintegratedAt?: number | null
+  // False once the connection has dropped (until a reconnect). "Updated … ago"
+  // readouts stop counting then: the game can't update anything while you are
+  // disconnected, so an age that keeps climbing reads as a live feed.
+  connected?: boolean
+  // The body to draw: race and gender as the game spells them ("Gor'Tog",
+  // "Female"). A pick made in the doll, else the character's own `info`
+  // sheet, else null (DollBody).
+  body?: DollBody
+  // Remember a picked body for this character. A value equal to the INFO
+  // sheet's is not stored, so picking it again follows the sheet.
+  onPickBody?: (race: string, gender: string) => void
   // Refresh the sky info: SILENTLY send TIME + WEATHER (no echo, replies consumed)
   // and arm the indoor-refusal window. One click updates both readouts.
   onSyncSky?: () => void
@@ -1645,6 +1713,41 @@ export const EXPERIENCES: ExperienceDef[] = [
       { id: 'updated', label: 'Feed status',      desc: 'Show in the header bar when the game last refreshed this list, and roughly how often it does — so a motionless grid reads as "nothing has changed" rather than "something is broken". Needs the header bar, and hides with it.' },
     ],
     textEquivalent: 'The Active Spells panel — the game’s own percWindow readout, listing each effect and the roisaen remaining on it.',
+  },
+  {
+    // Experience #4 (v1.3.0; DESIGN §32 G2, the Wound Paper-Doll). The id is not
+    // 'injuries' so it never reads as the Injuries PANEL in a tab strip (the
+    // Moons lesson again).
+    id: 'injurydoll',
+    games: ['DR'],
+    label: 'Injuries Doll',
+    kind: 'instrument',
+    desc: 'Your character as a pixel figure, front and back, shaped by your race and gender. Each wounded body part takes the colour of its wound and shows cuts and blood, and healed parts keep their scars.',
+    component: InjuryDollExperience,
+    // Taller than wide: a standing figure.
+    defaultRect: { x: 0.7, y: 0.08, w: 0.24, h: 0.5 },
+    chrome: 'standard',
+    badge: 'Beta',
+    options: [
+      { id: 'back',    label: 'Back view',       desc: 'Draw the figure from behind beside the front, which is the only place a back wound shows. Off = the front only, drawn larger.' },
+      { id: 'tint',    label: 'Wound colours',   defaultHidden: true, desc: 'A wounded body part is outlined and tinted in its wound colour: yellow for light, orange for moderate, red for severe (the same colours as the Injuries panel, so they follow your theme).' },
+      { id: 'marks',   label: 'Cuts and blood',  desc: 'Pixel scratches, cuts and blood on a wounded part, more of them the worse the wound. A severe wound drips.' },
+      { id: 'scars',   label: 'Scars',           desc: 'Healed wounds: a dotted ring round the part in its severity colour (a heavy scar, like a partially paralyzed hand, still costs you), and pale lines on bare skin. The injury window reports only the heavier outside scars; HEALTH lists the rest, inside scars (the twitching) included.' },
+      { id: 'bleeding', label: 'Bleeding and bandages', desc: 'Blood running from each part the game marks bleeding and untended (it says where, about once a minute; your last HEALTH adds how fast, and more blood shows the faster it bleeds), a bruise where it bleeds or is hurt inside, and a bandage where a wound was tended. Tending (by you or someone else) adds the bandage as it happens, and a bandage that soaks through comes off; Refresh (top right) reads the rest.' },
+      { id: 'missing', label: 'Useless parts',   desc: 'From your last HEALTH, as its words say: a useless neck is drawn with no head; an arm that is a stump ends at the elbow, a leg at the knee, a hand cut off at the wrist; a shattered limb is drawn crushed and a paralyzed one grey; a torn-open chest, abdomen or back gets a gaping hole, a shattered one cracks; a lost eye is an empty socket, a blind one clouded white.' },
+      { id: 'healthbar', label: 'Health bar',   desc: 'Your health under the figure, in the same colours as the vitals bar at the bottom of the game window.' },
+      { id: 'fire',    label: 'Fire',            desc: 'Flames rising off a part that is on fire, from the moment it catches until "The flames extinguish themselves." The game has no fire icon of its own, so this is read from the text (and HEALTH or LOOK, which say "Your neck is on fire.").' },
+      { id: 'status',  label: 'Status icons',    desc: 'Little pictures beside the figure for what the game reports about the whole body. All eight are always there, greyed out until they apply, and light up in colour when they do: a skull and crossbones when you are dead, stars when you are stunned, a drop of blood when you are bleeding, a flame when you are on fire, a flask when poisoned, a germ when diseased, a purple bacterium while your last HEALTH or LOOK says your wounds are infected (the game shows infection only there), and a flask of acid from a trap\'s spray until it stops sizzling. Hover one for what it means or what it is waiting for.' },
+      { id: 'nerves',  label: 'Nerve damage',   desc: 'Nerve damage outlines the whole figure in violet, since it is not a wound in one place.' },
+      { id: 'pulse',   label: 'Severe pulse',    desc: 'A severe wound\'s outline pulses brighter to catch your eye. (The epilepsy-safe accessibility setting also turns this off; the colour stays.)' },
+      { id: 'autohealth', label: 'Read HEALTH, INFO and LOOK when opened', desc: 'Once per login, when the doll is open (or the first time you open it), Lichborne sends HEALTH for you (LOOK while you are dead) and hides the reply, so bandages, inside wounds and bleeding rates show from the start. The game only reports bandages there. If the doll doesn’t know your race and gender yet, it sends INFO the same way and draws the body your character sheet names. If it hasn’t seen what you look like, it LOOKs at you the same way once a login, for your skin, hair and eye colours (skipped if you LOOKed at yourself first). None of this happens while the doll is closed. After that the doll keeps itself current from the game text. A HEALTH, INFO or LOOK you type yourself always shows.' },
+      { id: 'deathlook', label: 'LOOK at yourself when you die', desc: 'When you die, Lichborne sends LOOK at yourself and hides the reply, because the game stops sending body parts at death and only a LOOK says what killed you did. Once per death, while the doll is open.' },
+      { id: 'autoread', label: 'Read HEALTH when hurt inside', desc: 'When you start bleeding and the game’s injury window marks no part as bleeding (a box trap, a concussion: wounds the window never shows), Lichborne sends HEALTH for you a moment later and hides the reply, so the doll shows where you are hurt. It also checks when your Regenerate stops naming inside wounds the doll still shows (the healing may be done, but the game doesn’t always say so). At most once per new bleed and once a minute, never while you are dead. With it off, the doll says it can’t see the wound and you press Refresh. A HEALTH you type yourself always shows.' },
+      { id: 'picker',  label: 'Body picker',     desc: 'Race and gender menus at the top left. They start on what your INFO sheet says, and you can pick another body to draw. "Use INFO" puts them back on your sheet (or, if the doll hasn’t seen it yet, sends INFO). Off = the menus are hidden and the doll draws the body your sheet names; they still show while no body is known.' },
+      { id: 'updated', label: 'Last update',    desc: 'Top right, above Refresh: what last updated your injuries (the injuries dialog from the game, HEALTH, LOOK, HEALME or a tending line) and how long ago. The game’s dialog only gives each part’s wound level; Refresh sends HEALTH (LOOK while you are dead) for bleeding, bandages, inside wounds and infection.' },
+      { id: 'list',    label: 'Wound list',      defaultHidden: true, desc: 'The wounds in words under the figure, worst first, with scars after them. Off by default: hovering a body part says the same, and a long list shrinks the figure. Turn it on to read every wound at a glance.' },
+    ],
+    textEquivalent: 'The Injuries panel (every wounded and scarred body part by name) and the HEALTH command.',
   },
 ]
 

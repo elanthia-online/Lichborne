@@ -210,7 +210,7 @@ function SpellCell({ effect, now, showBars, showUrgency, pulse, showBadges, useA
   )
 }
 
-export default memo(function SpellMonitorExperience({ spells, spellsPulse, settings, hidden }: ExperienceProps) {
+export default memo(function SpellMonitorExperience({ spells, spellsPulse, settings, hidden, connected }: ExperienceProps) {
   const def = experienceById('spellmonitor')
   const opts = def?.options ?? []
   const shown = (id: string) => {
@@ -227,6 +227,11 @@ export default memo(function SpellMonitorExperience({ spells, spellsPulse, setti
   // header hides this too. Its own option then means "show the feed status in
   // the header", never "show it somewhere else".
   const showUpdated = shown('updated') && shown('header')
+  // Disconnected: the feed can't arrive, so its age stops counting rather than
+  // climbing like a live feed (Sekmeht, 2026-12-08). The readout needs no
+  // clock then; countdowns keep theirs.
+  const offline = connected === false
+  const tickFeed = showUpdated && !offline
   // Motion is decoration, colour is signal (UX #9b): epilepsy-safe drops the
   // pulse but KEEPS the urgency colour, so the accessible path loses nothing.
   const pulse = shown('pulse') && !settings.epilepsySafe
@@ -263,17 +268,17 @@ export default memo(function SpellMonitorExperience({ spells, spellsPulse, setti
   // tab unmounts this component, so it never ticks for a character you are not
   // looking at.
   useEffect(() => {
-    if (!showUpdated && soonest === null) return
+    if (!tickFeed && soonest === null) return
     setNow(Date.now())
     const id = setInterval(() => {
       const t = Date.now()
       setNow(t)
       // Only a countdown-ONLY clock retires (B292). With the strip on there is
       // always something to update, so it runs until unmount.
-      if (!showUpdated && soonest !== null && t >= soonest) clearInterval(id)   // last tick still renders the 0 state
+      if (!tickFeed && soonest !== null && t >= soonest) clearInterval(id)   // last tick still renders the 0 state
     }, 1000)
     return () => clearInterval(id)
-  }, [soonest, showUpdated])
+  }, [soonest, tickFeed])
 
   // FEED LIVENESS. Read from a REF (see SpellPulse) — a ref read during render
   // is normally a smell, but it is safe and correct here for two reasons: the
@@ -324,8 +329,10 @@ export default memo(function SpellMonitorExperience({ spells, spellsPulse, setti
               the very thing this Experience's id is chosen not to collide with. */}
           <span className="sm-head-title">Spell Monitor</span>
           {showUpdated && (
-            <span className="sm-head-feed" title={feedTitle}>
-              {feedAt
+            <span className="sm-head-feed" title={offline ? 'The connection dropped, so the spell list can’t update until you reconnect.' : feedTitle}>
+              {offline
+                ? (feedAt ? `disconnected · last at ${new Date(feedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'disconnected')
+                : feedAt
                 ? <>updated {formatAgo(feedAt, now)}{feedCadence && <span className="sm-head-feed-dim"> · {feedCadence}</span>}</>
                 // Deliberately NOT "waiting for the game…": the empty state
                 // already says that, and printing it twice in one small window

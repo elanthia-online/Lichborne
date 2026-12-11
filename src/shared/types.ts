@@ -469,6 +469,7 @@ export type GameEvent =
   | SceneEmoteEvent
   | SceneLogonEvent
   | CharacterGuildEvent
+  | CharacterGenderEvent
   | CreatureRosterEvent
   | CreatureTargetEvent
   | RichStreamEvent
@@ -670,6 +671,17 @@ export interface BodyPartState {
   height: number
   width: number
   name: string  // skin name; numeric suffix encodes severity (e.g. "head1" = light)
+  /** The part is bleeding and not tended: DragonRealms puts a
+   *  `cmd="tend my <part>"` on exactly those images (Wrayth's right-click
+   *  Tend). Checked against every tend, bandage and HEALTH in Agan's captures
+   *  (2026-12-07/08, Knowledge.md); inside bleeding counts too. Absent = no
+   *  untended bleeding there. */
+  tend?: boolean
+  /** Set by the renderer, never by the game: the window says this part is
+   *  healthy, but the last HEALTH or LOOK has an INSIDE wound there, which the
+   *  window doesn't report (Sekmeht's capture, 2026-12-10; injuryParse.ts
+   *  withInsideWounds). The rank comes from that reply. */
+  inside?: boolean
 }
 
 export type InjuryState = Record<string, BodyPartState>
@@ -677,6 +689,9 @@ export type InjuryState = Record<string, BodyPartState>
 export interface InjuryUpdateEvent {
   type: 'injury-update'
   parts: InjuryState
+  /** Set when the parser made this update from HEALME's "You are healthy
+   *  now!" rather than the injuries dialog (the doll says which). */
+  via?: 'healme'
 }
 
 // GS4's timed-effect dialogs — Active Spells / Buffs / Debuffs / Cooldowns.
@@ -890,6 +905,19 @@ export interface CharacterGuildEvent {
   // The sheet's Name field — consumers MUST verify it is the session's own
   // character before trusting the guild (Sekmeht's cleric picked up "Moon
   // Mage" from an info-shaped line that wasn't his own sheet).
+  name: string
+  // v1.3.0 (Injuries Doll): the same line's Race field, as the game spells it
+  // ("Human", "Gor'Tog", "S'Kra Mur"). Optional so a replayed older snapshot
+  // still type-checks.
+  race?: string
+}
+
+// v1.3.0 (Injuries Doll): the `info` sheet's Gender line, tied to the Name
+// line just before it (Lich drparser.rb GenderAgeCircle). Consumers apply the
+// same own-sheet check as for the guild.
+export interface CharacterGenderEvent {
+  type: 'character-gender'
+  gender: string
   name: string
 }
 

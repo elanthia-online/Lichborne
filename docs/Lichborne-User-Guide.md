@@ -72,22 +72,14 @@ A few ideas shape everything:
 
 ## What's New in the Latest Version
 
-**v1.2.0**
+**v1.3.0**
 
-- **One map called Graph.** The Genie Maps and Da'Maps buttons are gone: Graph does what both
-  did. It draws Damiza's Da'Maps (with their paintings, tuned for light and dark themes) or the
-  Genie maps, works without Lich,
-  and right-click walks you to any room, even one Lich's map doesn't know (a **?** room).
-  Point at a room to see everything about it; left-click to pin that beside the map, with a
-  place for your own notes. Click anything on the card (a forage item, a shop's goods, a service) to light up every room that has it; **Found** lists them and **Places** lists your noted rooms. Click a room's Lich tags to `;go2` them, and **■** stops any walk.
-  **Update maps** under the map's
-  **⚙** gets both sets of maps in one click. See [Maps](#maps).
-- **The Lich Scripts panel listens to Lich.** On Lich 5.24 or newer it updates the moment a
-  script starts, stops or pauses, and Lichborne stops sending `;listall` in the background.
-  Scripts that hide themselves (go2, lnet, log) are left out, as in `;list`. See
-  [The Lich Dashboard](#the-lich-dashboard).
-- **Maps: the right forge.** Private forges share room numbers across towns; the maps now check
-  the room's name before trusting its number. See [Maps](#maps).
+- **The Injuries Doll.** A new Experience that draws your character as a little pixel figure,
+  front and back, shaped by your race and gender, in your own colours from a `LOOK`. Each wounded body part
+  shows cuts and blood, and healed wounds leave scars. Press **Refresh** (or type `HEALTH`) and it also shows
+  where you're bleeding, bandages, bruising inside, infection and lost limbs. See [Injuries Doll](#injuries-doll).
+- **Security updates.** Lichborne now runs on Electron 45.7.0 with Chrome's latest security fixes, and a
+  Lichborne window can no longer open a pop-up or be pulled away to another page.
 
 ## On the Horizon (Roadmap)
 
@@ -95,7 +87,7 @@ Lichborne is actively developed. A few things we're heading toward — direction
 
 - **Windowed Panels becomes the default.** The floating-window layout is the future; the older docked "Static Panels" mode will eventually retire, with an automatic one-time conversion so no layout is ever lost.
 - **The rich stream everywhere.** v0.21.0 takes DragonRealms' rich stream through Lich 5.23 by default (switch back with **Lich Setup → Game stream → Legacy stream**); direct (no-Lich) connections follow once it has soaked with testers. The extra detail it carries (every name linked to the exact thing it names, the whole inventory tree) is what the next Experiences build on.
-- **More Lichborne Experiences.** The graphical scenes (Living Tableau, Moons, Spell Monitor) are the first of a larger set of "graphics for text players" — richer combat instruments, wound/status visuals, and more.
+- **More Lichborne Experiences.** The graphical scenes (Living Tableau, Moons, Spell Monitor, Injuries Doll) are the first of a larger set of "graphics for text players".
 - **More AI helpers.** Catch Me Up is the first BYOK ("bring your own key") AI feature. Others are designed and on the way — always optional, always with a working non-AI baseline, and always privacy-first.
 - **A proper Discord community** for feedback and bug reports (join from **Help → Discord** in the app).
 - **Code signing**, to remove the first-install warnings (Windows SmartScreen now; Apple's paid certificate on a Mac if demand shows).
@@ -228,7 +220,7 @@ High-level tours of what each feature does and where to configure it. Most thing
 Lichborne plays both games. Most of this guide applies to either one. A few panels and views read something only one game sends, so Lichborne offers them only for characters in that game:
 
 - **GemStone IV only:** the **Effects** panel (your Buffs, Debuffs, Cooldowns and Active Spells, with time left), the **Encumbrance** panel, and the **Creatures** panel (each creature in the room with its health; click one to target it). Add them from a panel's **+** button.
-- **DragonRealms only:** the **Active Spells** panel, the **Graph** map view, with the Genie maps and Da'Maps it draws, its **Map animations** and **Map walking** settings, and `#goto` (there are no hand-drawn maps for GemStone IV; the **Lich Map** is the map there, and it works for both games), and the **Moons** and **Spell Monitor** Experiences.
+- **DragonRealms only:** the **Active Spells** panel, the **Graph** map view, with the Genie maps and Da'Maps it draws, its **Map animations** and **Map walking** settings, and `#goto` (there are no hand-drawn maps for GemStone IV; the **Lich Map** is the map there, and it works for both games), and the **Moons**, **Spell Monitor** and **Injuries Doll** Experiences.
 - **Different in each game:** the **Experience** panel shows skills and learning for DragonRealms, and level, experience and training points for GemStone IV. In **Edit profile…**, a GemStone IV character has a **Profession** and **Level** where a DragonRealms one has a **Guild** and **Circle**.
 
 The character tab and the window title show each shard by its game code, the one Simutronics' login uses: **GS3** is GemStone IV Prime, **GSF** Shattered and **GST** Test (and **DR**, **DRX**, **DRF**, **DRT** for DragonRealms). The launcher tiles spell the names out.
@@ -503,7 +495,7 @@ Client commands **never reach the game** — a typo gets a hint instead of leaki
 - Each Experience **costs nothing until you open it**, respects your **theme** and **epilepsy-safe** setting, and always treats the game text as the source of truth.
 - Hover an Experience for its own controls: **A− / A+** sizes all its text, and **⚙ "Show in this scene"** ticks exactly which layers you want to see. Your choices are remembered **per character**.
 
-There are three Experiences today, all **[Beta]**. Moons and Spell Monitor read DragonRealms' sky and spell list, so they're offered to DragonRealms characters only:
+There are four Experiences today, all **[Beta]**. Moons, Spell Monitor and the Injuries Doll read DragonRealms' sky, spells and wounds, so they're offered to DragonRealms characters only:
 
 #### Living Tableau
 
@@ -556,6 +548,50 @@ Everything currently on you, as live countdowns.
 - **The header bar shows the feed's status** — *updated 3s ago · every ~6s* — when DragonRealms last sent the list, and roughly how often it's been sending it. It answers the question a motionless grid otherwise raises: the list only changes when your effects do, so a number ticking up beside a still grid means everything is working and nothing has changed. The cadence appears once Lichborne has seen enough refreshes to say so honestly, and it's measured rather than assumed — DragonRealms decides when to send, and there's no command known to ask it for one. (⚙ **Feed status**, on by default; it lives in the header bar, so hiding that hides this too.)
 - **It shrinks to a strip.** The window can be dragged down to roughly the height of a single row of cells, so it can sit as a thin band across the top of your layout rather than a box — turn off the header bar in the **⚙** for the tightest fit.
 - **No Lich required** — this reads DragonRealms' own spell readout, so it works exactly the same on a direct connection. The same information in text form is the **Active Spells** panel.
+
+#### Injuries Doll
+
+Your character as a little pixel figure, front and back, showing where you're hurt.
+
+- **Shaped like you.** Each of the 11 races has its own build: a stocky bearded Dwarf, a towering green Gor'Tog, a big-headed Gnome, a scaled S'Kra Mur with a tail, a furry Prydaen with tufted ears, a barefoot Halfling, and so on, in male and female versions. (S'Kra Mur have no hair or breasts, as in the game's lore.) The doll reads your race and gender from your character sheet: if it doesn't know them yet, it quietly sends **`INFO`** when you open it. The **Body** menus at the top start on your sheet's answer, and you can pick another body to draw; **Use INFO** puts them back. Typing `INFO` yourself also puts them back. Hide the menus in ⚙ **Body picker**.
+- **Wounds show where they are.** A hurt body part gets scratches, cuts or a dripping gash to match how bad it is. An eye is too small for that, so a light eye wound is a dark scuff beside the eye, a moderate one reddens it a little, and only a severe one turns it red. Turn on **Wound colours** under **⚙** (it starts off) and each hurt part is also outlined and tinted in the same colours as the **Injuries** panel: yellow for light, orange for moderate, red for severe, with a severe wound's outline pulsing brighter.
+- **Scars stay.** A healed part gets a dotted outline in the scar's colour (yellow, orange or red, like a wound), plus pale scar lines on bare skin. Bad scars still matter: a "partially paralyzed hand" or "constant twitching" is a scar. The game's injury window only reports the heavier outside scars; `HEALTH` lists the rest, inside scars included.
+- **Things stuck in you.** After a `HEALTH`, a bolt or arrow lodged in you shows as a shaft sticking out of that part, shorter the deeper it's in. Hover the part to see what it is. Pulling it out with `TEND` removes it from the doll right away.
+- **Acid and ash.** An acid trap lights the Acid icon while it eats your armour (it goes out when the sizzling stops). If you're disintegrated, the doll shows a heap of ash with your own eyes peeking out of it and blinking now and then, until someone starts healing what's left of you.
+- **When you die,** the game stops reporting your wounds, so the doll looks at you itself (you won't see it) and draws what killed you did. You can turn this off in the ⚙ menu.
+- **It looks like you.** The figure takes your skin colour, hair colour and length, and eye colour from a `LOOK` at yourself, so not every Gor'Tog is green. Any time you `LOOK` at yourself it updates, and with the doll open it takes a quiet look once each login. Eyes close to your skin colour are drawn a little darker so they still show. If you pick another body in the doll's picker, that body keeps its race's usual colours.
+- **Moonskin.** A Rakash in moonskin is drawn as a wolf-man, with fur, wolf's ears, fangs, claws and a bushy tail (outside moonskin, a Rakash looks Human, with no tail), and a "Moonskin" tag beside the body picker. Anyone can see it by picking "Rakash (moonskin)" in the body list. It follows the game's own change messages and your LOOK at yourself.
+- **Beards and mustaches.** Your LOOK sets them too: long, short or patchy beards, a goatee, a thin, full or drooping mustache. Trim or shave and the next LOOK shows it.
+- **Every race looks like itself.** Prydaen are cat-like, S'Kra Mur reptile-like (the men with a crest), Elotheans have high foreheads, Halflings curls and furry feet, Gnomes big noses. The colours are always yours, from your LOOK.
+- **Front and back.** Back wounds only show from behind. **R** and **L** under each view mark your character's right and left, so the front view has your right on the left side, as if you were facing yourself.
+- **Nerve damage** outlines the whole figure in violet, brighter the worse it is. The injury window doesn't always report it (twitching or paralysis), so `HEALTH` counts too. **Dead**, **Stunned**, **Bleeding**, **On fire**, **Poisoned**, **Diseased** and **Infected** show as little pictures in a column beside the figure (a skull and crossbones, stars, a drop of blood, a flame, a flask, a germ, a purple bacterium). All seven are always there, greyed out, and each lights up in colour when it applies, so nothing moves; hover one for what it means and as tags in the wound list if you turn it on. The figure stays in full colour when you're dead. Your **health** shows as a bar under the figure, in the same colours as the vitals bar. The injury window doesn't say *where* any of these are, so on its own the doll doesn't guess.
+- **It reads `HEALTH` for you once.** When the doll is open at login, or the first time you open it, it quietly sends `HEALTH` (`LOOK` while you're dead) and hides the reply, so bandages and bleeding show from the start, plus `INFO` if it doesn't know your race and gender yet, and a `LOOK` at you if it hasn't seen what you look like. "Updated by" says **HEALTH (on open)**. Turn it off in ⚙ **Read HEALTH, INFO and LOOK when opened**.
+- **Click a body part to tend it** (or Tab to it and press Enter; nothing is sent until you pick an item). The menu offers only what that part needs next: **Tend right arm (external)** while the outside bleeds, then **(internal)** once that's done; **Unwrap right arm (external)**, then **(internal)**, for bandages; and **Tend all ▸ External / Internal / Objects** (the game's `TEND MY EXTERNAL`, `INTERNAL` and `OBJECTS`). External and Internal are greyed out, marked "nothing bleeding", when nothing on that side needs tending.
+- **Bleeding shows where it is.** The game marks each part that's bleeding and not bandaged, about once a minute, so blood runs from those parts without you doing anything. The **Injuries** panel says "· bleeding" next to them too.
+- **`HEALTH` fills in the rest.** The game's injury window only says how bad each wound is and where you bleed. Press **Refresh**, at the top right (or type `HEALTH`). From its reply the doll draws:
+  - **how fast you bleed:** more blood the faster it runs, and the list names the game's level ("bleeding: very heavy");
+  - a **bruise** where you bleed or are hurt inside;
+  - a **bandage** on a tended wound, with blood seeping through if it still bleeds (tended inside stays bruised);
+  - **useless parts, as HEALTH words them:** a useless neck has no head; an arm that's a stump ends at the elbow (and has no hand), a leg at the knee, a hand cut off at the wrist; a shattered limb looks crushed, a paralyzed one goes grey; a torn-open chest, abdomen or back has a gaping hole, a shattered one cracks; a lost eye is an empty socket, a blind one clouded white. Stumps and holes heal over once only a scar is left.
+
+  - **infection:** when `HEALTH` says "Your wounds are infected.", the purple bacterium shows beside the figure until a later `HEALTH` stops saying it. The game doesn't show infection anywhere else.
+- **disease:** a box trap's "You are diseased!" lights the **Diseased** icon straight away, and so does `HEALTH`'s "Your body is covered in open oozing sores." It stays until a later `HEALTH` or `LOOK` stops saying it.
+  - **fire:** when a part catches fire, flames rise off it and the flame icon lights up, until "The flames extinguish themselves." `HEALTH` and `LOOK` say it too ("Your neck is on fire."), so a fire that started before you logged in still shows.
+  - **poison:** when `HEALTH` says something like "You have a critically poisoned chest.", the poison flask lights up even if the game's own Poisoned icon doesn't (it often doesn't), until a later `HEALTH` stops saying it.
+
+  **Tending shows right away.** When you or someone else tends one of your wounds, the doll bandages that part as it happens, without waiting for `HEALTH`. Bandages wear out after about half an hour (or when someone unwraps them): the game says so, the bandage comes off and the part bleeds again, inside or out. Press **Refresh** to see how fast.
+
+  Hover **Refresh** to see when you last checked. It's a snapshot: once the injury window shows a part healed, its blood and bandage go, and no blood runs while you aren't bleeding.
+
+  **Empaths** can use `PERCEIVE HEALTH SELF` too: it lists every wound and scar, inside and out, and updates the doll the same way.
+
+  **Inside wounds** (a crushed hand, a concussion from a box trap) never show in the game's injury window, only in `HEALTH`, `LOOK` and an empath's `PERCEIVE HEALTH SELF`. The doll and the **Injuries** panel keep them from your last `HEALTH`, `LOOK` or perceive (the panel marks them "· inside") until a newer one no longer lists them. When a heal finishes ("The internal wounds to your head are fully healed."), the doll clears it right away, and when the game turns off your Bleeding indicator, the doll stops showing bleeding. "… feel better" doesn't say how far a wound has healed, so perceive again (or `HEALTH`) to see that. Regenerate sometimes says only that your inside *scars* are fully healed; the doll takes that to mean the wound there is gone too. If Regenerate stops naming your wounds without saying they're healed, the doll says *Healing may be done*: press **Refresh** to check. If you are bleeding or hurt and the doll shows no wound (a box trap does this), the line by **Refresh** says *Hurt where the window can't show*: press Refresh. With ⚙ **Read HEALTH when hurt inside** on (it is to start with), the doll reads `HEALTH` for you whenever a new bleed starts that the window doesn't show.
+
+  **After you die**, the game stops updating the injury window, even after you're back on your feet. So on DragonRealms a `HEALTH`, or a `LOOK` at yourself, also updates the **Injuries** panel and the doll: wounds it lists are shown, wounds it no longer lists are cleared. While you're dead `HEALTH` doesn't work, so **Refresh** sends `LOOK` at you by name (`look Agan`) instead. `HEALME`'s "You are healthy now!" clears every wound.
+- **Tails** are drawn from behind, and a wounded tail lights up like any other part. Tail wounds are rare. The **Injuries** panel lists it as **Tail** too.
+- **"Updated by"**, at the top right above **Refresh**, says what last told the doll about your injuries (the game's **Injuries XML**, your **HEALTH**, a **LOOK** at yourself, **HEALME**, or **Tending**) and how long ago. The game re-sends its injuries about once a minute while you're alive, so a long gap usually means you died: press **Refresh** to bring it up to date. While you're disconnected it says so and stops counting.
+- **Hover a body part** to light it up and see its name and everything known about it: its wound, what `HEALTH` said, whether it's useless, and nerve damage. If you'd rather read every wound at once, turn on **Wound list** under **⚙**: it lists them under the figure, worst first (off by default, since a long list squeezes the figure).
+- **No Lich required.** It reads the game's own injury window and `HEALTH`. The same information in text form is the **Injuries** panel.
 
 *(Every layer above — bubbles, thoughts, combat rings, weather effects, seasons, and more — is an individual **⚙** toggle, so you can dial each Experience to taste.)*
 
@@ -700,6 +736,7 @@ Lich is the **recommended** way to play — it unlocks the map, timers, variable
 | Import wizard · Transfer | ✅ | ✅ |
 | Moons Experience | ✅ (with `;moonwatch`) | ❌ waits for the moonwatch feed |
 | Spell Monitor Experience | ✅ | ✅ |
+| Injuries Doll Experience | ✅ | ✅ |
 | Graph map (the hand-drawn map, with map walking) | ✅ | ✅ (download the maps from the map) |
 | Lich Map · Graph's Find, world view and `go2` walking | ✅ | ⚠️ need Lich installed for its map; `go2` needs Lich running |
 | Variables · Scripts · Profiles (Lich Dashboard) | ✅ | ❌ (Lich only) |
@@ -707,7 +744,7 @@ Lich is the **recommended** way to play — it unlocks the map, timers, variable
 
 *Legend: ✅ works · ⚠️ works in a reduced form · ❌ needs Lich. More detail in [Appendix B](#appendix-b--lich-vs-direct-in-depth).*
 
-*This table is about Lich, not the game. Some rows (the Graph map, Moons, Spell Monitor) are DragonRealms-only, and GemStone IV characters get their own Effects, Encumbrance and Creatures panels. See [DragonRealms and GemStone IV](#dragonrealms-and-gemstone-iv).*
+*This table is about Lich, not the game. Some rows (the Graph map, Moons, Spell Monitor, Injuries Doll) are DragonRealms-only, and GemStone IV characters get their own Effects, Encumbrance and Creatures panels. See [DragonRealms and GemStone IV](#dragonrealms-and-gemstone-iv).*
 
 > **A note on Lich-powered data.** Some features draw on things only **Lich** provides — the **map data**, community **scripts** (like `moonwatch`), Lich's **`drinfomon`** game-state modules, and **DRStat** variables. **Anything that relies on those may be reduced, degraded, or simply unavailable on a direct (no-Lich) connection** — and can also be affected if the underlying Lich script or a future Lich version changes. Lichborne always tries to degrade gracefully (fall back or hide, never crash), but if a feature depends on script- or Lich-provided data, treat full functionality as a **Lich** thing.
 
@@ -878,7 +915,7 @@ Lichborne keeps a clean, dated **plain-text log** of every session — the game 
 - **Room descriptions came back after updating Lich to 5.23.0?** Lichborne follows your `FLAG DESCRIPTION` setting on either stream, but it learns it from the game's answer — type `FLAG` (or `FLAG DESCRIPTION OFF`) once after logging in and they stay off. Lich's `;display descflag on` also works, and the two don't fight.
 - **A door, a sign or a moon offered "Add as a contact"?** Fixed in v0.21.0: only players get the people items; everything else gets Look.
 - **Names aren't clickable?** `/richstream` tells you the setting and which stream this session is actually getting. Lich started with `--keep-fe-string` sends the older stream whatever you set.
-- **Something looks wrong and you want to report it well?** Open the Debug panel and press **Capture XML** (or type `/log xml on`), reproduce the problem, note the time, then send the file from the `Logs/raw` folder (**File → Open Data Folder**, then `Logs/raw`) with that time. It records exactly what the game sent, time-stamped, plus the first word of each command you send (so `health`, never what follows it). It includes your whispers and anything else the game showed you and isn't redacted, so look it over before sharing it; it stops when you log out or press the button again.
+- **Something looks wrong and you want to report it well?** Open the Debug panel and press **Capture XML** (or type `/log xml on`), reproduce the problem, note the time, then send the file from the `Logs/raw` folder (**File → Open Data Folder**, then `Logs/raw`) with that time. Each capture is its own file, named for your character and the time you started it (for example `Agan@DR_2026-12-09_15-42-26.xml`), so a short capture stays small. It records exactly what the game sent, time-stamped, plus the first word of each command you send (so `health`, never what follows it). It includes your whispers and anything else the game showed you and isn't redacted, so look it over before sharing it; it stops when you log out or press the button again.
 - **Something looks wrong on the rich stream?** Set **Lich Setup → Game stream** back to **Legacy stream** (or type `/richstream off`) and reconnect, then tell us on Discord. `/richstream` says which stream you're on.
 - **Lich won't start after updating Lich?** Recent Lich versions require a newer **Ruby** — check your Ruby version first. And if a very recent Lich shows raw protocol "garbage" instead of the normal game feed, update Lich to its latest patch (a known Lich-side hiccup fixed upstream).
 - **A message says a file "was kept as `….unreadable-…`"?** Lichborne found a settings file it couldn't read (damaged by a crash, or edited by hand) and set it aside in the same folder instead of overwriting it. If it was a character's file, that character leaves the launcher until you add it again (**+ Add account**); when you then connect, its settings come back from the copy Lichborne keeps while you play. If you'd rather restore the old file, fix it (or rename the copy back) while Lichborne is closed. Saved passwords and AI keys work the same way; you may need to enter them again.

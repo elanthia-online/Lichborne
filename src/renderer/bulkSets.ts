@@ -114,6 +114,26 @@ export function upsertBulkSet(sets: BulkSet[], set: BulkSet): BulkSet[] {
   return next
 }
 
+/**
+ * The characters a team connects, IN THE TEAM'S ORDER (B664). Walks the
+ * members, never the character list: the launcher's cards are sorted by name,
+ * so filtering them connected a team alphabetically while its row showed the
+ * saved order. Unknown and hidden members are dropped (an archived character
+ * may come back; the rest of the team still launches), and only the first
+ * member per account is kept, DR's one-per-account rule.
+ */
+export function teamConnectOrder<C extends { profile: string; account: string; hidden?: boolean }>(
+  members: string[], characters: C[],
+): C[] {
+  const byKey = new Map(characters.filter(c => !c.hidden).map(c => [c.profile.toLowerCase(), c]))
+  const perAccount = new Map<string, C>()
+  for (const member of members) {
+    const c = byKey.get(member.toLowerCase())
+    if (c && !perAccount.has(c.account)) perAccount.set(c.account, c)
+  }
+  return [...perAccount.values()]
+}
+
 export function removeBulkSet(sets: BulkSet[], name: string): BulkSet[] {
   return sets.filter(s => s.name.toLowerCase() !== name.toLowerCase())
 }

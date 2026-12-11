@@ -106,6 +106,11 @@ function sameTag(c: CreatureStatus, t: RosterTag): boolean {
 // session fixtures — VellumFE's tests/fixtures/active_*.xml, buffs_progress.xml).
 const EFFECTS_DIALOG_IDS = new Set<string>(['Active Spells', 'Buffs', 'Debuffs', 'Cooldowns'])
 
+// The 15 parts of DragonRealms' injuries dialog (Knowledge.md, counted across
+// six captures). An all-healthy update names every one by its own id.
+const DR_INJURY_PARTS = ['head', 'neck', 'rightEye', 'leftEye', 'chest', 'abdomen', 'back', 'rightArm', 'leftArm',
+  'rightHand', 'leftHand', 'rightLeg', 'leftLeg', 'rightFoot', 'nsys']
+
 // GS4 `expr` bars into the experience buffer. Attribute names verified in the
 // 184 GS4 captures: `mindState` carries field_exp / max_field_exp / exp /
 // ascension_exp / until_next on every block, `rpa` (1.5, 2, 3) and `lumnis`
@@ -446,7 +451,7 @@ export class StormFrontParser {
   private bareSpellBlock = false
 
   private inInjuriesDialog = false
-  private injuryBuf: Array<{ id: string; name: string; height: number; width: number }> = []
+  private injuryBuf: Array<{ id: string; name: string; height: number; width: number; tend?: boolean }> = []
 
   // GS4's timed-effect dialogs (Active Spells/Buffs/Debuffs/Cooldowns) — same
   // shape as the injuries capture above: set on <dialogData id='X'> open
@@ -529,6 +534,13 @@ export class StormFrontParser {
   // shows — the TEXT differs, so it isn't an exact repeat.)
   private lastPromptText = ''
   private lastEmitWasPrompt = false
+
+  // v1.3.0 (Injuries Doll): the Name field of the last `info` sheet line, and
+  // how many lines ago it was. The sheet's Gender line follows its Name line,
+  // and the Gender line itself names nobody, so this ties the two together:
+  // a Gender line only counts when a Name line came just before it.
+  private infoName = ''
+  private linesSinceInfoName = 99
 
   // B121 (v0.8.7): last seen streamWindow main subtitle's cleaned title.
   // Used to gate clear-stream emission so a streamWindow re-emit with the
@@ -707,6 +719,8 @@ export class StormFrontParser {
     this.lastPromptText    = ''
     this.lastEmitWasPrompt = false
     this.lastRoomTitle     = ''
+    this.infoName          = ''
+    this.linesSinceInfoName = 99
     this.subtitleTitled    = false
     this.remoteView        = false
     this.componentExitDirs = []
@@ -1016,13 +1030,37 @@ export class StormFrontParser {
     // exp panel's Badging auto-default. Cheap startsWith gate keeps the hot
     // path untouched; main-stream-only so a script echoing an info-shaped
     // line into a panel can't repaint the guild.
+    this.linesSinceInfoName++
     if (line.startsWith('Name:') && this.activeStream === 'main' && this.streamStack.length === 0) {
-      // VERBATIM Lich NameRaceGuild (drparser.rb:10) — GREEDY captures with a
+      // VERBATIM Lich NameRaceGuild (drparser.rb:23) — GREEDY captures with a
       // trailing \b\s+ anchor. A lazy version would stop "Moon Mage" at
       // "Moon"; DR pads the info line with trailing whitespace, which is
       // what lets the greedy guild capture land on the full name.
       const m = line.match(/^Name:\s+\b(.+)\b\s+Race:\s+\b(.+)\b\s+Guild:\s+\b(.+)\b\s+/)
-      if (m) this.emit({ type: 'character-guild', name: m[1].trim(), guild: m[3].trim() })
+      if (m) {
+        this.emit({ type: 'character-guild', name: m[1].trim(), guild: m[3].trim(), race: m[2].trim() })
+        this.infoName = m[1].trim()
+        this.linesSinceInfoName = 0
+      }
+    } else if (line.startsWith('Gender:') && this.linesSinceInfoName <= 2
+      && this.activeStream === 'main' && this.streamStack.length === 0) {
+      // VERBATIM Lich GenderAgeCircle (drparser.rb:24). Only right after a
+      // Name line, whose name it inherits (the Gender line names nobody).
+      const m = line.match(/^Gender:\s+\b(.+)\b\s+Age:\s+\b(.+)\b\s+Circle:\s+\b(.+)/)
+      if (m) this.emit({ type: 'character-gender', name: this.infoName, gender: m[1].trim() })
+    }
+
+    // HEALME's "You are healthy now!  GET UP!" (DR, verified in Agan's capture
+    // 2026-12-07). The game sends only the health bar with it, no body parts,
+    // and the parts dialog stops altogether while you are dead, so without this
+    // the panel and doll keep the wounds from before death. Sekmeht's call:
+    // the game's own words clear every part (never from a line that pushes a stream). Emitted as an ordinary all-healthy
+    // update (what the game sends when everything heals), so every consumer and
+    // the replay snapshot follow it. The text must START the line once tags are
+    // gone, so speech quoting it doesn't count.
+    if (this.family === 'DR' && line.includes('You are healthy now!') && this.activeStream === 'main'
+      && this.streamStack.length === 0 && !/<pushStream/i.test(line) && /^You are healthy now!/.test(line.replace(/<[^>]*>/g, '').trimStart())) {
+      this.emit({ type: 'injury-update', via: 'healme', parts: Object.fromEntries(DR_INJURY_PARTS.map(id => [id, { name: id, height: 0, width: 0 }])) })
     }
 
     // GS4 room title fallback — verified live (Ilten @ GST, 2026-08-27): at
@@ -1671,6 +1709,8 @@ export class StormFrontParser {
             name:   attrs.name   ?? '',
             height: parseInt(attrs.height ?? '0', 10),
             width:  parseInt(attrs.width  ?? '0', 10),
+            // Bleeding, untended: DR offers Tend on exactly those parts.
+            ...(/^tend my /i.test(attrs.cmd ?? '') ? { tend: true } : {}),
           })
         }
         break
@@ -2052,9 +2092,11 @@ export class StormFrontParser {
         this.remoteView       = false
         this.movedSincePrompt = false
         // UNCONSCIOUS comes from the prompt LETTERS, because DR sends no
-        // indicator tag for it (see isUnconscious). Only `U` is decoded — the
-        // one letter a tester has confirmed; the rest of the alphabet is
-        // unverified and guessing it would invent state the game never stated.
+        // indicator tag for it (see isUnconscious). Only `U` is decoded. `!`
+        // bleeding, `S` stunned, `P` prone and `R` roundtime are verified too
+        // (Knowledge.md, 2026-12-10), but each duplicates a tag the game already
+        // sends; while dead the prompt is the word `DEAD>`. No other letter is
+        // known, and guessing one would invent state the game never stated.
         // With statusprompt OFF the text is a bare ">", which carries no
         // letters and therefore never sets this — and never wrongly clears it,
         // since it could not have been set in the first place.

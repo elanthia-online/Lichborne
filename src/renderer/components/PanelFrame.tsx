@@ -1015,7 +1015,7 @@ function renderPanel(
         return <GsExperiencePanel exp={gsExperience} />
       }
       return <ExpPanel skills={expSkills} rankUpSkills={rankUpSkills} focus={expFocus} pinnedSkills={pinnedSkills} onFocusChange={onFocusChange} onTogglePin={onTogglePin} compactExp={compactExp} />
-    case 'injuries':      return <InjuriesPanel parts={injuryState} />
+    case 'injuries':      return <InjuriesPanel parts={injuryState} family={gameFamily} />
     case 'effects':
       // The `spells` guard's mirror: a Panel Layout transferred from a GS4
       // character can carry this tab onto a DR one, where the dialogs it
