@@ -12,7 +12,8 @@
     "build:main": "node build-main.mjs",
     "build:renderer": "vite build",
     "start": "npm run build:main && npm run build:renderer && electron .",
-    "dist": "npm run build && electron-builder --win nsis"
+    "dist": "npm run build && electron-builder --win nsis",
+    "check:lock": "npx -y npm@11 ci --dry-run --ignore-scripts --no-audit --no-fund"
   },
   "build": {
     "appId": "com.lichborne.app",
