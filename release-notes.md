@@ -1,3 +1,9 @@
+## v1.3.1
+
+### Fixes
+
+- **The Injuries Doll's text grows with its window.** The figure filled a bigger window but its labels, health bar and corner text stayed small. They now grow with the window, never below your text size, and still follow your font, text size and weight from Settings and the doll's **A−/A+**.
+
 ## v1.3.0
 
 ### The Injuries Doll

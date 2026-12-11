@@ -23,6 +23,20 @@ export const ICON_INSET = 4   // the icon columns' distance from the stage edge
 export const ICON_GAP = 4     // between icons in a column (.idoll-status gap)
 const CLEAR = 2               // CSS px kept between an icon and the figure
 
+// The scene's text follows the window (Sekmeht, 2026-12-11: the health bar and
+// the Front/Back labels stayed small while the figure grew with the window, the
+// Tableau's fit-to-container model). A factor on the game font: 1 at a typical
+// panel and smaller (never below the text size the player chose), growing with
+// the window up to FIT_MAX. Taken from the SCENE's size, which its contents
+// can't change, never the stage's, which the text itself shrinks: that would
+// feed back. Rounded to 0.05 so a drag doesn't re-render on every pixel.
+export const FIT_REF_W = 340, FIT_REF_H = 400, FIT_MAX = 2.2
+export function sceneFit(w: number, h: number): number {
+  if (!(w > 0) || !(h > 0)) return 1
+  const f = Math.min(w / FIT_REF_W, h / FIT_REF_H)
+  return Math.round(Math.max(1, Math.min(FIT_MAX, f)) * 20) / 20
+}
+
 /** Fit the figure: whole device pixels per figure pixel, the larger of the
  *  side-by-side and stacked layouts. */
 export function fitLayout(w: number, h: number, views: number, fontPx: number, bw: number, bh: number, dpr = 1): { scale: number; stacked: boolean } {

@@ -72,6 +72,8 @@ A few ideas shape everything:
 
 ## What's New in the Latest Version
 
+**v1.3.1** fixes the Injuries Doll's labels and health bar so they grow with its window, along with the figure.
+
 **v1.3.0**
 
 - **The Injuries Doll.** A new Experience that draws your character as a little pixel figure,

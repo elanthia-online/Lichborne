@@ -8894,6 +8894,14 @@ across a full day.
      old mix toward `--text-primary` came out near-black on Classic Light (whose accent is a dark
      blue). The status-icon column centres its icons (`align-items: center`): they are 11 and 13
      art pixels wide and left-aligned looked ragged.
+   - **The text keeps pace with the figure (B682, 2026-12-11).** The figure fits the window but
+     the labels, health bar and corner text were sized by the game font alone, so a big window
+     drew a big figure with tiny labels. The scene's font is now the game font times
+     `--idoll-fit` (`sceneFit`, dollLayout.ts): 1 at about 340×400 and smaller, growing with the
+     window to 2.2×, in 0.05 steps, from the SCENE's size so the text can't feed back into its
+     own measurement. Text size and typeface still come from Settings (and A−/A+); a bigger text
+     size still takes room from the figure, since they share the window. The health bar scales
+     as one piece: its height and text were already em, its padding and corners now are too.
    - **Eye wounds are graded, not painted (2026-12-11, Sekmeht).** An eye is a pixel or two, so a
      wound can't be drawn on it the way it is on an arm. Filling it with the blood colour at every
      level made Valadus' "faint scuffing to the right eye" read as bleeding. Now: light keeps the

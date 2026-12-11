@@ -63,7 +63,7 @@ import { bodyParams, raceFromGame, genderFromGame, DOLL_RACES, RACE_LABELS, type
 import { healthByPart, healthPartId, sourceWord, type LodgedItem } from '../../../shared/healthExtract'
 import { reconcileHealth, withDialogBleeding, missingParts, healthMarkInput, hasHealthMarks, healthNotes, partLooks, uselessMark, HEALTH_LEVEL, type PartLook } from '../../injuryDoll/dollHealth'
 import { iconArt, type StatusIcon } from '../../injuryDoll/dollIcons'
-import { dollLayout } from '../../injuryDoll/dollLayout'
+import { dollLayout, sceneFit } from '../../injuryDoll/dollLayout'
 import { healthBand, SESSION_HEALTH_THRESHOLDS } from '../VitalsBar'
 import '../../styles/experiences.css'
 
@@ -625,6 +625,10 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
   // ── Measure the stage ──
   const stageRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0, font: 12 })
+  // The scene's text size factor (dollLayout.ts sceneFit), set from the scene's
+  // own size below. The stage is re-measured when it changes: its font (the
+  // view labels' height in the layout) changes with it.
+  const [fit, setFit] = useState(1)
   useLayoutEffect(() => {
     const el = stageRef.current
     if (!el) return
@@ -638,7 +642,7 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [fit])
   const views: DollView[] = showBack ? ['front', 'back'] : ['front']
 
   // ── The list: wounds worst first, then scars, in body order within a rank ──
@@ -747,6 +751,7 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
     '--idoll-skin': palette.skin, '--idoll-hair': palette.hair, '--idoll-tunic': palette.tunic,
     '--idoll-pants': palette.pants, '--idoll-boot': palette.boot, '--idoll-belt': palette.belt,
     '--idoll-buckle': palette.buckle, '--idoll-eye': palette.eye, '--idoll-mouth': palette.mouth,
+    '--idoll-fit': fit,
   } as CSSProperties
 
   // The severe-wound pulse: a timer flips one class on the scene twice a
@@ -759,6 +764,23 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
   // with the layer on, writes the DOM directly (no React render), and skips
   // while the window is minimized or epilepsy-safe is on.
   const sceneRef = useRef<HTMLDivElement>(null)
+  // The text follows the window: measure the whole scene (its size is the
+  // window's, whatever is inside) and set the factor. A hidden tab measures 0×0
+  // and keeps the last one.
+  useLayoutEffect(() => {
+    const el = sceneRef.current
+    if (!el) return
+    const measure = () => {
+      const w = el.clientWidth, h = el.clientHeight
+      if (w === 0 || h === 0) return
+      const f = sceneFit(w, h)
+      setFit(prev => (prev === f ? prev : f))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // Only while a severe ring is actually drawn: a severe back with the back
   // view off, or a part this body has no pixels for, has nothing to blink.
   const pulseOn = shown('pulse') && shown('tint') && !settings?.epilepsySafe
