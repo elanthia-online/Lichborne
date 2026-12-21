@@ -62,8 +62,7 @@ import { HighlightsContext, useCompiledHighlights } from '../HighlightsContext'
 import { GenieWalker, planGenieWalk, isMovementCommand, parseGotoLine, type WalkStatus } from '../genieWalk'
 import { RouteRunner, type RoutePlan, type RouteStatus } from '../graphRoute'
 import { GenieWalkContext, type GenieWalkApi, type GotoPlanner } from '../GenieWalkContext'
-import { loadContacts, loadContactTemplates, saveContacts, saveContactTemplates, newContact, findContactByName, type Contact } from '../contacts'
-import { confirmDelete } from '../confirm'
+import { loadContacts, loadContactTemplates, saveContacts, saveContactTemplates, newContact, findContactByName, contactGuildOptions, contactFieldOptions, type Contact } from '../contacts'
 import { loadHighlights, saveHighlights, type HighlightRule } from '../highlights'
 import { loadMutes, saveMutes, compileMutes, applyMutesToSegments, type MuteRule, type CompiledMute } from '../mutes'
 import { loadSubstitutes, saveSubstitutes, compileSubstitutes, applySubstitutesToSegments, type SubstituteRule, type CompiledSubstitute } from '../substitutes'
@@ -108,7 +107,12 @@ import SessionLogModal from './SessionLogModal'
 import ContextMenu, { type CtxItem } from './ContextMenu'
 import { SessionLichPathContext, SessionUsesLichContext, sessionLichPath } from '../sessionLich'
 import { profileKey } from '../../shared/profileKey'
-import { GameLinkContext, buildLinkMenu, buildPlayerMenu, linkAtElement, hasOwnClick, noteSelectionEnded, selectionJustEnded, type GameLinkActions, type GameLinkMenu } from '../gameLinks'
+import { GameLinkContext, WikiLookupContext, buildLinkMenu, buildPlayerMenu, linkAtElement, hasOwnClick, noteSelectionEnded, selectionJustEnded, type GameLinkActions, type GameLinkMenu, type WikiLookupAction } from '../gameLinks'
+import { lookUpOnWiki } from '../wikiLookup'
+import { wikiFor } from '../../shared/wikis'
+import { checkContactsOnWiki, withWikiResults, wikiSummary } from '../contactWiki'
+import { ProfileCapture, applyProfileReport, type ProfileReport } from '../profileParse'
+
 // B391: the one text context-menu builder, shared with every stream panel.
 import { buildTextMenu, joinMenuGroups } from './panels/StreamPanel'
 import ContactsPanel from './ContactsPanel'
@@ -779,6 +783,7 @@ export default function GameWindow({
       // A HEALTH reply half-read on the old connection, and the old reply
       // itself: the doll shouldn't draw bleeding from before the drop.
       healthCapRef.current = null
+      profileCapRef.current.reset()
       setHealthReport(null)
       setInjuriesBy(null)
       setHealCheckAt(null)
@@ -2191,6 +2196,11 @@ export default function GameWindow({
     () => (gameFamily === 'DR' ? withBleedingFlag(withInsideWounds(injuryState, healthReport), bleedingFlag, deadFlag) : injuryState),
     [gameFamily, injuryState, healthReport, bleedingFlag, deadFlag])
   const healthCapRef = useRef<{ lines: string[]; source: 'health' | 'look' | 'perceive' } | null>(null)
+  // PROFILE replies (v1.3.2): the reader, and what to do with a finished one
+  // (set below, once the contacts writer exists; a ref so the event handler,
+  // mounted once, always reaches the live one).
+  const profileCapRef = useRef(new ProfileCapture())
+  const applyProfileRef = useRef<(r: ProfileReport) => void>(() => {})
   // The Injuries Doll reads HEALTH itself, once per connection, when it is open
   // (at login if it already was, or the first time it is opened), because only
   // HEALTH or LOOK says which wounds are bandaged (Sekmeht, 2026-12-08). After
@@ -2875,6 +2885,21 @@ export default function GameWindow({
   const runSessionActionRef = useRef<(action: string) => void>(() => {})
   useEffect(() => {
     runSessionActionRef.current = (action: string) => {
+      // B454: the native menu isn't covered by a dialog's scrim the way the app
+      // bar is, so View / Tools could open a second dialog UNDER the one on
+      // screen (dialogs sit on different tiers), where nothing seemed to
+      // happen and Esc then closed the hidden one. A menu item may still CLOSE
+      // its own dialog; opening another waits until the open one is closed.
+      const dialogOpen: Record<string, boolean> = {
+        'toggle-logs': showSessionLog, 'find-in-log': showSessionLog, 'toggle-panels': showPanelManager,
+        'toggle-maps': showMapOverlay, 'toggle-experiences': showExpShelf, 'toggle-contacts': showContacts,
+        'toggle-automations': showAutomations, 'toggle-lich': showLichDash, 'toggle-theme': showThemePicker,
+        'toggle-settings': showSettings,
+      }
+      if (action in dialogOpen && !dialogOpen[action] && anyDialogOpen()) {
+        showToast({ key: 'menu-dialog-open', message: 'Close the open window first, then choose this again.' })
+        return
+      }
       switch (action) {
         // B166: in windowed mode the docked strip would sit UNDER the
         // WindowLayer, so Debug opens as a floating window there instead.
@@ -3575,6 +3600,10 @@ export default function GameWindow({
       replayingRef.current = batch.replay === true
       const events: GameEvent[] = batch.events
       const newMain: TextLine[] = []
+      // B304: ids of lines another stream spilled into main (STREAM_FALLBACK).
+      // The Overview's idle and lines/min count only the game's own main text,
+      // so a layout (which streams have a panel) can't change the answer.
+      const spilledIds = new Set<number>()
       const newStream: Record<string, TextLine[]> = {}
       // Views: parallel capture of the Overview's monitored stream (see the
       // routing site below for why it cannot be derived from the other two).
@@ -3909,6 +3938,16 @@ export default function GameWindow({
                 const own = m && new RegExp(`\\b${session.character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(m[1])
                 if (own) healthCapRef.current = { lines: [lineText], source: 'look' }
               }
+              // PROFILE replies into contacts (v1.3.2, profileParse.ts): a
+              // reply for one of your contacts fills their Spouse, stances and
+              // whatever else it shows. Not on a replay: it writes contacts
+              // (pitfall #60a). Only a "Label:" line, or any line while a reply
+              // is open (it ends one), reaches the reader.
+              if (!batch.replay && gameFamily === 'DR') {
+                const pc = profileCapRef.current
+                const done = prompt ? pc.prompt() : (pc.open || lineText.includes(':')) ? pc.line(lineText) : null
+                if (done) applyProfileRef.current(done)
+              }
             }
             // The prompt that closes an assess block. Empty ⇒ combat is over:
             // queue a disengage IN ORDER with this batch's other engagement
@@ -4170,7 +4209,7 @@ export default function GameWindow({
                 ? STREAM_FALLBACK[stream]
                 : stream
               if (target === 'main') {
-                if (!isExpReadout(segments)) newMain.push(line)
+                if (!isExpReadout(segments)) { newMain.push(line); spilledIds.add(line.id) }
               } else {
                 if (!newStream[target]) newStream[target] = []
                 newStream[target].push(line)
@@ -4264,7 +4303,7 @@ export default function GameWindow({
             if (evt.title !== streamRoomRef.current.title) noteRoomChange()
             streamRoomRef.current = { ...streamRoomRef.current, title: evt.title }
             roomUpdates.title = evt.title
-            roomUpdates.roomId = evt.roomId
+            if (!evt.keepId) roomUpdates.roomId = evt.roomId
             // Only on a real change (B619): with Lich's room-number display on,
             // the game's subtitle and Lich's repeat arrive on every move.
             const titleChanged = evt.title !== triggerCtxRef.current.roomTitle
@@ -4780,7 +4819,11 @@ export default function GameWindow({
         // when a window takes over a session. Ungated, a decouple would reset the
         // character's idle time to zero and spike its lines/min with history it
         // had already counted once.
-        if (!replayingRef.current) overviewStatsRef.current.noteInbound(newMain.length)
+        if (!replayingRef.current) {
+          let own = newMain.length
+          if (spilledIds.size > 0) for (const l of newMain) if (spilledIds.has(l.id)) own--
+          if (own > 0) overviewStatsRef.current.noteInbound(own)
+        }
         if (pinnedRef.current) {
           // Arm suppress BEFORE setLines — Virtuoso's useLayoutEffect (child) fires
           // before ours, so the scroll event from followOutput would un-pin us unless
@@ -5028,8 +5071,9 @@ export default function GameWindow({
 
     const unsubRawXml = window.api.onRawXml((payload) => {
       if (payload.sessionId !== sessionIdRef.current) return
-      rawXmlBufRef.current.push(payload.line)
-      if (rawXmlBufRef.current.length > MAX_RAW_XML_LINES) rawXmlBufRef.current.shift()
+      const buf = rawXmlBufRef.current
+      for (const l of payload.lines) buf.push(l)   // no spread: a flood batch could exceed the argument limit
+      if (buf.length > MAX_RAW_XML_LINES) buf.splice(0, buf.length - MAX_RAW_XML_LINES)
       if (showDebugRef.current) setRawXmlLines([...rawXmlBufRef.current])
     })
 
@@ -6332,6 +6376,34 @@ export default function GameWindow({
           account: s.account, state: s.state, balance: s.balance, amount: s.amount, message: s.message,
         }))
       },
+      // Game wikis (v1.3.2). The lookup's toast reports; a contact check
+      // reports its outcome line when it lands (the /simucoin shape).
+      wikiName: () => wikiAction.wikiName,
+      wikiLookup: words => wikiAction.lookup(words, 'thing'),
+      contactGuildOptions: () => contactGuildOptions(session.game),
+      contactFieldOptions: () => contactFieldOptions(session.game),
+      contactWiki: names => {
+        if (contactWikiBusyRef.current) return 'busy'
+        // Picked from STORAGE: /contact add saves and asks in the same breath,
+        // before React has re-rendered the in-memory list.
+        const stored = loadContacts(profile)
+        const list = names ? stored.filter(c => names.some(n => findContactByName([c], n))) : stored.filter(c => c.name.trim())
+        if (!list.length) return 'none'
+        contactWikiBusyRef.current = true
+        void checkContactsOnWiki(session.game, list).then(({ results, wiki, error }) => {
+          if (error) { emitClientLines([`Couldn't reach ${wiki}: ${error}`]); return }
+          const cur = pendingContactsRef.current ?? loadContacts(profile)
+          commitContactsRef.current(withWikiResults(cur, results, wiki, session.game))
+          if (list.length === 1) {
+            const page = results.get(list[0].id)
+            emitClientLines([page ? `${list[0].name.trim()}: ${wikiSummary(page) || page.title} (${wiki})` : `${list[0].name.trim()}: no character page on ${wiki} for this instance.`])
+          } else {
+            const found = [...results.values()].filter(Boolean).length
+            emitClientLines([`${found} of ${list.length} contacts have a page on ${wiki}. Their cards show it.`])
+          }
+        }).catch(e => emitClientLines([`Wiki check failed: ${(e as Error).message}`])).finally(() => { contactWikiBusyRef.current = false })
+        return 'started'
+      },
       simucoinRun: (claim, account) => {
         const sc = simucoinRef.current
         if (!sc) return 'none'
@@ -6482,14 +6554,15 @@ export default function GameWindow({
       if (resolved) {
         if (analyticsEnabledRef.current) recordFire(profile, resolved.ruleId)
         sendCommandSequence(resolved.commands, resolved.delayMs)
+        // B302 (Sekmeht, v1.3.2): the original input echoes and logs like every
+        // other send (it used to go to the game unseen and unlogged).
         if (resolved.passThrough) {
           const delay = resolved.delayMs > 0 ? resolved.commands.length * resolved.delayMs : 0
           if (delay > 0) {
-            const h = setTimeout(() => { noteSentRef.current(part); window.api.sendCommand(sessionIdRef.current, part) }, delay)
+            const h = setTimeout(() => sendCommandSequence([part], 0), delay)
             macroTimersRef.current.add(h)
           } else {
-            noteSentRef.current(part)
-            window.api.sendCommand(sessionIdRef.current, part)
+            sendCommandSequence([part], 0)
           }
         }
       } else {
@@ -7200,11 +7273,46 @@ export default function GameWindow({
   // context value stays one identity for the session (a changing value would
   // re-render every consumer — pitfall #82c), while each menu sees the live
   // command funnel, guild and contacts.
+  // Look up on the game's wiki (v1.3.2): Elanthipedia for DragonRealms, the
+  // GemStone IV Wiki for GemStone. One stable value for the session (the
+  // stream panels read it through WikiLookupContext and are memoised).
+  const wikiAction = useMemo<WikiLookupAction>(() => ({
+    wikiName: wikiFor(session.game).name,
+    lookup: (name, kind) => { void lookUpOnWiki(session.game, name, kind) },
+  }), [session.game])
+  // A contact just added: check their character page once (Sekmeht's call).
+  // Its result lands through the usual contact commit, on the live list, and
+  // may fill a blank Guild / Profession. Quiet when the wiki can't be reached.
+  // Takes the contact itself: it is called straight after commitContacts, before
+  // the re-render that would put it in contactsRef, so looking it up by id there
+  // found nothing and the check never ran.
+  const checkNewContactWiki = useCallback((c: Contact) => {
+    const id = c.id
+    if (!c.name.trim()) return
+    void checkContactsOnWiki(session.game, [c]).then(({ results, wiki, error }) => {
+      if (error) return
+      const base = pendingContactsRef.current ?? contactsRef.current
+      if (!base.some(x => x.id === id)) return
+      commitContactsRef.current(withWikiResults(base, results, wiki, session.game))
+    }).catch(() => { /* a background check on add; the card just shows nothing */ })
+  }, [session.game])
+  // A PROFILE reply for one of your contacts (v1.3.2): through the one contacts
+  // writer, from the in-flight buffer if there is one (pitfall #36).
+  applyProfileRef.current = (r: ProfileReport) => {
+    const base = pendingContactsRef.current ?? contactsRef.current
+    const c = findContactByName(base, r.name)
+    if (!c) return
+    commitContactsRef.current(base.map(x => (x.id === c.id ? applyProfileReport(x, r, session.game) : x)))
+  }
+  const contactWikiBusyRef = useRef(false)
   const linkActionsRef = useRef<GameLinkActions>({ send: () => {} })
   linkActionsRef.current = {
     send: sendCommand,
     direct: directTo,
     guild: characterGuild ?? undefined,
+    canProfile: gameFamily === 'DR',
+    lookup: wikiAction.lookup,
+    wikiName: wikiAction.wikiName,
     isContact: name => !!findContactByName(contactsRef.current, name),
     openContact: (name, x, y) => {
       const c = findContactByName(contactsRef.current, name)
@@ -7223,26 +7331,7 @@ export default function GameWindow({
       c.name = name.trim()
       commitContacts([...base, c])
       openContactPopover(c.id, x, y)
-    },
-    // Edit contact: the card's own Edit contact button, without the card.
-    editContact: name => {
-      const c = findContactByName(contactsRef.current, name)
-      if (!c) return
-      setContactPopover(null)
-      setOpenContactId(c.id)
-      setShowContacts(true)
-    },
-    // Delete contact… (asks first, like the Contacts panel's row ✕). Same
-    // pitfall-#36 path as addContact; a card still open for them closes.
-    deleteContact: async name => {
-      const found = findContactByName(contactsRef.current, name)
-      if (!found) return
-      if (!(await confirmDelete('contact', found.name.trim() || undefined))) return
-      // We resume OUTSIDE a React event, so the 2 s flush could land between
-      // our setContacts and the B119 effect — commitContacts drops it first.
-      const base = pendingContactsRef.current ?? contactsRef.current
-      commitContactsRef.current(base.filter(c => c.id !== found.id))
-      setContactPopover(p => (p?.contactId === found.id ? null : p))
+      checkNewContactWiki(c)
     },
   }
   const linkMenu = useCallback<GameLinkMenu>((el, x, y) => {
@@ -7251,8 +7340,6 @@ export default function GameWindow({
   }, [])
   // Stable wrappers for the Tableau's person menu (B553): the ref holds the
   // live actions, the wrappers never change identity (pitfall #82c).
-  const editContactByName   = useCallback((name: string) => linkActionsRef.current.editContact?.(name), [])
-  const deleteContactByName = useCallback((name: string) => linkActionsRef.current.deleteContact?.(name), [])
   const addContactByName    = useCallback((name: string, x: number, y: number) => linkActionsRef.current.addContact?.(name, x, y), [])
 
   function renderExperienceContent(expId: string, hidden?: Record<string, boolean>): React.ReactNode {
@@ -7286,12 +7373,11 @@ export default function GameWindow({
         settings={settings}
         isActive={isActive}
         onOpenContact={openContactPopover}
-        onEditContact={editContactByName}
-        onDeleteContact={deleteContactByName}
         onAddContact={addContactByName}
         onCommand={sendCommand}
         onDirect={directTo}
         guild={characterGuild}
+        canProfile={gameFamily === 'DR'}
         hidden={hidden}
         moons={moonsState}
         serverClockOffsetMs={serverClockOffsetMs}
@@ -7720,6 +7806,7 @@ export default function GameWindow({
     <SessionLichPathContext.Provider value={lichPath}>
     <SessionUsesLichContext.Provider value={!!session.useLich}>
     <GameLinkContext.Provider value={linkMenu}>
+    <WikiLookupContext.Provider value={wikiAction}>
     <GenieWalkContext.Provider value={genieWalkCtx}>
     <div ref={gameLayoutRef} className={`game-layout${layoutMode === 'free' ? ' game-layout--free' : ''}${expAnyOpen ? ' game-layout--has-exp' : ''}`}>
       {/* The per-session toolbar row was folded into the app-level app-bar
@@ -7975,7 +8062,7 @@ export default function GameWindow({
           onClose={() => setMainCtxMenu(null)}
           items={joinMenuGroups([mainCtxMenu.linkItems, buildTextMenu(
             mainCtxMenu,
-            { onHighlight: openHighlightEditor, onTrigger: openTriggerEditor, onMute: openMuteEditor, onSubstitute: openSubstituteEditor, onShowInLog: showInLog },
+            { onHighlight: openHighlightEditor, onTrigger: openTriggerEditor, onMute: openMuteEditor, onSubstitute: openSubstituteEditor, onShowInLog: showInLog, lookup: wikiAction },
             { timestamps: { shown: !!streamTimestamps['main'], toggle: () => toggleStreamTimestamp('main') }, clear: clearLines },
           )])}
         />
@@ -8101,6 +8188,10 @@ export default function GameWindow({
           openContactId={openContactId}
           closeRequest={closeRequests.contacts}
           onClose={() => { setShowContacts(false); setOpenContactId(null) }}
+          // PROFILE (v1.3.2): DragonRealms, while connected; the reply fills the
+          // contact, and the live list lets an open draft take it.
+          onProfile={gameFamily === 'DR' && !dropped ? name => sendCommand(`profile ${name}`) : undefined}
+          liveContacts={contacts}
           onManageColors={() => {
             // Contacts and Automations are separate dialogs at the same layer,
             // so an Automations opened UNDER an already-open Contacts would be
@@ -8124,6 +8215,10 @@ export default function GameWindow({
           <ContactPopover
             contact={contact}
             template={template}
+            gameCode={session.game}
+            // PROFILE them (v1.3.2): DragonRealms only (GemStone's verb is
+            // unverified), and only while connected. The reply fills the card.
+            onProfile={gameFamily === 'DR' && !dropped ? () => sendCommand(`profile ${contact.name.trim()}`) : undefined}
             x={contactPopover.x}
             y={contactPopover.y}
             onClose={() => setContactPopover(null)}
@@ -8208,6 +8303,7 @@ export default function GameWindow({
 
     </div>
     </GenieWalkContext.Provider>
+    </WikiLookupContext.Provider>
     </GameLinkContext.Provider>
     </SessionUsesLichContext.Provider>
     </SessionLichPathContext.Provider>

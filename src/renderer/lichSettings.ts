@@ -253,6 +253,9 @@ export function loadAdvanced(): AdvancedSettings {
 
 export function saveAdvanced(s: AdvancedSettings) {
   localStorage.setItem(ADV_KEY, JSON.stringify(s))
+  // An attached session re-attaches with this from now on (B556). Optional
+  // chaining: harnesses run this module without the preload.
+  if (typeof window !== 'undefined') window.api?.setRichStream?.(effectiveRichStream(s))
 }
 
 export function gameCodeFromPort(port: number): string {

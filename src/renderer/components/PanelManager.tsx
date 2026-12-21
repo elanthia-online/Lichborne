@@ -397,7 +397,7 @@ export default function PanelManager({
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="pm-section">
-      <div className="pm-section-label">
+      <div className="ui-section-label pm-section-label">
         <span className="pm-section-label-text">{label}</span>
       </div>
       {children}

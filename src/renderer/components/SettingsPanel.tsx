@@ -765,7 +765,7 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             onKeyDown={e => { if (e.key === 'Escape' && query) { e.preventDefault(); setQuery('') } }}
           />
           {query !== '' && (
-            <button className="sp-search-clear" onClick={() => setQuery('')} title="Clear search" aria-label="Clear search">×</button>
+            <button type="button" className="sidebar-search-clear" onClick={() => setQuery('')} title="Clear search" aria-label="Clear search">✕</button>
           )}
         </div>
 
@@ -923,7 +923,7 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vPreview && (
           <div className="sp-preview">
-            <div className="sp-preview-label">Preview</div>
+            <div className="ui-section-label sp-preview-label">Preview</div>
             <div
               className="sp-preview-body"
               style={{

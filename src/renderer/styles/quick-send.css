@@ -67,11 +67,6 @@
 
 /* Small, uppercase, muted — only the top header is an accent band. */
 .quick-send-targets-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-muted);
   margin-bottom: 2px;
 }
 

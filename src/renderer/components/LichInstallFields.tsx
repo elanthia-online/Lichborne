@@ -21,7 +21,7 @@ const RUBY_FILE_LABEL = IS_WINDOWS ? 'ruby.exe' : 'ruby'
 // blank field lines up with a checked one (UX #2).
 function StatusIcon({ ok }: { ok: boolean | null }) {
   if (ok === true)  return <span className="path-status-icon path-status-icon--valid">✓</span>
-  if (ok === false) return <span className="path-status-icon path-status-icon--invalid" title="No file at this path">✕</span>
+  if (ok === false) return <span className="path-status-icon path-status-icon--invalid" title="No file at this path">✗</span>
   return <span className="path-status-icon" aria-hidden="true" />
 }
 

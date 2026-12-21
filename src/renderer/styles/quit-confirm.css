@@ -56,11 +56,6 @@
 }
 
 .qc-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
   margin-bottom: 0.3rem;
 }
 
@@ -100,35 +95,6 @@
   padding: 0.85rem 1.15rem 1.05rem;
 }
 
-.qc-btn {
-  padding: 0.4rem 0.85rem;
-  font-family: inherit;
-  font-size: 0.85rem;
-  line-height: 1;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  background: var(--modal-input-bg);
-  color: var(--text-primary);
-  border: 1px solid var(--modal-border);
-}
-.qc-btn:hover { background: var(--modal-ctl-hover); }
-/* Focus is visible because Cancel is focused on mount — losing this ring would
-   hide which button Enter is about to press. */
-.qc-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* Destructive action. The hue comes from --color-danger (B402), mixed into
-   theme vars, so contrast self-corrects light↔dark — the semantic-status
-   recipe from pitfall #55/#63, not a hand-picked red. */
-.qc-btn--danger {
-  background: color-mix(in srgb, var(--color-danger) 18%, var(--modal-bg));
-  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--color-danger) 65%, var(--text-primary));
-  font-weight: 600;
-}
-.qc-btn--danger:hover {
-  background: color-mix(in srgb, var(--color-danger) 30%, var(--modal-bg));
-  border-color: color-mix(in srgb, var(--color-danger) 65%, transparent);
-}
+/* The buttons are the shared ui-btn / ui-btn--danger (B456, v1.3.2). Cancel is
+   focused on mount, and the global button:focus-visible ring shows which
+   button Enter is about to press. */

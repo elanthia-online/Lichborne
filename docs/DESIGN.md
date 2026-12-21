@@ -434,7 +434,7 @@ TCP chunk → LichConnection.flush() → 'line' event (one per \n)
 
 **Event batching**: `scheduleFlush()` in `main.ts` uses `setImmediate` so all lines from a single TCP read (which Node.js delivers as one I/O event) are coalesced into a single `webContents.send`. During connection burst (~40–60 lines) this reduces IPC round-trips from one-per-line to one total.
 
-**`raw-xml` channel gating**: raw lines are only sent over the `raw-xml` IPC channel when a Debug surface is open (the docked strip, or a `debug` tab in a zone / floating window — the `debugOpen` presence memo, B166 v0.13.2). The renderer sends `debug-panel-toggle: true/false` to main when that presence changes (and on `session.sessionId` change, so a reconnect-in-place re-arms it); main stores `debugPanelOpen` and gates the send on it. Zero IPC overhead during normal play.
+**`raw-xml` channel gating**: raw lines are only sent over the `raw-xml` IPC channel when a Debug surface is open (the docked strip, or a `debug` tab in a zone / floating window — the `debugOpen` presence memo, B166 v0.13.2). The renderer sends `debug-panel-toggle: true/false` to main when that presence changes (and on `session.sessionId` change, so a reconnect-in-place re-arms it); main stores `debugPanelOpen` and gates the send on it. Zero IPC overhead during normal play. While it is open, the lines are queued per session and sent as one `{ sessionId, lines }` message per ~frame (`queueRawXml`, the same 16 ms `FLUSH_COALESCE_MS` as game events; B557, v1.3.2), not one message per line.
 
 **`unknown` event filtering**: `StormFrontParser` emits `UnknownEvent` for tags it does not recognize — these carry no display content and the renderer ignores them. They are dropped in the main process before the IPC send so they never cross the boundary.
 
@@ -1572,7 +1572,7 @@ Priority order reflects data availability from the protocol and player-facing va
 - [x] Highlight rules engine — Text (word-by-word `\b`), Phrase (exact substring), Regex; Line and Match scope; FG + BG + bold + glow; overlap resolution (contacts beat highlights; among highlights, **specificity + per-property compositing** — the smallest/most-specific covering highlight wins each property independently, the ProfanityFE model, v0.11.3; equal-length ties → first-in-array. No user-facing precedence/ordering — see CLAUDE.md Automations for the cross-client research)
 - [x] Highlight editor UI — toolbar button; sidebar list with enable toggle, color swatch, scope badge; detail form with pattern field, mode toggle, `Aa` case sensitivity, style pickers, live preview with test input; right-click "Highlight word / line" from game text and all stream panels
 - [x] Trigger system — WHEN→THEN visual model; 6 action types (Command, Echo, Notify, Sound, Webhook, Variable); per-gate AND/OR connectors; cooldown + one-shot; `$var` interpolation; `triggerCtxRef` updated synchronously in event loop; right-click "Trigger for word/line" from game text and all stream panels
-- [x] Aliases — prefix match + `$1 $2 $rest` argument capture; multi-command sequences with optional delay; pass-through option; case-insensitive by default (Section 18)
+- [x] Aliases — prefix match + `$1 $2 $rest` argument capture; multi-command sequences with optional delay; pass-through option (since v1.3.2, B302, the pass-through input echoes `>input` and is logged like the alias's own commands, through `sendCommandSequence`); case-insensitive by default (Section 18)
 - [x] Key Bindings (Macros) — global key combo firing; Record button capture; multi-command sequences with delay; modal-suppressed; `$var` game-state interpolation (Section 18)
 - [ ] Highlight groups — Danger, Alerts, Info, Social; named toggleable sets (Section 14.6)
 - [ ] Highlight Wizard — paste text → keyword analysis → match suggestions (Section 14.0)
@@ -2037,6 +2037,21 @@ is a team?" with no help text.
   Two cases still won't follow it: a character whose old disconnected tab is
   open reconnects into that tab and keeps its spot; a failed member retried
   after the run lands last.
+- **The player sets that order in Team Login (F145, v1.3.2, Qij: *"is there any
+  way to change load order in the team login? It seems like it goes in
+  alpha-numeric order no matter what I do"*).** B664 made a team connect in its
+  saved order, but the picker only ever saved A→Z by account, so the order could
+  not be changed. Each account row now has a ⠿ drag handle and ↑ ↓ buttons (the
+  keyboard path), and a number showing its login position among the ticked
+  accounts. The picker keeps an `order` of accounts; `ordered` (that order, plus
+  any newly offered account at the end) drives the rows, `currentSelection`
+  (what Connect sends) and `setMembership` (what a team saves), so a one-off
+  login and a saved team both follow it. Loading a team (`applySet`, also Teams
+  row → Edit) puts its members first in the team's order, then everyone else as
+  they were, so re-saving an edited team keeps its order instead of resorting
+  it. The drag is tracked in local state; the row is the drop target and a drop
+  in the gap between rows lands at the marker. No slash command: it is one
+  setting inside a dialog.
 - **Rows state what Connect will do.** Members already logged in are struck
   through, since `planReconnect` skips them; archived members (F79 archives
   rather than deletes) are faint italic; the button counts only who it will
@@ -2116,32 +2131,34 @@ filename, the `bulk-connect` menu action, `bulkConnectSeparateWindows` and
 - **No slash command** (Principle #11 asked and answered): Team Login is a
   launcher action and there is no command bar before you connect.
 
-**Modal layout (reworked v0.18.3 after a UX review).** Three labelled zones, in
-the order the user acts:
+**Modal layout (reworked v0.18.3 after a UX review; the Load-a-set dropdown
+went to the launcher's Teams section in v0.18.4, saving became a checkbox, and
+v1.3.2 added the order controls).** Labelled zones, in the order the user acts:
 
 ```
 Team Login                                   ×
-  one short line: pick one per account…
-  SET      [ Load a saved set… ▾ ] [Delete]   <- load rewrites everything below
+  one short line: pick one per account, top logs in first…
   ── ACCOUNTS ───────────── 3 of 5 selected   <- live count
-  [x] account   [ character ▾ ]
-  ── SAVE AS A SET ─────────────────────────
-  what a set IS, taught here at the point of use
-  [ Save these 3 as a set… ]                  <- reserved height
+  ⠿ [x] account   [ character ▾ ]   1 ↑ ↓     <- drag or ↑ ↓: login order (v1.3.2)
+  ⠿ [ ] account   [ character ▾ ]     ↑ ↓     <- unticked: no number
+  ☐ Save this line-up as a team               <- opt-in (the old Save zone)
+     [ Name this team… ] [Save team]
   ☐ Open each character in its own window     <- inside the body
                           [Cancel] [Connect 3]
 ```
 
-Load is above the list because it REWRITES the list; save is below because it
-SUMMARISES it. The "what is a set" explanation lives on the save row rather than
-in a preamble — it is needed once, and a header paragraph is re-read every time
-the modal opens. The connect option sits inside `.cne-body` (it previously sat
+Save is below the list because it SUMMARISES it (loading a team now happens from
+the launcher's Teams row, ⋯ → Edit, which opens this picker with the team
+applied and in its order). What a saved team is, is said under the save row
+rather than in a preamble: it is needed once, and a header paragraph is re-read
+every time the modal opens. The order controls sit at the row's right end so
+the checkbox and dropdown stay where they were. The connect option sits inside `.cne-body` (it previously sat
 between body and footer with a hardcoded inset that was 2px out of line). See
 polish standard #11 for the generalised rules.
 
 
 
-[BulkConnectPicker.tsx](../src/renderer/components/BulkConnectPicker.tsx) + `runBulkConnect` in App.tsx. Surfaces only when ≥2 accounts have at least one connectable (non-hidden) character. Picker lists each account with a dropdown of its non-hidden characters; defaults to a favorited character if any, else first alphabetical. Already-connected accounts are disabled. Confirm → sequential connect (one character at a time — DR's account-slot rule forbids parallel within the same account; sequential is also simpler for error isolation across different accounts). Progress overlay during the run; per-character errors don't abort; final summary modal lists what succeeded and what failed.
+[BulkConnectPicker.tsx](../src/renderer/components/BulkConnectPicker.tsx) + `runBulkConnect` in App.tsx. Surfaces only when ≥2 accounts have at least one connectable (non-hidden) character. Picker lists each account with a dropdown of its non-hidden characters; defaults to a favorited character if any, else first alphabetical. Already-connected accounts are disabled. Confirm → sequential connect in the order the rows show (one character at a time — DR's account-slot rule forbids parallel within the same account; sequential is also simpler for error isolation across different accounts). The run shows in the Team Login panel (F122, above); per-character errors don't abort, and a failed member can be retried when the rest finish.
 
 ### 13.6.6 Connecting a character while you play (F134, v0.20.2)
 
@@ -2156,6 +2173,41 @@ Sekmeht: *"that should run in the background similar to like when you connect a 
 - **A tab's Reconnect** (B496) uses the same quiet landing without the placeholder (the tab exists): it comes back in place and focus stays where you are.
 - **Attach tiles** still use the panel; an attach is a local connection and is over in a moment.
 - **B506 (v0.20.3): the placeholder never appeared in v0.20.2** unless a Team Login was running. App built `pendingTabs` as `teamRun?.members.….concat(bgConnects…)`, and optional chaining short-circuits the whole chain, `.concat` included, so with no team run there were no placeholders at all: a + Connect showed nothing until its tab landed. It now starts from `(teamRun?.members ?? [])`.
+
+### 13.6.7 Reordering character tabs (F146, v1.3.2)
+
+Qij asked alongside the Team Login order; Sekmeht's calls: tabs move within ONE
+window only, Reconnect Last follows the tab order, and moving tabs never edits a
+team.
+
+- **How:** drag a tab within the strip, or "Move tab left / right" on its
+  right-click menu (the keyboard path; `buildCharacterMenu`'s optional `onMove`,
+  which only the tab passes, listing only a direction the tab can go). A bar on
+  one side of a tab marks where it lands; dropping on the + or past the last tab
+  moves it to the end; near either edge of an overflowing strip the drag scrolls
+  it. The drag is tracked in local state (`dragId`), so a tab dragged in from
+  another window is ignored, and pending Team Login tabs can't be moved. No
+  keyboard chord: Ctrl+Shift+←/→ already selects words in the command bar.
+- **Where the order lives:** `SessionsContext.moveSession(id, toIndex)`.
+  Ctrl+1–9, Ctrl+Tab, the Overview's tab-order sort (`overviewIndex`) and which
+  tab is chosen after a close all read that array, so they follow a move.
+- **Main follows it.** App sends the window's session ids in tab order
+  (`session:set-order`) whenever that order changes, keyed on the joined ids.
+  `reorderOwned` ([sessionOrder.ts](../src/shared/sessionOrder.ts), harness
+  `tmp-tab-order/`) moves only the sender's sessions, inside the slots they
+  hold, so another window's characters keep their places; main rebuilds its
+  session Map and rebroadcasts the roster. Reconnect Last is written from the
+  roster, so tomorrow's Reconnect Last connects in the arranged order. The same
+  message repairs main's order after a reconnect-in-place, which mints a new
+  session at the end of main's map while the tab keeps its place.
+- **The game shells keep a STABLE DOM order** (`shellIds` in App: when each
+  character first got a tab), never the tab order. Mapping shells straight from
+  the reordered array would make React move each shell's DOM node, detaching it
+  and resetting every scroll position inside (story window, panels, map). Only
+  one shell is visible and Overview cards are placed by CSS `order`, so DOM
+  order shows nowhere.
+- **No slash command**, by decision: moving a tab is a drag or a menu item, and
+  the order isn't a setting anyone types.
 
 ### 13.6.5 Per-Shard Tabs (CharacterId)
 
@@ -3580,7 +3632,7 @@ subtitle=" - [Zone, Room Name] (56107)"       # id in PARENS after the brackets 
 3. **Else** try the parens form after the closing bracket: `subtitle.match(/\]\s*\((\d+)\)/)` → `roomId = 56107` (`(**)` yields no match → `undefined`)
 4. Emit `room-title` event with `title` and `roomId` (id is **optional** — the flag can be off; the whole pipeline works id-free, falling back to title+desc)
 
-**RoomState** stores `roomId?: number` alongside title and desc. `GameWindow` updates it from every `room-title` event. Both MapPanel instances (panel tab + overlay) receive it as a prop.
+**RoomState** stores `roomId?: number` alongside title and desc. `GameWindow` updates it from every `room-title` event. **A subtitle with no number does not clear the id (B645, v1.3.2), Lich's rule** (`spec/lib/common/xmlparser_spec.rb`): `<nav rm>` is authoritative within an arrival and a marker-less subtitle never touches the id; only `(**)` clears it. The parser keeps the last `<nav>` id until a subtitle consumes it (`navPendingId`; a bare `<nav/>` makes it null), so a marker-less subtitle carries that id; a marker-less repaint of the room you're already in sets `keepId` and GameWindow leaves `roomId` alone; a different room with no `<nav>` and no number still clears it. Until v1.3.2 a player with the game's room-number flag off lost the id on every move (the subtitle cleared what `<nav>` had just set), and the Lich Map fell back to title + description. Harness `tmp-v0210-rich/b645.ts`. Both MapPanel instances (panel tab + overlay) receive it as a prop.
 
 **Lich JSON lookup (MapPanel primary match):**
 ```
@@ -4271,7 +4323,7 @@ Sekmeht's ask: download and update the Genie maps from inside Lichborne, into a 
 1. Download the whole zip into memory (capped at 64 MB; 30 s with no bytes = stalled).
 2. Read it: refuse anything that isn't a zip, ZIP64, encrypted, multi-part, entries outside one top folder, unsafe names (`..`, drive letters, backslashes, Windows-reserved characters), a wrong size or CRC, more than 512 MB unpacked, or fewer than 10 top-level maps (a GitHub error page or an unrelated archive).
 3. Extract into `GenieMaps.new` and write the marker.
-4. Swap: `GenieMaps` → `GenieMaps.old`, `.new` → `GenieMaps`, delete `.old`. A failed swap puts the old folder back; a run killed between the two renames is repaired by the next one (a lone `.old` with no `GenieMaps` is restored before anything else).
+4. Swap: `GenieMaps` → `GenieMaps.old`, `.new` → `GenieMaps`, delete `.old`. A failed swap puts the old folder back; a run killed between the two renames is repaired by the next one (a lone `.old` with no `GenieMaps` is restored before anything else). Since v1.3.2 (B685/B686) the leftovers are handled by `prepareSwap`, shared with Da'Maps: a leftover that won't delete never fails the update (this run swaps through a fresh `.new-<time>` / `.old-<time>` beside it, and a later run sweeps it; when `GenieMaps` is missing the NEWEST set-aside copy is restored), and every delete retries through `fsRetry.ts`, because on some PCs a delete fails now and then with EBADF while every other file operation works (CLAUDE.md pitfall #209).
 
 Every rename retries on `EBUSY`/`EPERM`/`EACCES`: the harness hit `EPERM` renaming a folder written a moment earlier (an antivirus scan). A hold that outlasts the retries is a folder OPEN somewhere: Windows won't rename a folder while File Explorer, or a program whose working folder is inside it, has it or a folder inside it open (B626: Sekmeht had Explorer on the scripts subfolder). Nothing has been touched at that point, and on Windows the error says so in words (`FOLDER_IN_USE`: close the window and try again) instead of echoing `EPERM … rename`; Linux and macOS can rename an open folder, so there the raw error stays. The update does purge the managed folder, so a file the player added there is gone after an update; the toolbar tooltip says the copy is replaced. Nothing outside these three fixed paths is ever deleted, and a folder the player picked is never touched.
 
@@ -4402,7 +4454,7 @@ The short hover card stays for a quick glance. With a panel there is no floating
 | Crafting | one bullet per craft ("Forging: supplies, work orders (Yalda)", "Deeds"), from base-crafting.yaml, category `crafting` (`readCrafting`, `CRAFT_NAME` / `CRAFT_PLACE`): `npc-rooms` is where workorders.lic looks for the craft's NPC; stock / tool / part / finisher / polish / catalyst rooms are where the crafting scripts buy (`DRCT.order_item`); work stations as named. The scripts' own bookkeeping (idle, trash, ingot rooms) and order numbers are left out. A key may be one room or a list. Carving is Engineering, as shaping is. |
 | Training: art | "Study the painting, statue… (Appraisal, Scholarship)", from base-art.yaml (`study-art.lic`, which trains those two skills); category `art`, named "Art: <pieces>" so Find finds "painting". |
 | Services names | "Guild leaders: Barbarian" + its NPC → "Barbarian guild leader: Stumara" (`serviceName`); "Npc empath" → "Empath (healer)"; a stat trainer ("Agility: Outer room", or a bare "strength" map tag on the same room) → "Agility trainer", listed once (`trainingText`). Favor puzzle, Thief bin and Holy weapon altar keep their names: dr-scripts' help file says nothing about who they are for, so the card doesn't guess. |
-| Description | the game's room description from Lich's map (`roomIds(...).description`), in a `<details>` under the map line, side panel only; its open state is the panel's (`descOpen`), kept from room to room. Space on its summary is pressed by the panel's key handler (the F60 rule would take it otherwise); tested with real key events. |
+| Description | the game's room description from Lich's map (`roomIds(...).description`), else the map file's own (the first non-empty of `node.descriptions`, marked "· from Da'Maps" / "· from Genie Maps", `.genie-desc-from`; v1.3.2, Damiza's PR #19, so a "?" room has one), in a `<details>` under the map line, side panel only; its open state is the panel's (`descOpen`), kept from room to room. Space on its summary is pressed by the panel's key handler (the F60 rule would take it otherwise); tested with real key events. |
 | Note, Services, Hunting, Training, Gathering, Forage, Foraged, Tags, Beyond | the Lich facts (below: "What's in a room"). |
 
 The "Left-click / Right-click" hint rows are gone from the docked card (the button says it); the hover card keeps them. Slash surface: none, by decision (the tab is a view of a room you pointed at).
@@ -4615,6 +4667,15 @@ Main reads seven files from `{Lich}/scripts/data` (IPC `lich:map-data`; the fold
   - The **bar** is **one row: which map** (World/Zone, the Genie map's zone list, ◆ ⊡ ▤ and levels; GenieMapView portals them into `overlay.navSlot`). v1.1.1 took everything else off it so a narrow panel (Sekmeht's ~345px) gets its rows back: **finding things** (the Find box, the found item as a chip, **Go ▸**) sits in the **footer** ahead of the status line, and its list opens upward; the **layers** are a **⚙** (both views) on top of the panel's A−/A+ column in the bottom-right corner, with a dot when a layer that starts on is hidden (Side maps, off by default, leaves no dot), like an Experience tab's ⚙. Docked, it is rendered INTO that column (a portal into PanelFrame's `.panel-font-controls`), so it takes the column's width, gap and faintness exactly; the first version floated beside the column and guessed its height, and came out narrower and out of line. In the Maps window, which has no A−/A+, it floats in that corner on its own. The footer's status reports only what Find found and the "matching…" messages: the place name and "Lich knows N of M rooms" went, so Find has the room (Sekmeht). History: v1.1.0 had two bar rows (one wrapping row had put Go on the next line, away from its chip), with "Show" chips on row 1, briefly a Layers ▾ button. The zone list shrinks before the row wraps (`.gx-nav` is `flex: 1 1 0` with a 210px floor, the list at least 7em), so 345px is one row.
   - **The bar is the same width in every zone** (Sekmeht: "the Z0 and Z1 cause the map fields to all resize"). The level chips appearing in a zone with levels used to push the right-hand control onto a second row, so the map got shorter each time you walked into such a zone. Embedded, a one-level zone keeps the chips' place (`map-level-chips--placeholder`, hidden), the group never wraps inside, and a Genie walk's status ("→ room n/total ■") is drawn in the footer instead of the bar. Only the three zones with 4–7 levels are wider. Pitfall #170.
   - The Find box has a drawn magnifier (`.gx-find-icon`, an SVG so it takes the theme's colour) and a ✕ that clears what's typed (`.gx-find-clear`), v1.2.0 polish (Sekmeht: "so it's just intuitive that people know it's a search box").
+  - **Find, grouped and forgiving (v1.3.2, Sekmeht: "5 ways to improve" Graph's search, with "it needs to also help performance when running multiple characters").** Measured first on Sekmeht's maps (`tmp-graph-map/findperf*.ts`): "gemshop" filled all 14 rows with one name, 104 names covered 932 of the 1,640 dr-scripts entries, 417 of 1,267 Lich tags shared a name with an entry (339 marking only rooms that entry lists), "jadise", "healer" and "shard bank" missed what they meant, and each keystroke re-normalised every name (1.65 ms median, 19 ms worst). Now:
+    - **The box is its own component** ([GraphFind.tsx](../src/renderer/components/panels/GraphFind.tsx)), so typing redraws only it, not the Graph map.
+    - **One index per atlas object, shared by every character** (`findIndex`, a WeakMap in graphAtlas.ts; built while idle once the box is used, ~20 ms, ~33 ms with the aliases). The alias atlas itself is now cached per (atlas, graph) in GraphMapView (`aliasAtlases`), so it too is built once, not once per character.
+    - **One row per name** for dr-scripts entries ("Gemshop · 17 towns", key `name:<key>`, so picking lights what the room card's links light). ▸ (or →) opens it to pick one town, entries on your map first; typing a town too ("gemshop crossing") narrows the row to that town's entry. A Lich tag sharing the name is left out ONLY when every room it marks is already in the row (Sekmeht's v1.2.0 rule holds: the room card is untouched and the row lights only what the data files say); a tag marking anything more stays, labelled Lich tag. Genie aliases keep their own rows.
+    - **Forgiving:** names and typed words folded to singular (`foldWord`: "wolf" finds "wolves"), `FIND_SYNONYMS` (bank → deposit, healer → empath; each entry is Sekmeht's to approve, not a guess to grow), and only when nothing matches, one near spelling (`nearOne`, edit distance 1 over the names' words; "jadise" → jadice), said in the list.
+    - **Your map first:** `onMyMap` asks whether a row has a room on your map, ONLY of the best 40 text matches (`MY_MAP_POOL`), and adds a bonus within the same match quality. No route search, so it costs the same with ten characters as with one. "Nearest first" by Lich's route times was considered and dropped: a whole-map search (30–37 ms) per character per move is the one idea that grows with characters.
+    - **Bold matched letters** (`matchSpans`; a word that matched only once folded bolds whole), and **recent finds** (per character, `graphMapPrefs.recent`, six, newest first) shown when the box is empty.
+    - **The nearest-room search runs only while the map is on screen.** A background character's Graph map stays mounted and follows its character, so with Find lit every character ran `travelTimes` each time it stopped moving. Its answer feeds only Go, the footer and Found's "nearest", none visible on a hidden map; `onScreen` (a ResizeObserver: a hidden map measures 0×0, pitfall #24) gates it, and it is worked out when the map is shown.
+    - Measured after (`tmp-graph-map/findnew.ts`, 20 checks): per keystroke 0.31 ms median, 0.80 p90, 1.84 worst; with ~3,400 aliases 0.41 / 1.28 / 3.76; a miss with the near-spelling pass 0.26 ms. `searchAtlas` stays (the atlas harness uses it); the box uses `findRows`. No slash command, as before (Graph has none, by decision).
   - The **footer** holds everything that reports, as the Genie map's own footer does: place name, room count or Find results, and a Genie walk in progress. (An Elanthipedia link sat at its right in the first builds; removed at Sekmeht's ask. World place names still open their page.)
   - Embedded, the Genie map draws no toolbar, subbar or footer of its own. The folder and Refresh buttons stayed on the Genie Maps view until v1.2.0; with that view gone they are Graph settings → Map data ("v1.2.0" above).
   - **The plain Genie Maps view got the same treatment, at Sekmeht's ask.** Its toolbar is ONE row: 📁, Refresh maps, the zone list, then ◆ ⊡ ▤, the level chips and a walk's status at the right as one unit (a narrow panel wraps the unit whole). The subbar is gone, and so is the "📍 here" text (it repeated the zone list, and its pin matched nothing drawn on the map). The "Refresh maps" label folds to ↻ under 46em (was 34em) so the row folds before it wraps. `same.ts` cuts the toolbar from both markups and checks the new row separately; the canvas is still held to the last commit.
@@ -4701,7 +4762,7 @@ Not changed: the "you are here" ping animates `transform` on an SVG circle, whic
 | What counts as a floor | a level with real rooms on it; one holding only doorways isn't a floor (7 maps have such a level) | every level with anything on it |
 | Order and labels | "Floor" then Ground, -1, +1, +2: ground first, the rest from the lowest up | "z:" then -1 0 1, lowest first |
 | A map you open | its ground floor | its lowest level (Riverhaven opens on -2) |
-| Switching floor | the zoom and position stay: a map's floors share one set of coordinates and the paintings line up | the floor is re-framed |
+| Switching floor | the zoom and position stay: a map's floors share one set of coordinates and the paintings line up. If none of the new floor's rooms would be on screen, it slides at the same zoom to the floor's middle room (v1.3.2, Damiza's PR #19) | the floor is re-framed |
 
 One helper, `floorsOf(zone, da)` in GenieMapView, answers "which floors, in what order" for the chips and for opening a map, so the two can't disagree. Your own floor is still centred on you when you switch to it.
 
@@ -5812,6 +5873,9 @@ State owned by MapPanel (passed as props to sub-views):
 - `genieProgress: { loaded: number; total: number } | null`
 - `currentRoom: LichRoom | undefined`
 
+
+Text sizes in map-panel.css follow the game font: since v1.3.2 (B457) every font size is `calc(var(--panel-font-size, var(--game-font-size)) * N/12)`, the same size at the default 12 px, so the search notice, the location-unknown panel, the loading/error prose and the tooltip (whose width is in em too) follow Font Size, Large Print and the panel's A−/A+.
+
 #### CSS Classes (map-panel.css)
 
 - `.map-panel` / `.map-panel--large` — outer container
@@ -6365,7 +6429,7 @@ Diff is line-by-line, unified format, with red/green coloring using `--color-dan
 **IPC handlers:**
 - `lich:list-profiles` — lists `*.yaml` files in `{LichDir}/scripts/profiles/`
 - `lich:read-profile` — returns raw YAML string for a given filename (already exists from Release B)
-- `lich:write-profile` (`write-lich-profile`) — writes the string to the given filename, after a path guard that keeps it inside `scripts/profiles/`. **Corrected v0.21.1:** this said main validates the YAML first, and the paragraph above says the write is atomic; neither is true today — it is a plain `writeFileSync` (B621). The only YAML check is the editor's **Validate** button, which reads with YAML 1.1 plus merge keys, as Lich (Ruby/Psych) does (pitfall #201: js-yaml 5's default schema flagged four real dr-scripts profiles).
+- `lich:write-profile` (`write-lich-profile`) — writes the string to the given filename, after a path guard that keeps it inside `scripts/profiles/`. **Since v1.3.2 (B621)** main parses the text first with the same schema the editor's **Validate** button uses (YAML 1.1 plus merge keys, as Lich's Ruby/Psych reads it; pitfall #201) and `json: true`, so a repeated key keeps the last value as Ruby does. A YAML error is refused with its first line and nothing is written; an unknown Ruby tag (`!ruby/object:…`) is not an error, since only Ruby can read it. The write is atomic (`writeFileAtomic`). Until v1.3.2 it was a plain in-place `writeFileSync` with no check (v0.21.1 corrected this paragraph, which had claimed both).
 
 **No schema enforcement** — Lichborne writes exactly what the user typed. It does not validate against script schemas. If the user breaks their training_list, that is their problem. The diff view is the safety net.
 
@@ -7834,6 +7898,8 @@ disagree), with **find-or-create**: a tab-only experience mints a CLOSED instanc
 `defaultRect` purely as the prefs record (open: false — the shelf/layer ignore it until opened).
 Font sizing stays the panel's own F31 A+/A− (unchanged). The popover closes on tab switch.
 
+**Portaled since v1.3.2 (B425).** Both hostings drew the list INSIDE the window or panel, which clip their overflow, so in a strip-height window (a one-row Spell Monitor) it had a few pixels for eleven options. `ExpOptionsPopover` now portals it to the page and places it against the ⚙ in the viewport: above the button when the whole list fits there or there is more room above, else below, capped to the room on that side and scrolling past it (pitfall #109), right-aligned to the button, re-placed on a window resize. It sits at z 500 with the other game-area popovers (pitfall #118(d)). The hosts keep their own open state and outside-click / Esc closing (DOM `contains` works across a portal), and a right-click in the list is stopped so it can't reach the host window's Close menu (pitfall #164).
+
 ### 34.7 Theming, accessibility & guardrails
 
 The standing law applies in full: every color a `--exp-*`/`--hud-*` var cascading from general vars
@@ -8809,12 +8875,27 @@ across a full day.
      (Sekmeht: the LOOK at login can tell): the change lines ("…mental tug from the black moon
      Katamba…", "…now covered in fur and powerfully muscled…" on; "…your fur begins to fall out
      in clumps…", "…vulnerable without your claws." off), read always since they send nothing,
-     plus a LOOK at yourself (fur named → moonskin, skin named → human form). The fur colour is
+     plus a LOOK at yourself (a coat or fur named → moonskin, skin named → human form). The game
+     says COAT in moonskin (B684, captured 2026-12-18): `a grey and white coat` = grey fur with
+     white markings (`furMark`), and `… coat with grey masking` adds the face masking (`furMask`),
+     the Character Manager's three moonskin colour tables. A coat is always described whole, so
+     a newer coat reading drops any stored markings and masking it doesn't name. The fur colour is
      `DollLooks.fur`, separate from `skin`, because the Character Manager gives a Rakash both
      (its "Rakash (Moonskin Fur)" table pairs each fur with a skin, and Shifting changes them
      apart); until a moonskin LOOK names it, the race's own colour. Not stored: it lasts about
-     27 hours and the quiet LOOK reads it again each login. Unverified: how a moonskin LOOK
-     reads (no capture yet). Markings and face shape (Character Manager) aren't drawn.
+     27 hours and the quiet LOOK reads it again each login. Markings paint the ruff and the
+     tail's tip, the masking the snout (the markings there when no masking is named), through two
+     shades, `mark` and `mask`, which fall back to the paler fur when a LOOK names neither (no new
+     material, so every "bare skin" check still sees those pixels). The face was redrawn after
+     Sekmeht said it read as a hamster (2026-12-18): wide triangular ears dark inside, cheek fur
+     hanging in spikes (round bumps read as whiskers), a snout with a chin below the jaw, a black
+     wolf's nose (its own baked material, `nose`) running down into a one-row snarl with a fang
+     at each side set between dark pixels, with a one-pixel shine on the nose so it reads on a
+     black coat, an angry brow, and no fur stripes below it. A coat word can mean another colour
+     than the same skin word ("black" skin is brown), so `FUR_COLORS` overrides it for coats; every
+     Character Manager fur, marking and masking was drawn and parsed (piebald and tri-color are
+     patterns and keep the race's colour). Face shape
+     (Character Manager) and tail shape (`slender`, `thick`) aren't read.
      "Rakash (moonskin)" is also an entry in the body list, so anyone can see the form.
    - **Facial hair** (Sekmeht, 2026-12-11). A LOOK at yourself sets the beard (none, short, long,
      goatee; sparse when "patchy/sparse/thin") and the mustache (none, thin, full, or drooping
@@ -8854,6 +8935,14 @@ across a full day.
        radial pool of light behind the stage, also from the theme.
      - *Marks.* Darker cuts and brighter blood so they read on a red-tinted limb; scars a pale
        pink, not white (white read as glare).
+     - *Finishing details (v1.3.2, Sekmeht: "polish them up", 2026-12-18).* Laces down each boot
+       and a shine on the toe (front), a thumb parted from the fingers and a line between the
+       fingers, the tunic gathered by the belt and pleated below it (both views), a catchlight
+       in eyes two or more pixels wide, and a softer collar (dark, not deepest: it read as a
+       choker). Tried and dropped, because at this size they read as specks: knee highlights and
+       fabric bunching on the trousers (they looked like holes), laces at the collar (didn't
+       show), and a catchlight on one-pixel eyes (it lit half the eye and read as grey eyes
+       looking down). Still shade only, so rims and wound marks are unchanged (`rim.ts`).
      Judged on `tmp-injury-doll/shot/` close-ups (`zoom.ps1`, `-Big`), dark and Classic Light,
      against copies of the old sheets in `shot/before/`; `ascii.ts` prints a view's pixels by
      material and shade for details too small to see in a screenshot.
@@ -9328,8 +9417,9 @@ across a full day.
      again, in the same place (Sekmeht, 2026-12-08, once the doll read HEALTH itself on open). The
      corner (`.idoll-top`, label over button) is always rendered, one line each (it reads
      "No update yet" before anything has), and the bar under the figure is one line, so a reply can't resize the
-     stage. Turned on, the list is a FIXED two rows that scroll, so the figure is
-     the same size with two wounds or twenty. Known loss with the list off: a part with no place on the figure
+     stage. Turned on, the list is one row that grows to two when its chips wrap, then scrolls, so the
+     figure is the same size with two wounds or twenty and moves at most once, when a second row first
+     appears (B683, v1.3.2: a FIXED two rows, as it shipped, left an empty row under "No wounds."). Known loss with the list off: a part with no place on the figure
      (skin) is named only by the list. **No slash command, by design** (§34.6).
    - **"Updated by" (Sekmeht, 2026-12-07).** Top right, above Refresh: what last
      updated the injuries (`Injuries XML`, `HEALTH`, `LOOK`, `HEALME` or `Tending`) and how long ago (`formatAgo`, shared with the Spell Monitor). GameWindow keeps
@@ -10067,6 +10157,15 @@ swept**, because macOS rendering cannot be verified from here and no Mac tester
 has raised it — one screenshot of the Lich Setup button decides whether the
 sweep is worth doing. See pitfall #125.
 
+**Resolved v1.3.2 (B410) without a per-glyph sweep:** `html { font-variant-emoji:
+unicode }` in global.css draws every character in its Unicode default
+presentation, so text-default symbols stay text and emoji-default ones stay
+colour; an explicit U+FE0E / U+FE0F still wins. Chrome has supported the
+property since 131. Measured in Electron 45 on Windows (`tmp-glyphs/`): the 48
+glyphs the app uses draw pixel-identical with and without it, and
+`font-variant-emoji: emoji` does change ⚙ (the control), so the property is
+live. Native `title` tooltips are drawn by the OS and aren't covered.
+
 
 ### 41.1 Stance
 
@@ -10352,6 +10451,7 @@ The v0.18.0 tokens unified the *surface* of a dialog. The v0.19.7 UI/UX audit (B
 Four pieces of shared machinery replace them. A fifth, the shared number field, joined in v0.20.4 (§53.3).
 
 **1. Control classes: [ui.css](../src/renderer/styles/ui.css).**
+- **Labels, buttons and previews, unified (B456, v1.3.2).** A dialog's section or field label is `ui-section-label`: a private label class composes with it and keeps only its layout (margins, display, a sticky band). A label that wraps its field (`.wiz-label`, `.login-form label`) reads the tokens instead (`--modal-label-size`, `--ui-label-spacing`, `--ui-label-color`) and keeps normal weight, so checkbox text stays plain. The colour is measured, not picked: `--ui-label-color` is 60% `--text-secondary` into `--text-dim`, 4.16:1 or better on all 21 themes at about half of body-text contrast (`--text-dim` alone fell to 2.5:1 on the light themes, `--text-muted` to 2.3:1 on Thief). Out of scope by the same rule as menus: badges, chips, table headers, Settings' tinted section band, the launcher's band headers, and the em-sized game-area labels, which scale with the game font. Buttons in the connect dialogs and the Quit confirm are `ui-btn` / `--primary` / `--danger`. Previews show the game window's background and the game text size (the Contacts template preview composes with `ui-preview`); empty rule lists are `ui-empty`; every search box's clear button is `.sidebar-search-clear` with ✕; a red path-status mark is ✗ (a status), never the close ✕.
 - **Controls:** `ui-btn` (plus `--primary`, `--danger` and `--ghost`, each combinable with `--sm`), `ui-close`, `ui-field` (plus `--code`), `ui-tabs` / `ui-tab`, `ui-section-label`, `ui-hint` and `ui-empty`.
 - **Menus (v0.19.8):** `ui-menu` (the popover box) and `ui-menu-item` (the row) plus `--on` / `--baseline` / `--nowrap` and the `ui-menu-mark` ✓ gutter. **Membership is decided by rem-vs-em, not by looks.** A menu opened from a DIALOG is rem-sized app chrome and takes these — the convertible set turned out to be exactly the z-450 dialog-popover tier (GroupPicker, the Macros "$" picker, ColorField, the Automations ⋯). A menu opened from GAME-AREA chrome must scale with Settings → Font Size (Principle #9, pitfall #45) and must NOT: `.app-bar-more-item`, `.ctx-menu-item`, `.ms-item`, `.panel-add-item`, `.exp-picker-option` and the slash palette are em-sized, and `.panel-add-item` was converted rem→em as a *bug fix* (B290). **Hosts COMPOSE rather than replace** (`class="ui-menu-item gp-menu-item"`): two of the four query their own class for ↑/↓ roving focus and one styles its children through `.ma-var-item code` / `span`, so swapping the class out would silently kill keyboard navigation and child styling. Two differences were normalised rather than preserved, both unexplained drift: the hover moved to `--modal-ctl-hover` (translucent, correct on a dialog surface) from `--bg-hover` (an opaque per-theme hex meant for the app background), and two menus' `--bg-base` surface moved to `--bg-raised`.
 - **Dialog skeleton:** `ui-modal-backdrop` → `ui-modal` → `ui-modal-head` / `ui-modal-title` → *(optional sub-bar — §43.8)* → `ui-modal-body` → `ui-modal-foot`.
@@ -10401,6 +10501,11 @@ Four pieces of shared machinery replace them. A fifth, the shared number field, 
 | Tooltips | A tooltip adds a fact the control doesn't already show and never repeats the label (UX #8). |
 | Confirms | `confirmDelete` titles read "Delete *kind*?", with a **Delete** button. The inline form asks "Delete this *kind*?". |
 | Context menus | Content actions come first (Copy, Modify Text ▸, Trigger ▸, Show in Log), then a divider and the view toggles (Timestamps), then a divider, **Clear**, and **Close** last. In launcher menus the destructive items go last, after a divider. |
+
+**Three gaps closed in v1.3.2.**
+- **One dialog at a time from the native menu (B454).** Dialogs sit on different tiers and nothing makes them exclusive. The app bar is covered by every dialog's backdrop, but the native menu is not, so View / Tools could open a second dialog UNDER the one on screen, where nothing seemed to happen and Esc then closed the hidden one. GameWindow's `runSessionActionRef` now refuses to OPEN a dialog while `anyDialogOpen()` is true and shows a toast ("Close the open window first, then choose this again."); a menu item can still close its own dialog.
+- **Menus the keyboard can use (B455).** GroupPicker and ModeSwitcher move focus into their menu when it opens, move with ↑/↓/Home/End, and give focus back to their button on Esc or a pick ([menuFocus.ts](../src/renderer/utils/menuFocus.ts): `useFocusMenuOnOpen`, `menuArrowKeys`, `returnFocus`, which only acts when focus was left on nothing). A context-menu submenu opens on click, Enter, Space or → with focus in its first row, and ← in it goes back to the parent row (`aria-haspopup`, `aria-expanded`). The Lich Map search: Enter opens the first result, ↓ moves into the results, ↑/↓ moves between them, Enter or Space opens one, and Esc clears the text (and lets Esc through when it is already empty).
+- **Transfer lists only what a bundle carries (B458).** `presentCategories` drops a category whose count is 0, so a key holding an empty list (deleting your last mute writes `[]`) no longer shows as "Mutes 0".
 
 ### 43.8 Header row structure — when a dialog earns a sub-bar (v0.19.8)
 
@@ -11093,6 +11198,12 @@ Four rules the table encodes:
   shell's shared 1 Hz clock; the app-bar badge deliberately counts push-driven
   problems only, because a badge that lights for a deliberately-parked character
   is one you learn to ignore.
+- **Only the game's main-window text counts (B304, v1.3.2, Sekmeht).**
+  `noteInbound` counts the lines in a batch's `newMain` minus those another
+  stream spilled there (`STREAM_FALLBACK`, when no panel shows the stream),
+  tracked by id (`spilledIds`). Before this, thoughts or LNet with no panel open
+  counted and the same chatter with a panel didn't, so the better the layout, the
+  more "idle" a character read. Chat channels now never count.
 
 ### 47.5 Statistics
 
@@ -12024,17 +12135,18 @@ The compass (§5.7, "Floating Compass") was one fixed design. v0.20.1 gives it s
 
 ### 50.3 The Tableau person menu (F127)
 
-Right-clicking a player in the Living Tableau opens a menu:
+Right-clicking a player in the Living Tableau opens a menu, in the game-text player menu's order (§55.5; v1.3.2, Sekmeht: who they are first, then a divider, then the game's actions):
 
+- **View contact card** for a contact, or **Add as a contact** for anyone else, in the same slot (named "Contact card", then briefly "View contact", until 2026-10-29) — this used to be the left-click; it moved here so a person has one interaction surface (Sekmeht: *"each person in the living tableau only has a right-click option… then we can add more options as time goes"*). **Edit contact** and **Delete contact…** were here until v1.3.2 and were removed: both are on the card.
+- **Profile *Name*** (v1.3.2, DragonRealms) → sends `profile Name` (through `onCommand`, echoed and logged); a reply for a contact fills their card (§57.5). Shown for anyone, because PROFILE works at a distance. `ExperienceProps.canProfile` gates it (GemStone's verb is unverified).
 - **Say to *Name*…** → `say @Name ` in the command bar.
 - **Whisper to *Name*…** → `whisper Name `.
-- **View contact card** (for a contact, under a divider; named "Contact card", then briefly "View contact", until 2026-10-29, renamed to match the game-text player menu) — this used to be the left-click; it moved here so a person has one interaction surface (Sekmeht: *"each person in the living tableau only has a right-click option… then we can add more options as time goes"*).
 
-- **Touch *Name*** (v0.20.4, Sekmeht) — at the top, above a divider, for EMPATHS only, and only for someone in the room. Sends `touch Name`, which starts an empath's healing. Unlike Say/Whisper it is SENT (through `onCommand`, echoed and logged like Look), because touching is the whole action. The guild comes in as the new `ExperienceProps.guild`: GameWindow's `characterGuild`, from the character's own `info` sheet (`detectedGuild`, the same line Lich's `DRStats.guild` is parsed from — DRStats itself lives in Lich's memory and isn't readable by a front end) else Edit Profile's Guild field. Unknown guild → no item. No slash command, like the rest of this menu.
+- **Touch *Name*** (v0.20.4, Sekmeht) — first of the game's actions (below the contact item and Profile since v1.3.2), above its own divider, for EMPATHS only, and only for someone in the room. Sends `touch Name`, which starts an empath's healing. Unlike Say/Whisper it is SENT (through `onCommand`, echoed and logged like Look), because touching is the whole action. The guild comes in as the new `ExperienceProps.guild`: GameWindow's `characterGuild`, from the character's own `info` sheet (`detectedGuild`, the same line Lich's `DRStats.guild` is parsed from — DRStats itself lives in Lich's memory and isn't readable by a front end) else Edit Profile's Guild field. Unknown guild → no item. No slash command, like the rest of this menu.
 
 A plain left-click does nothing; the cursor is the context-menu cursor and the tooltip says "right-click for options". From the keyboard, Tab reaches a figure and Enter opens the same menu with focus on its first item (`ContextMenu`'s new opt-in `focusFirst`). The menu closes when the Tableau stops being the active character's (it is portaled to `<body>` and would otherwise float over the next character).
 
-**Nothing is sent.** The items only TYPE into the command bar, caret at the end, for the player to finish and press Enter; `GameWindow.directTo` writes `setCommand` + `commandRef`, leaves history browsing, and focuses through `focusCommandInput`.
+**Say to and Whisper to send nothing.** They only TYPE into the command bar, caret at the end, for the player to finish and press Enter; `GameWindow.directTo` writes `setCommand` + `commandRef`, leaves history browsing, and focuses through `focusCommandInput`.
 
 **The syntax is DR's own.** From the in-game `SAY` help (captured by Sekmeht): `SAY @PERSON message`; `SAY /EMOTE @PERSON message` and `SAY @PERSON /EMOTE message` both work; `SAY`, `'` and `"` are interchangeable. Whisper is `whisper PERSON message`. Knowledge.md records it.
 
@@ -12663,7 +12775,7 @@ Needed whatever else is decided, because Attach and `--frostbite` users get the 
 **Built (2026-10-16).**
 
 - **Every linked name is clickable:** in the main window, every stream panel (docked or floating) and the Room panel. A left-click opens that name's menu. A right-click puts it above the usual text menu (Modify Text ▸ / Trigger ▸ / Show in Log).
-- **What is excluded:** a click that ends a text selection, and a click on something with its own click (a `<d cmd>` command link, a web link). **The game's actions come first for every player name (Sekmeht, 2026-10-29: "the default behavior from the game trumps everything").** A contact's name that carries a link opens the link menu; on a session receiving the rich stream (`richStreamSeenRef`), a contact's name WITHOUT a link (DR's arrival/departure lines, "Paff goes out.") opens the same player menu, with Look by name (`handleContactClick` → `buildPlayerMenu`). On the legacy stream a contact's name opens the card, as before.
+- **What is excluded:** a click that ends a text selection, and a click on something with its own click (a `<d cmd>` command link, a web link). **Who they are comes first for every player name (v1.3.2, Sekmeht), then the game's actions** (from 2026-10-29 until v1.3.2 the game's actions led: "the default behavior from the game trumps everything"). A contact's name that carries a link opens the link menu; on a session receiving the rich stream (`richStreamSeenRef`), a contact's name WITHOUT a link (DR's arrival/departure lines, "Paff goes out.") opens the same player menu, with Look by name (`handleContactClick` → `buildPlayerMenu`). On the legacy stream a contact's name opens the card, as before.
 - **[gameLinks.ts](../src/renderer/gameLinks.ts) owns it:**
   - `linkDataAttrs` puts `data-exist` / `data-noun` / `data-link` / `data-bold` on the rendered element: on `renderSegment`'s element, or on `renderSegmentFull`'s wrapper when a highlight or contact splits the segment. The split runs inside drop the link, so a menu never shows half a name.
   - `linkAtElement` reads the link back from the element under a click.
@@ -12671,7 +12783,7 @@ Needed whatever else is decided, because Attach and `--frostbite` users get the 
 - **How a link is classified:**
   - **A bold link with a small negative id is a creature (2026-11-01).** An Empath's `perc` listed `Guildleader Salvur` with exist `-30311`, bold: a named NPC, not a fixed feature. `linkKind` now checks bold before calling a small negative id a feature; ids of 10,000,000 or more stay players. One sample, so still INFERRED.
   - **The id decides, and the thresholds are INFERRED (B547)** from lich-5 origin/main 89fa0fd7's `spec/fixtures` MANIFEST ("a player's exist id is -1 plus the 7-digit zero-padded playerID") and the DR fixtures: `-851` an ebony door, `-11031`/`-11032` the moons from `look sky`, `-23767` a crack in an ice wall, `-42998` a steep trail, `-42696` a "globe of lightning" in combat text, `61479` a signpost, `34336` "construction around the base of the tree", `198582900`/`196503075` instanced items. So `linkKind`: a NEGATIVE id with |id| ≥ 10,000,000 (`PLAYER_ID_MIN`) is a **player**; any other negative id, and any positive id under seven digits, is a **feature**; a bold positive id is a **creature**; a positive id of seven or more digits is an **object** (B603: the fixtures' items have nine digits, but real sessions have eight, 4,460 distinct ids in four 2026-11-01 captures, while their fixed features have five or six). Before this every negative id was a player, so a door offered "Add as a contact" named "door". A wrong guess costs a Get on a signpost (refused) or a Look-only menu on an item; revisit when a capture contradicts it.
-  - a **player**: Touch (an empath only) and Look only when the person is PRESENT — always for a LINKED name (the game put them in a line we are reading), and for an UNLINKED contact's name (a thought, an LNet line) only when the room's player list has them (`buildPlayerMenu`'s `present` option, B554, the Tableau's rule); Say to… / Whisper to… (typed, `directTo`) always; then below a divider **View contact card**, **Edit contact** (opens Contacts on them) and **Delete contact…** (asks first, `confirmDelete`) for a contact, or **Add as a contact** (anyone else: a new contact with no template, whose card then opens so Edit contact is one click away). The Tableau's person menu offers the same contact items (B553). Every contact write goes through GameWindow's `commitContacts` (B545) and every name check through `sameContactName` (B546);
+  - a **player** (order since v1.3.2, Sekmeht): first **View contact card** for a contact or **Add as a contact** for anyone else (a new contact with no template, whose card then opens), then **Profile *Name*** (DragonRealms, `GameLinkActions.canProfile`; sent by name, at any distance; §57.5), a divider, then the game's actions: Touch (an empath only) and Look only when the person is PRESENT — always for a LINKED name (the game put them in a line we are reading), and for an UNLINKED contact's name (a thought, an LNet line) only when the room's player list has them (`buildPlayerMenu`'s `present` option, B554, the Tableau's rule); Say to… / Whisper to… (typed, `directTo`) always; and Look up on the wiki. **Edit contact** and **Delete contact…** were in this menu until v1.3.2 and were removed (Sekmeht: the card has Edit, and the Contacts editor Delete). The menu never ends on a divider. The Tableau's person menu builds the same order (B553). Every contact write goes through GameWindow's `commitContacts` (B545) and every name check through `sameContactName` (B546). Harnesses: `tmp-v0210-rich/playermenu.ts` (8) and `links.tsx` (31);
   - a **feature**: Look;
   - a **creature**: Look, Face;
   - an **object**: Look, Get.
@@ -12783,7 +12895,7 @@ The golden run now covers all 24 fixtures (`golden-eol.ts`, baseline `golden-v02
 - **Direct connections stay legacy.** Switching them means sending DR's exact Saga string (§55.6, lich-5 #1858), and whether the proxied path's two `<c>` ready lines are also needed is unverified. Left for a later version.
 - **Knowing what you got.** The parser emits `{ type: 'rich-stream' }` once, at the first `<room>` block or `<a exist>` link (`richAnnounced`, re-armed by `reset()`). It is snapshotted for the replay (`snapshotKey`), so a window that takes a session over still knows. GameWindow keeps it in `richStreamSeenRef` (cleared on a reconnect-in-place) for `/richstream`.
 - **Lich Setup** shows, under the select, the mode's one-sentence explanation (`richStreamModeText`, shared with `/richstream`) and whether the configured install supports it (`discover-lich-paths` gained `richStreamSupported`).
-- **Slash (Principle #11):** `/richstream` (alias `/saga`): bare = the setting plus what this session is receiving; `/richstream auto|on|off|default` sets it, from the next connect or a MANUAL Reconnect — an automatic re-attach keeps the setting it connected with (`Session.attachRich` is captured at LOGIN_ATTACH; B556, open).
+- **Slash (Principle #11):** `/richstream` (alias `/saga`): bare = the setting plus what this session is receiving; `/richstream auto|on|off|default` sets it, from the next connect, a manual Reconnect, or an attached session's next automatic re-attach (B556, v1.3.2: `saveAdvanced` sends the effective setting to main through `session:set-rich-stream`, which updates `Session.attachRich` on every attached session; before that, `attachRich` was captured once at LOGIN_ATTACH and every automatic re-attach reused it).
 
 **What changes for a player on the rich stream** (§55.5 is the detail): names in game text become clickable; linked creatures are bold in action and combat lines, as the game now sends them; rosters pair by id. FLAG DESCRIPTION is handled by Lichborne on EITHER stream since B548 (§55.4), so Lich's `;display descflag` is not needed on Legacy either. Room views, the compass, the maps, the Room panel and every rule type look and match as before.
 
@@ -12905,7 +13017,7 @@ Planned in PR #7 and built in the order at the end (§56.7.4): the filter in #7,
 **Decisions (Sekmeht, 2026-11-02):**
 - A character's Lich install is chosen per game AND per character, layered as in 56.7.1.
 - The same-name fix (56.7.3) ships in the same stack, as its last PR (#10).
-- One character per account stays one IN TOTAL, across both games. `planReconnect` keeps keying on the account alone, deliberately: an account has one character on at a time across DR and GS4. **This is Simutronics' rule, verified** (Horibu, 2026-11-03, answering the review of #4): an account can have only one character logged in at a time, whichever game it is in, so the same-account guards (Team Login, the background connect, Reconnect Last, the conflict modal) are right to ignore the game.
+- One character per account stays one IN TOTAL, across both games. `planReconnect` keeps keying on the account alone, deliberately: an account has one character on at a time across DR and GS4. **This is Simutronics' rule, verified** (Horibu, 2026-11-03, answering the review of #4): an account can have only one character logged in at a time, whichever game it is in, so the same-account guards (Team Login, the background connect, Reconnect Last, the conflict modal) are right to ignore the game. **Who is already on is a different question, and it takes the game into account (B442, v1.3.2):** `planReconnect` compares profile keys (`Name@SHARD`, from `ReconnectPick.profile`/`key` and `ReconnectLive.game`/`key`), so DR Sekmeht being online no longer makes Reconnect Last or a team skip GS4 Sekmeht. A live entry with no game falls back to the name. The account check then still allows only one of them.
 - The login screen gets an **All / DR / GS** filter (56.7.2).
 
 **What was there before the stack (read 2026-11-02; history, not current behaviour):**
@@ -13040,3 +13152,46 @@ The Overview cards keep their own compact percentage display; their options are 
 
 **Slash command (Principle #11):** `/vitals` reports the setting, and `/vitals text percent|numbers|name` sets it. Synonyms are accepted: `percentage`, `values`, `label`, `none`.
 
+## 57. The game wikis: Look up, and contacts' character pages (v1.3.2)
+
+Sekmeht, 2026-12-20: "how could we incorporate Simutronics's Elanthipedia into Lichborne?", then "there's a version for DragonRealms and Gemstone", then "if you have a contact for sekmeht it checks their profile and imports information into it", then "Lets do it all! I really want to give some good gemstone release". A DragonRealms character uses **Elanthipedia** (https://elanthipedia.play.net/Main_Page), a GemStone character the **GemStone IV Wiki** (https://gswiki.play.net/Elanthia): `WIKIS` / `wikiFor(gameCode)` in [wikis.ts](../src/shared/wikis.ts). Never hardcode one wiki. Verified facts (APIs, templates, categories, licences): Knowledge.md, "The game wikis".
+
+### 57.1 What it does
+- **Look up** on every clickable name: a creature, item or feature's game-link menu, a person's menu (game text, Room panel, Overview cards, the Tableau's person menu), and a plain word's right-click menu in the game window and every stream panel (a direct connection has no game links). `/wiki <words>` (aliases `/elanthipedia`, `/gswiki`) does the same from the command bar.
+- **Contacts** read their character page: **Check <wiki>** on a contact, **Check all on <wiki>** in Contacts (one request per 50 contacts), `/contact wiki "Name"` / `/contact wiki`, and automatically once when a contact is added (game-text menu, Tableau, Contacts' + New, `/contact add`). A check fills the contact's Race, Gender, Guild, Instance and Status dropdowns; the card shows one identity line from those fields ("Gor'Tog Barbarian · Circle 150"; until v1.3.2 it was the page's "Gor'Tog Barbarian · Prime · Active") with the page link in its footer, and the Contacts editor shows the page's other fields, when it was edited and when it was checked (§57.5).
+- **GemStone contacts got their own words:** the Guild field is **Profession** with GemStone's ten professions, and Circle reads **Level** (editor, card, `/contact add guild=`). The list moved to [professions.ts](../src/renderer/professions.ts) so Edit Profile and Contacts share it. Savant is on the wiki but marked not yet implemented, so it is left out.
+
+### 57.2 How a name becomes a page
+- **Things** (`thingTitles`): the name without its article, its singular, then the HEAD of the name trimmed word by word ("red bear orc raider" → "orc raider"), each tried as an article and, on Elanthipedia, as `Item:`, `Weapon:`, `Armor:` and `Shield:` (items are titled by their short description). Only the part before the description ("… accented with …") is trimmed: trimming the whole name turned "headband arrayed with a grimwood centaur" into "centaur". All candidates go in ONE `titles=` query (≤ 50); the first that exists wins. Measured on 828 names from Sekmeht's captures: 50% have their own page, 70% (89% of what is seen) once trimmed. GemStone: 97% of Lich's 627 creatures have a page, but few items do (search does the rest).
+- **People** (`personTitles`, `readPerson`): Elanthipedia titles a character by name (`{{PC}}` or the deprecated `{{Player character}}`, both in use: 17 and 15 of Sekmeht's contacts); GemStone by name or "Name (prime)" (`{{characterprofile}}`, a roleplay profile). A page counts only when it is in a player-character category AND its instance (template field, category, or GemStone's title suffix) matches the character asking: the same name can be two people on Prime and Platinum. `wikiInstance` maps DR/DRT → Prime, DRX → Platinum, DRF → Fallen, GS3/GST → Prime, GSF → Shattered.
+- **Names are cleaned before they become titles** (`norm` in wikis.ts): `| # < > [ ] { }` become spaces. A page title can't hold them, and `|` is the API's separator, so a name containing one asked for two pages (B687: "Gem pouch|Rat" matched Rat).
+- **The answer is always something to open** (`WikiLookup`): the page (`exact`), a shorter name's page (`closest`, with a toast naming it and a click to search the full name instead), or the wiki's search (`search`). Offline, the search URL opens and a toast says the wiki couldn't be reached.
+
+### 57.3 Rules (someone else's servers; many characters)
+- **Only when the player asks.** No background requests and no crawl. The title crawl (`tmp-wiki-index/crawl.mjs`, 343 + 68 requests) was a one-off measurement; a full local index was considered and declined (15–20 MB in main, and the titles include Simutronics' item text). The live check agreed with the index on 79 of 80 names and was the stricter (MediaWiki ignores case only on the first letter).
+- **One client in main for every window and character** ([wikiClient.ts](../src/main/wikiClient.ts), no electron import; main passes `net.fetch`): one request at a time, `GAP_MS` apart, `maxlag`, each request abandoned after 15 s (`TIMEOUT_MS`, B690: one hung request would otherwise stall every lookup behind it), answers remembered for six hours, at most 600 (an offline answer never is; Check all's answers go through the same limit), a name being looked up not asked twice. IPC `wiki:lookup`, `wiki:people`.
+- **Text only, never wiki HTML or images** in Lichborne: the template fields are read into plain text (`wikiPlain`), and pages open in the browser through `openUrl` (pitfall #185). Portraits on character pages are player-commissioned art.
+- **Licences** differ (Elanthipedia CC BY-SA 3.0+; the GemStone wiki copyright Simutronics unless marked), so nothing from either wiki is shipped; lookups are live.
+- **Contacts: the page fills the contact's dropdowns; a value the player changed stays theirs** (v1.3.2, Sekmeht: "contacts should have these for available dropdowns, then Elanthipedia just imports the data into them"; §57.5). `contact.wiki` (`ContactWiki`: the page read or "none found", `checkedAt`) is kept as before. A check fills Race, Gender, Guild, Instance and Status when the contact's own value is blank (or "Unknown"), or still holds what the PREVIOUS check said, so a page's update (Active → Retired) comes through; a value the player picked themselves is kept (`applyWikiResult`). Guild still takes only a value on the game's own list; the others take a list match by letters (`matchOption`: "gor'tog" is "Gor'Tog"), else the page's own words. Circle and Notes are never touched. Every write goes through the usual contact commit (GameWindow's `commitContacts`, or Contacts' read-modify-write), and ContactsPanel's `withLiveTracking` keeps a check that landed while a contact was open. Renaming a contact drops its `wiki` (it described the old name) and checks the new name if the old one had been checked (B689). Optional field: older contacts load unchanged; it rides the profile and Transfer's Contacts category.
+- **Privacy:** checking sends the name(s) to the game's wiki; the Check buttons' tooltips say so.
+
+### 57.4 Surfaces and plumbing
+- `buildLinkMenu` / `buildPlayerMenu` (gameLinks.ts) take `lookup` + `wikiName` in their actions, so every link surface has it. Plain-text menus and the Tableau read **`WikiLookupContext`**, one stable value per session (GameWindow memoises it on the game), so memoised stream panels don't re-render and no prop was threaded through PanelFrame (B193).
+- `buildTextMenu` adds `Look up "word" on <wiki>` after Show in Log.
+- Slash: `/wiki` uses a new `rest` flag on the last argument (`SlashArgSpec.rest`), so several words need no quotes. `/contact wiki` reports its outcome when it lands (the `/simucoin` shape); it picks contacts from STORAGE because `/contact add` saves and asks before React re-renders. The same timing applies to adding a contact from a right-click: GameWindow's `checkNewContactWiki` takes the new contact object, because it runs before the re-render that would put the contact in `contactsRef` (B688).
+- Harnesses (machine-local, `tmp-wiki-index/`): `parse.ts` (16, live pages), `client.ts` (15, both live wikis, offline, a hung wiki, a 700-name Check all), `renderer.ts` (17: contact checks, guild lists, slash), `both.mjs` / `people.mjs` / `contacts.mjs` (the measurements).
+
+### 57.5 Contact fields, the card and PROFILE (v1.3.2)
+
+Sekmeht, on the card: *"The Elanthipedia information does make the contact card pretty hard to read … Saying a Barbarian, then Barbarian again isn't very helpful."* Then: *"contacts should have these for available dropdowns, then Elanthipedia just imports the data into them … Race, Gender, Guild, Instance, Status … Then what's not in Elanthipedia is Circle and the notes."* Then PROFILE: *"it could help gather Spouse, Roleplay Stance and PVP Stance too."*
+
+- **The fields** (`Contact`, all optional, absent = not known, so older contacts load unchanged and ride the profile and Transfer's Contacts category as they are): `race`, `gender`, `instance`, `status` (dropdowns, beside the existing `guild`; `contactFieldOptions(gameCode)`), and `spouse`, `roleplay`, `pvp`, `profileAt` (read-only, from PROFILE). Lists: DragonRealms' eleven races (the doll's), GemStone's thirteen (the GemStone IV Wiki's playable list, checked 2026-12-20), Male / Female, Prime / Platinum / Fallen (GemStone: Shattered), Active / Dead / Retired. A stored value outside a list stays selectable (`ContactSelect`). The GemStone wiki's profile template has no gender or status field, so on GemStone those two are the player's to set.
+- **The editor** (Contacts): Race | Gender, Guild | Circle, Instance | Status, then **From PROFILE** (DragonRealms: Spouse, Roleplay, PvP, "read <date>" and a Profile button), last seen and the counters, then **From Elanthipedia** with only the page's OTHER fields (`wikiExtraFields`: Relatives; GemStone's culture, hometown, …), its date, Check again and Open the page.
+- **The card** (`ContactPopover`): ONE identity line from the contact's own fields (`contactIdentity`: race and guild once, the circle, the instance only when it isn't yours), Dead / Retired after it in italics (Active is the normal state; `contactStatusNote`), every page field in its tooltip. Then labelled rows: Spouse and Stance ("Roleplay Medium · PvP Guarded") once PROFILE has been read, Last seen, Encounters, Time encountered (always, F34). Footer: **Wiki ↗** (it used to be the second identity line, cut off), **Profile**, **Edit contact**, one line (`white-space: nowrap`). Checked with the real component on dark and Classic Light (`tmp-contact-card/`, which also renders the editor).
+- **PROFILE** ([profileParse.ts](../src/renderer/profileParse.ts), pure; Knowledge.md, "PROFILE"). GameWindow feeds every main-window line to a `ProfileCapture` (only "Label:" lines, or any line while a reply is open, reach it; the prompt ends a reply; not on a replay, pitfall #60a; reset on a reconnect-in-place). A finished reply whose Name's first word is one of your contacts goes through `applyProfileReport` and the one contacts writer: the game's answer wins for every field it showed (Spouse and the stances always; Race, Guild and Circle when the player turned them on), and a field it didn't show is left alone. So the card's Profile button, the menus' Profile *Name*, and typing `profile Name` yourself all fill the contact. A reply that lands while the editor is open reaches the draft through `liveContacts` (Race, Guild and Circle only where the draft still holds its baseline, so an unsaved edit is kept). The reply's shape comes from two pasted replies and Elanthipedia's Profile_command page; no raw capture has one yet, so the reader is tolerant (any "Label:" line continues a reply; a second field on a line splits at a known label) and a block counts only when it has Spouse or a stance (the INFO sheet starts "Name: … Race: … Guild: …" and has neither). Harnesses: `tmp-v0210-rich/profile.ts` (16), and `profilescan.ts`, which runs every raw capture through the real parser and the reader (0 false replies over 55,412 main-window lines; 8% reach the reader).
+- **Why the PROFILE fields are read-only:** only the game knows them, and setting one in Lichborne wouldn't change what the game says. Elanthipedia lists their values (Spouse Uninterested / Single / Bonded / Bonded to… / No Info; Roleplay Heavy / Medium / Light / None; PvP Open / Guarded / Closed), shown verbatim as the game prints them.
+- **DragonRealms only:** `canProfile` (GameLinkActions, ExperienceProps) and the card's and editor's `onProfile` are set for a DR character, while connected. GemStone may well have PROFILE too; it is unverified, so it is off there.
+- **Slash:** `/contact add` takes `race=`, `gender=`, `instance=` and `status=`, each matched by letters against the game's list. No command for PROFILE: typing `profile Name` IS the command, and its reply is captured the same way.
+
+### 57.6 Not built yet
+The creature card (a creature page's fields, e.g. DR `{{Critter}}` caps, GemStone `{{Creature start2}}` level and areas) and "good for my ranks / level". Elanthipedia also runs Semantic MediaWiki (`action=ask` works), which could answer those directly.

@@ -54,18 +54,6 @@
 
 .sp-search-input:focus { border-color: var(--accent-dim); }
 
-.sp-search-clear {
-  background: transparent;
-  border: none;
-  color: var(--text-dim);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-  padding: 2px 4px;
-}
-
-.sp-search-clear:hover { color: var(--text-secondary); }
-
 /* Row holding the nav rail + the scrollable body. */
 .sp-content {
   flex: 1;
@@ -541,11 +529,6 @@
 }
 
 .sp-preview-label {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
   padding: 5px 10px;
   background: var(--bg-sunken);
   border-bottom: 1px solid var(--border);

@@ -61,21 +61,9 @@ export const GUILDS: { key: string; label: string }[] = [
   { key: 'warriormage', label: 'Warrior Mage' },
 ]
 
-// GemStone IV's professions (DESIGN §56.7.2). A GS4 profile keeps them in the
-// same `guild` field, and its level in `circle`; only the list and the labels
-// change. Alphabetical by label, like GUILDS.
-export const GS4_PROFESSIONS: { key: string; label: string }[] = [
-  { key: 'bard',     label: 'Bard'     },
-  { key: 'cleric',   label: 'Cleric'   },
-  { key: 'empath',   label: 'Empath'   },
-  { key: 'monk',     label: 'Monk'     },
-  { key: 'paladin',  label: 'Paladin'  },
-  { key: 'ranger',   label: 'Ranger'   },
-  { key: 'rogue',    label: 'Rogue'    },
-  { key: 'sorcerer', label: 'Sorcerer' },
-  { key: 'warrior',  label: 'Warrior'  },
-  { key: 'wizard',   label: 'Wizard'   },
-]
+// GemStone IV's professions live in professions.ts (shared with Contacts, v1.3.2).
+export { GS4_PROFESSIONS } from '../professions'
+import { GS4_PROFESSIONS } from '../professions'
 
 /** The guild list and field names for a character's game. */
 export function guildTerms(game: string | undefined) {

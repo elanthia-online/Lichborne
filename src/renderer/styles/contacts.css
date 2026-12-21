@@ -144,31 +144,18 @@
 
 .cp-field-row .cp-field { flex: 1; }
 
-.cp-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-}
-
 .cp-select { cursor: pointer; }
 
 /* The preview sits on the GAME background, so it shows the template as it
    will actually read in play. */
 .cp-tpl-preview {
-  /* Hugs its content instead of stretching the full row — a preview that is
-     mostly empty chip reads as a text field. */
-  align-self: start;
+  /* Composes with .ui-preview (the chrome) since B456; the game's text size,
+     not a pinned 0.85rem, so the sample reads as it will in play. */
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-top: 4px;
-  font-size: 0.85rem;
-  padding: 4px 8px;
-  background: var(--bg-app);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
+  font-size: var(--game-font-size);
 }
 
 .cp-tpl-preview-swatch {
@@ -196,6 +183,41 @@
 .cp-field--stats {
   margin-top: 2px;
 }
+
+/* v1.3.2: "From Elanthipedia / GemStone IV Wiki". The head row is the label,
+   when it was checked, and the check button; the fields are a two-column list
+   of label and value. Colours are the panel's own text vars (Principle #4). */
+.cp-wiki { display: flex; flex-direction: column; gap: 4px; }
+.cp-wiki-head { display: flex; align-items: center; gap: 8px; }
+.cp-wiki-head .cp-label { margin: 0; }
+.cp-wiki-when { flex: 1; font-size: 0.75rem; color: var(--text-muted); }
+.cp-wiki-none { font-size: 0.82rem; color: var(--text-secondary); line-height: 1.4; }
+.cp-wiki-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.cp-wiki-field { display: contents; }
+.cp-wiki-field dt { color: var(--text-muted); }
+.cp-wiki-field dd { margin: 0; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
+.cp-wiki-foot { display: flex; align-items: baseline; gap: 12px; font-size: 0.75rem; color: var(--text-muted); }
+.cp-wiki-link {
+  padding: 0;
+  font: inherit;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.cp-wiki-link:hover, .cp-wiki-link:focus-visible { text-decoration: underline; outline: none; }
+/* Check all, under + New contact, and what it found. */
+/* Wraps inside the sidebar rather than running past its edge (ui-btn is
+   nowrap; "Check all on Elanthipedia" outgrows the default width). */
+.cp-checkall { margin: 6px 10px 0; align-self: flex-start; max-width: calc(100% - 20px); white-space: normal; text-align: left; line-height: 1.25; }
+.cp-checkall-note { margin: 4px 10px 0; font-size: 0.75rem; color: var(--text-secondary); }
 
 .cp-stat-row {
   display: flex;

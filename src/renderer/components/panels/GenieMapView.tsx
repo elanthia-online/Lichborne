@@ -1557,7 +1557,35 @@ export default function GenieMapView({
     lastFitRef.current = key
     const onMyFloor = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.z === currentLevel
     // (A room asked for on another floor is still framed: showRoom.)
-    if (daFloors && sameMap && !onMyFloor && !pendingShowRef.current) return
+    if (daFloors && sameMap && !onMyFloor && !pendingShowRef.current) {
+      // Unless none of the new floor's rooms is on screen: then it would look
+      // empty, so slide (same zoom) to its middle room (Damiza, PR #19).
+      const svg = svgRef.current
+      const w = svg?.clientWidth ?? 0, h = svg?.clientHeight ?? 0
+      if (!w || !h || !visibleNodes.length) return
+      // Pure updater (no side effects: StrictMode runs it twice). The middle
+      // room is centreZoneKeepScale's choice, worked out here against `t`.
+      setTransform(t => {
+        const shown = visibleNodes.some(n => {
+          const sx = n.x * t.scale + t.x, sy = n.y * t.scale + t.y
+          return sx >= 0 && sx <= w && sy >= 0 && sy <= h
+        })
+        if (shown) return t
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+        for (const n of visibleNodes) {
+          if (n.x < minX) minX = n.x; if (n.x > maxX) maxX = n.x
+          if (n.y < minY) minY = n.y; if (n.y > maxY) maxY = n.y
+        }
+        const mx = (minX + maxX) / 2, my = (minY + maxY) / 2
+        let cx = mx, cy = my, best = Infinity
+        for (const n of visibleNodes) {
+          const d = (n.x - mx) ** 2 + (n.y - my) ** 2
+          if (d < best) { best = d; cx = n.x; cy = n.y }
+        }
+        return { ...t, x: w / 2 - cx * t.scale, y: h / 2 - cy * t.scale }
+      })
+      return
+    }
     // Wait a frame so the SVG has its layout dimensions.
     const t = setTimeout(() => {
       // Still no size (the map view just mounted, e.g. coming from the Graph
@@ -1587,7 +1615,7 @@ export default function GenieMapView({
       frameNowRef.current()
     }, 0)
     return () => clearTimeout(t)
-  }, [currentZoneId, currentLevel, fitToView, centerOnCurrent, currentLocation, daFloors])
+  }, [currentZoneId, currentLevel, fitToView, centerOnCurrent, currentLocation, daFloors, visibleNodes])
 
   // Follow-the-player: when in follow mode, every walk re-centers the
   // viewport on the current room. useLayoutEffect (not useEffect) so the
@@ -3418,6 +3446,12 @@ export default function GenieMapView({
       const onThisMap = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.id !== cardNode.id
       // For the docked Room tab: the room's numbers, and whether a walk can start.
       const ids = activeZone && !stub ? overlay?.roomIds?.(activeZone, cardNode) ?? null : null
+      // The Description fold: Lich's when it has one, else the map's own text
+      // (Damiza, PR #19: a "?" room showed none, though her maps and Genie's
+      // both carry descriptions). The map's is labelled with the set it came from.
+      const mapDesc = stub ? '' : cardNode.descriptions.map(d => d.trim()).find(Boolean) ?? ''
+      const desc = ids?.description ? { text: ids.description, from: '' }
+        : mapDesc ? { text: mapDesc, from: overlay?.setName ?? 'the map' } : null
       // The hover card can't be pointed into: its chips are plain labels.
       const still = !docked && !keep
       const isHere = !!currentLocation && currentLocation.zone.id === currentZoneId && currentLocation.node.id === cardNode.id
@@ -3442,14 +3476,19 @@ export default function GenieMapView({
               "Genie room 377" here and "room 795 · game room 10067" in a
               Lich row). On the hover card they can't be clicked. */}
           <div className="genie-card-sub">Map {cardNode.zoneId || '?'} · {cardNode.zoneName || '?'}{overlay?.setName && <> · <span className="genie-card-set">{overlay.setName}</span></>}</div>
-          {/* The room's description from Lich's map, folded (Sekmeht), in the
-              side panel only: the hover card is tall enough. Controlled, so a
-              re-render or another room keeps it as you left it. */}
-          {docked && ids?.description && (
+          {/* The room's description, folded (Sekmeht), in the side panel only:
+              the hover card is tall enough. Lich's, else the map's own (`desc`
+              above). Controlled, so a re-render or another room keeps it as
+              you left it. */}
+          {docked && desc && (
             <details className="genie-desc" open={descOpen}
               onToggle={e => setDescOpen((e.currentTarget as HTMLDetailsElement).open)}>
-              <summary title="The game's description of this room, as Lich's map stores it">Description</summary>
-              <p>{ids.description}</p>
+              <summary title={desc.from
+                ? `This room's description as ${desc.from} stores it, because Lich's map gives none for it (the room isn't matched to Lich's map, Lich keeps no description for it, or there is no Lich map). It is the map maker's copy, which can be older or shorter than the game's.`
+                : "The game's description of this room, as Lich's map stores it"}>
+                Description{desc.from && <span className="genie-desc-from"> · from {desc.from}</span>}
+              </summary>
+              <p>{desc.text}</p>
             </details>
           )}
           {/* Lich, Genie, Game: Lich first, because this is a Lich-first

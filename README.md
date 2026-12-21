@@ -23,9 +23,10 @@ Free, open source, and built by players who've used Wrayth, Genie and Frostbite 
 
 ### 🧙 All your characters, one window
 
-- **Tabs for every character.** Switch with `Ctrl+Tab`. Send a command to another character without leaving yours (Quick Send). Pop any character out into its own window.
+- **Tabs for every character.** Switch with `Ctrl+Tab`, and drag them into whatever order you like. Send a command to another character without leaving yours (Quick Send). Pop any character out into its own window.
 - **Overview.** See every character at once as a live card: health, what's wrong, where they are, and what they just saw. Type to one of them or all of them.
 - **Teams.** Save a group and log them all in with one click. **Reconnect Last** brings back whoever was on when you quit.
+- **Your game's wiki, one right-click away.** Look up any creature, item or person on Elanthipedia or the GemStone IV Wiki, and your contacts fill in from their character pages.
 - **Stay logged in when you close it.** Attach to a Lich that's already running, and closing Lichborne no longer logs you out. Come back later, or pick up from another computer. ([How](docs/Lichborne-User-Guide.md#3b-or-attach-to-a-lich-thats-already-running))
 
 ### 🎨 Make it look the way you want

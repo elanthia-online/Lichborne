@@ -100,14 +100,14 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
           <p className="about-created">Created by {DEVELOPERS.join(' & ')}</p>
 
           <div className="about-cred-group">
-            <div className="about-cred-label">Contributors</div>
+            <div className="ui-section-label about-cred-label">Contributors</div>
             <div className="about-names">
               {CONTRIBUTORS.map(n => <span key={n} className="about-name">{n}</span>)}
             </div>
           </div>
 
           <div className="about-cred-group">
-            <div className="about-cred-label">Testers</div>
+            <div className="ui-section-label about-cred-label">Testers</div>
             <div className="about-names">
               {TESTERS.map(n => <span key={n} className="about-name about-name--tester">{n}</span>)}
             </div>

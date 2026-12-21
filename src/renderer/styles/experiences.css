@@ -172,6 +172,16 @@
   top: auto;
   z-index: 8;
 }
+/* B425 (v1.3.2): the list is portaled to <body> (ExpOptionsPopover), so a
+   strip-height window can't squash it. It places itself against the ⚙ in the
+   viewport (inline top OR bottom, right, max-height); these undo the in-window
+   placement above. Game-area popover tier (pitfall #118(d)). */
+.exp-inst-options--float {
+  position: fixed;
+  top: auto;
+  bottom: auto;
+  z-index: 500;
+}
 
 /* NOTE (v0.18.2): there used to be a pair of `.fl-window:not(--locked)` rules
    here pushing this cluster DOWN past the floating header, because the v0.18.1
@@ -3249,6 +3259,8 @@
 .idoll-m-mouth  { --idoll-mat: var(--idoll-mouth);  --idoll-tint-amt: 0%; }
 /* Claws and fangs (a Rakash in moonskin): baked ivory, like the palette (UX #9a). */
 .idoll-m-claw   { --idoll-mat: #ece4d2;              --idoll-tint-amt: 0%; }
+/* A wolf's nose (a Rakash in moonskin): baked near-black, like the claws. */
+.idoll-m-nose   { --idoll-mat: #1a1214;              --idoll-tint-amt: 0%; }
 /* Shades lean warm in the light and cool in the shadow (a violet-blue rather
    than black), the usual pixel-art hue shift: it keeps shadows from turning
    muddy and makes the figure read as lit. Baked, like the palette (UX #9a). */
@@ -3257,6 +3269,16 @@
 .idoll-sh-dark  { fill: color-mix(in srgb, #23143c 30%, var(--idoll-base)); }
 .idoll-sh-deep  { fill: color-mix(in srgb, #190d2e 48%, var(--idoll-base)); }
 .idoll-sh-tex   { fill: color-mix(in srgb, #23143c 20%, var(--idoll-base)); }
+/* A coat's markings (a moonskin Rakash's ruff and tail tip) and masking (its
+   muzzle): the paler fur of 'light' until a LOOK names them ("a grey and white
+   coat", "… with grey masking"), then those colours, still tinted by the
+   part's wound. The muzzle takes the markings when no masking is named;
+   --masked comes later so it wins at equal specificity. */
+.idoll-sh-mark,
+.idoll-sh-mask  { fill: color-mix(in srgb, #fff2d4 24%, var(--idoll-base)); }
+.idoll--marked .idoll-sh-mark,
+.idoll--marked .idoll-sh-mask { fill: color-mix(in srgb, var(--idoll-tint) var(--idoll-tint-amt), var(--idoll-mark)); }
+.idoll--masked .idoll-sh-mask { fill: color-mix(in srgb, var(--idoll-tint) var(--idoll-tint-amt), var(--idoll-mask)); }
 /* Selective outline: each line is a deep shade of the material it borders,
    so a tunic is edged dark green and skin dark brown, not all black. */
 .idoll-ol { fill: color-mix(in srgb, #120a1c 66%, var(--idoll-mat, var(--idoll-outline))); }
@@ -3419,12 +3441,15 @@
   align-content: flex-start;
   align-items: center;
   gap: 0.3em;
-  /* A FIXED two rows of chips that scrolls, never a height that grows with
-     the wounds: a growing list shrank the stage and crushed the figure
-     (Sekmeht). Row = chip (0.85em text + 0.4 x 0.85em padding + 2px border)
-     + gap; plus this box's padding. */
+  /* One row of chips, growing to two when they wrap, then it scrolls: never a
+     height that grows with the wounds, which shrank the stage and crushed the
+     figure (Sekmeht). It used to be a fixed two rows, which left an empty row
+     under "No wounds." (Sekmeht, 2026-12-12); the figure now moves once when a
+     second row appears, and only then. Row = chip (0.85em text + 0.4 x 0.85em
+     padding + 2px border) + gap; plus this box's padding and top border. */
   box-sizing: border-box;
-  height: calc(2 * (1.19em + 2px) + 0.3em + 0.9em + 1px);
+  min-height: calc(1.19em + 2px + 0.9em + 1px);
+  max-height: calc(2 * (1.19em + 2px) + 0.3em + 0.9em + 1px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.4em 0.8em 0.5em;

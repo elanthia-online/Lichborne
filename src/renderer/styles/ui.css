@@ -27,6 +27,16 @@
   --modal-label-size: 0.7rem;
   --modal-hint-size:  0.78rem;
 
+  /* The section-label recipe (B456, v1.3.2), as tokens so a label that can't
+     take the class (a descendant selector like `.login-form label`) still
+     matches it. The colour is measured, not picked: 60% --text-secondary into
+     --text-dim reads at 4.16:1 or better on all 21 themes and stays at about
+     half of body-text contrast (--text-dim alone fell to 2.5:1 on the light
+     themes, --text-muted to 2.3:1 on Thief; tmp-glyphs/labelcontrast.ts). */
+  --ui-label-weight:  700;
+  --ui-label-spacing: 0.09em;
+  --ui-label-color:   color-mix(in srgb, var(--text-secondary) 60%, var(--text-dim));
+
   /* Dialog spacing. */
   --modal-head-pad:    0.85rem 1.1rem;
   --modal-body-pad:    1rem 1.1rem;
@@ -188,12 +198,14 @@ textarea.ui-field { resize: vertical; line-height: 1.45; }
 }
 
 /* ── Labels, hints, empty states ─────────────────────────────────────────── */
+/* Every dialog's section and field labels (B456): a private label class
+   composes with this one and keeps only its own layout (margins, display). */
 .ui-section-label {
   font-size: var(--modal-label-size);
-  font-weight: 700;
-  letter-spacing: 0.09em;
+  font-weight: var(--ui-label-weight);
+  letter-spacing: var(--ui-label-spacing);
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--ui-label-color);
   line-height: 1.2;
 }
 /* A labelled hairline divider between two kinds of content (UX standard #5). */
@@ -683,10 +695,10 @@ textarea.ui-field { resize: vertical; line-height: 1.45; }
    (pitfall #144), so those would lose the tie anyway; letting the game's own
    type through is what makes the sample faithful.
 
-   The Contacts template preview (`.cp-tpl-preview`) is this same recipe and
-   predates it; fold it in next time that file is touched. The Highlights
-   editor's `.hp-preview-box` is deliberately NOT this — it is a roomy box for a
-   full sample line, not a chip. */
+   The Contacts template preview (`.cp-tpl-preview`) composes with it (B456).
+   The Highlights editor's `.hp-preview-box` is deliberately NOT this — it is a
+   roomy box for a full sample line, not a chip — but it uses the same
+   background and the game's own type. */
 .ui-preview {
   align-self: start;
   display: inline-block;

@@ -219,6 +219,29 @@
   color: var(--text-secondary);
 }
 .gx-find-none { padding: 5px 8px; font-size: 11px; color: var(--text-secondary); }
+/* v1.3.2: "Recent" / "Nothing matched … Showing …" above the rows, small and
+   quiet like the side panel's group names. */
+.gx-find-head {
+  padding: 4px 8px 2px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+/* The typed letters in a name. Weight only, so it reads on every theme and on
+   the highlighted row. */
+.gx-find-mark { font-weight: 700; color: var(--text-primary); }
+/* A group's ▸ / ▾, before its name: opens the list of each town's entry. */
+.gx-find-open {
+  display: inline-block;
+  width: 1.1em;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.gx-find-open:hover { color: var(--text-primary); }
+/* A group's entries, indented under it. */
+.gx-find-row--member .gx-find-name { padding-left: 1.1em; }
+.gx-find-row--member { background: color-mix(in srgb, var(--map-text) 5%, transparent); }
+.gx-find-row--member.gx-find-row--on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 /* World view: the Layers ▾ menu. The list wears the Find dropdown's chrome
    (shared rule above) but hangs from the right, under its button. Items are
@@ -893,6 +916,9 @@ button.genie-id:hover, button.genie-id:focus-visible { background: color-mix(in 
 }
 .genie-desc > summary:hover, .genie-desc > summary:focus-visible { color: var(--map-text); outline: none; }
 .genie-desc > p { margin: 3px 0 2px; line-height: 1.4; color: var(--map-text); }
+/* "· from Da'Maps": where a description came from when Lich has none (v1.3.2).
+   Not uppercase: it names a map set, and "DA'MAPS" reads as shouting. */
+.genie-desc-from { text-transform: none; letter-spacing: normal; font-style: italic; }
 
 /* A room card item as a link: Find it everywhere (v1.2.0). Text-coloured until
    pointed at, so a card full of links still reads as a card; the accent and a

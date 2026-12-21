@@ -125,12 +125,14 @@ export interface GameLinkActions {
   isContact?(name: string): boolean
   /** Add this player as a contact (no template) and open their card. */
   addContact?(name: string, x: number, y: number): void
-  /** Open this player's contact in the Contacts editor. */
-  editContact?(name: string): void
-  /** Delete this player's contact, after asking. */
-  deleteContact?(name: string): void
   /** The character's guild, if known (Touch is an empath's). */
   guild?: string
+  /** Offer "Profile <name>" (v1.3.2, Sekmeht): DragonRealms' PROFILE verb, which
+   *  shows a player's profile from anywhere. GemStone's is not verified yet. */
+  canProfile?: boolean
+  /** Look a name up on the character's game wiki (v1.3.2); `wikiName` names it in the menu. */
+  lookup?(name: string, kind: 'thing' | 'person'): void
+  wikiName?: string
 }
 
 /** The actions for one link. */
@@ -150,17 +152,22 @@ export function buildLinkMenu(l: GameLink, a: GameLinkActions, at: { x: number; 
     items.push({ label: `Get ${label}`, onClick: () => a.send(`get ${target}`) })
   }
   // A feature (door, sign, trail, moon) gets Look only.
+  // Look up on the game's wiki (v1.3.2): below the game's own actions.
+  if (a.lookup && a.wikiName) {
+    items.push({ label: null })
+    items.push({ label: `Look up on ${a.wikiName}`, onClick: () => a.lookup!(label, 'thing') })
+  }
   return items
 }
 
 /**
- * The menu for a player: the game actions first (Touch for an empath, Say to,
- * Whisper to, Look), then, below a divider, the contact items or Add as a contact
- * (Sekmeht, 2026-10-29: "the default behavior from the game trumps
- * everything"). `id` is the game's id when the name was a link; without one
+ * The menu for a player (Sekmeht, v1.3.2): who they are first (View contact
+ * card, or Add as a contact, then Profile), a divider, then the game actions
+ * (Touch for an empath, Say to, Whisper to, Look, the wiki). Edit and Delete
+ * are on the contact card, so they aren't repeated here. Until v1.3.2 the game
+ * actions led ("the default behavior from the game trumps everything",
+ * 2026-10-29). `id` is the game's id when the name was a link; without one
  * (an unlinked contact's name on a rich session) Look targets the name.
- * A contact gets View contact card, Edit contact and Delete contact…, which asks first ("Delete", not
- * "Remove", per the words guide: the contact is gone, not put aside).
  */
 export function buildPlayerMenu(
   name: string,
@@ -176,6 +183,19 @@ export function buildPlayerMenu(
   // applies. Say to / Whisper to work at a distance and always show.
   const present = opts.present ?? true
   const items: CtxItem[] = []
+  // Who they are first (Sekmeht, v1.3.2): their contact card (or Add as a
+  // contact, in the same slot), then PROFILE. Edit and Delete live on the card,
+  // so they aren't repeated here. PROFILE is sent, like Look, by NAME (the verb
+  // takes one, not an id) and works at any distance, so it shows whether or not
+  // they are in the room.
+  if (a.isContact?.(name)) {
+    if (a.openContact) items.push({ label: 'View contact card', onClick: () => { a.openContact!(name, at.x, at.y) } })
+  } else if (a.addContact) {
+    items.push({ label: 'Add as a contact', onClick: () => a.addContact!(name, at.x, at.y) })
+  }
+  if (a.canProfile) items.push({ label: `Profile ${name}`, onClick: () => a.send(`profile ${name}`) })
+  if (items.length) items.push({ label: null })
+  // Then the game's actions.
   if (present && /^empaths?$/i.test((a.guild ?? '').trim())) {
     items.push({ label: `Touch ${name}`, onClick: () => a.send(`touch ${name}`) })
     items.push({ label: null })
@@ -185,16 +205,11 @@ export function buildPlayerMenu(
     items.push({ label: `Whisper to ${name}…`, onClick: () => a.direct!('whisper', name) })
   }
   if (present) items.push({ label: `Look at ${name}`, onClick: () => a.send(`look ${id ? `#${id}` : name}`) })
-  if (a.isContact?.(name)) {
-    const own: CtxItem[] = []
-    if (a.openContact) own.push({ label: 'View contact card', onClick: () => { a.openContact!(name, at.x, at.y) } })
-    if (a.editContact) own.push({ label: 'Edit contact', onClick: () => a.editContact!(name) })
-    if (a.deleteContact) own.push({ label: 'Delete contact…', onClick: () => a.deleteContact!(name) })
-    if (own.length) items.push({ label: null }, ...own)
-  } else if (a.addContact) {
-    items.push({ label: null })
-    items.push({ label: 'Add as a contact', onClick: () => a.addContact!(name, at.x, at.y) })
-  }
+  // Their character page on the game's wiki (v1.3.2), when they have one;
+  // otherwise the wiki's search for the name.
+  if (a.lookup && a.wikiName) items.push({ label: `Look up on ${a.wikiName}`, onClick: () => a.lookup!(name, 'person') })
+  // Never end on a divider (a stranger on a surface with nothing below it).
+  while (items.length && items[items.length - 1].label === null) items.pop()
   return items
 }
 
@@ -204,3 +219,12 @@ export function buildPlayerMenu(
  */
 export type GameLinkMenu = (el: Element | null, x: number, y: number) => CtxItem[]
 export const GameLinkContext = createContext<GameLinkMenu | null>(null)
+
+/**
+ * Look up on the character's game wiki (v1.3.2), for surfaces that build a
+ * plain-text menu (the main window and every stream panel), so a word without
+ * a game link can be looked up too (a direct connection has no links). One
+ * stable value per session: GameWindow memoises it on the game.
+ */
+export interface WikiLookupAction { wikiName: string; lookup(name: string, kind: 'thing' | 'person'): void }
+export const WikiLookupContext = createContext<WikiLookupAction | null>(null)

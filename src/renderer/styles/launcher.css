@@ -1154,35 +1154,8 @@
   font-weight: 600;
 }
 
-.launcher-connecting-cancel {
-  background: var(--bg-raised);
-  border: 1px solid var(--border-faint);
-  color: var(--text-primary);
-  border-radius: var(--radius-md);
-  padding: 6px 14px;
-  font-family: inherit;
-  font-size: 0.85rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.launcher-connecting-cancel:hover:not(:disabled) { background: var(--bg-hover); }
-.launcher-connecting-cancel:disabled { opacity: 0.55; cursor: default; }
-
-/* (`--danger` was only the launcher's own Delete profile / Remove account
-   dialogs; those go through the shared confirm (confirm.ts) since v0.19.7,
-   B401, so the modifier had no consumer left.) */
-
-/* Primary action = the About accent chip. */
-.launcher-connecting-cancel--primary {
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-.launcher-connecting-cancel--primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
+/* The connect dialogs' buttons are the shared ui-btn / ui-btn--primary (B456,
+   v1.3.2); this file used to restate both, with a fainter border and hover. */
 
 
 /* ── Teams (F85 follow-up, v0.18.4) ──────────────────────────────────────────

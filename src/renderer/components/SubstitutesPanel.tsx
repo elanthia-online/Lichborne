@@ -190,7 +190,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
         </div>
         <div className="hp-list" role="listbox" aria-label="Substitutes" onKeyDown={ruleListKeyDown}>
           {rules.length === 0 && !isPendingNew && (
-            <div className="hp-empty">No substitutes yet.<br />Use + New substitute to rewrite game text.</div>
+            <div className="ui-empty">No substitutes yet.<br />Use + New substitute to rewrite game text.</div>
           )}
           {filtered.map(r => {
             const label = r.name || r.pattern
@@ -239,7 +239,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
         ) : (
           <div className="hp-form">
             <div className="hp-field">
-              <label className="hp-label">Label</label>
+              <label className="ui-section-label hp-label">Label</label>
               <input
                 ref={nameInputRef}
                 className="hp-input"
@@ -251,7 +251,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
 
             {!hideGroups && (
             <div className="hp-field">
-              <label className="hp-label">Groups</label>
+              <label className="ui-section-label hp-label">Groups</label>
               <div className="grp-row">
                 <button
                   type="button"
@@ -272,7 +272,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
                 the other store (incl. any unsaved draft edits). */}
             {onMoveScope && (
             <div className="hp-field">
-              <label className="hp-label">Applies to</label>
+              <label className="ui-section-label hp-label">Applies to</label>
               <div className="rule-scope-row">
                 <button
                   type="button"
@@ -299,7 +299,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
             )}
 
             <div className="hp-field">
-              <label className="hp-label">Find</label>
+              <label className="ui-section-label hp-label">Find</label>
               <div className="hp-pattern-row">
                 <input
                   className={`hp-input hp-input--pattern${regexInvalid ? ' hp-input--error' : ''}`}
@@ -338,7 +338,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
             </div>
 
             <div className="hp-field">
-              <label className="hp-label">Replace with</label>
+              <label className="ui-section-label hp-label">Replace with</label>
               <input
                 className="hp-input hp-input--code"
                 value={draft.replacement}
@@ -349,7 +349,7 @@ export default function SubstitutesPanel({ onSaved, prefill, openRuleId, analyti
             </div>
 
             <div className="hp-field">
-              <label className="hp-label">Apply to</label>
+              <label className="ui-section-label hp-label">Apply to</label>
               <select
                 className="hp-input"
                 value={draft.stream ?? ''}

@@ -137,6 +137,18 @@ export interface SlashContext {
   // Without that, `/simucoin check` said "Checking the SimuCoin store…" and
   // then nothing — the one command whose whole purpose is to answer "do I have
   // coins?" never answered it (Sekmeht, 2026-07-27). ──
+  // ── Game wikis (v1.3.2): Elanthipedia for DragonRealms, the GemStone IV
+  // Wiki for GemStone. ASYNC like simucoin: wikiLookup opens the best page and
+  // its toast reports; contactWiki checks contacts' character pages and
+  // GameWindow appends the outcome line when it lands. ──
+  wikiName: () => string
+  wikiLookup: (words: string) => void
+  /** null = every contact. 'none' = no such contacts; 'busy' = a check is running. */
+  contactWiki: (names: string[] | null) => 'started' | 'none' | 'busy'
+  /** The Guild / Profession choices for this character's game. */
+  contactGuildOptions: () => string[]
+  /** v1.3.2: the other contact dropdowns' choices for the character's game. */
+  contactFieldOptions: () => { race: string[]; gender: string[]; instance: string[]; status: string[] }
   simucoinStatus: () => SimuCoinRow[]
   simucoinRun: (claim: boolean, account?: string) =>
     'started' | 'none' | 'unconsented' | 'unknown-account' | 'busy'
@@ -245,6 +257,9 @@ export interface SlashArgSpec {
   // must not mint a dead empty-pattern rule). Set allowEmpty for the rare arg
   // where '' is meaningful — e.g. /sub add's replacement ("" = delete the text).
   allowEmpty?: boolean
+  // The LAST arg only: every remaining word joins it, so `/wiki blood wolf`
+  // needs no quotes (v1.3.2). Quoting still works.
+  rest?: boolean
 }
 
 export interface SlashOptionSpec {
@@ -743,7 +758,11 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     ],
     options: [
       { key: 'template', hint: 'same as the positional template' },
-      { key: 'guild', hint: `their guild (${DR_GUILDS.filter(g => g !== 'Unknown').slice(0, 3).join(', ')}, …)` },
+      { key: 'guild', hint: `their guild, or a GemStone profession (${DR_GUILDS.filter(g => g !== 'Unknown').slice(0, 3).join(', ')}, …)` },
+      { key: 'race', hint: "their race (Human, Elf, Gor'Tog, …)" },
+      { key: 'gender', hint: 'Male or Female' },
+      { key: 'instance', hint: 'Prime, Platinum, or Fallen (GemStone: Shattered)' },
+      { key: 'status', hint: 'Active, Dead or Retired' },
       { key: 'notes', hint: 'a note on the contact' },
     ],
     flags: [],
@@ -766,19 +785,34 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       }
       let guild: string | undefined
       if (p.options.guild) {
-        guild = DR_GUILDS.find(g => g.toLowerCase() === p.options.guild.toLowerCase())
-        if (!guild) return err(`"${p.options.guild}" isn't a DR guild (${DR_GUILDS.join(', ')}).`)
+        // The character's game's list (v1.3.2): DR guilds, or GemStone professions.
+        const opts = ctx.contactGuildOptions()
+        guild = opts.find(g => g.toLowerCase() === p.options.guild.toLowerCase())
+        if (!guild) return err(`"${p.options.guild}" isn't one of: ${opts.filter(g => g !== 'Unknown').join(', ')}.`)
+      }
+      // The other dropdowns (v1.3.2): each must be one of the game's choices,
+      // matched by letters (so gortog is Gor'Tog).
+      const fieldOpts = ctx.contactFieldOptions()
+      const fields: Partial<Record<'race' | 'gender' | 'instance' | 'status', string>> = {}
+      for (const k of ['race', 'gender', 'instance', 'status'] as const) {
+        const raw = p.options[k]
+        if (!raw) continue
+        const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+        const hit = fieldOpts[k].find(o => o && key(o) === key(raw))
+        if (!hit) return err(`"${raw}" isn't a ${k} here. One of: ${fieldOpts[k].filter(Boolean).join(', ')}.`)
+        fields[k] = hit
       }
       const contacts = ctx.getContacts()
       const existing = findContactByName(contacts, name)
       if (existing) {
         // "Add Bob to Enemies" is the same gesture whether or not he's already a
         // contact — with a template (or guild/notes) given, UPDATE those fields.
-        if (!template && !guild && !p.options.notes) return err(`${existing.name} is already a contact. Give a template to move them: /contact add "${existing.name}" Enemies`)
+        if (!template && !guild && !p.options.notes && Object.keys(fields).length === 0) return err(`${existing.name} is already a contact. Give a template to move them: /contact add "${existing.name}" Enemies`)
         const updated = contacts.map(c => c === existing ? {
           ...c,
           ...(template ? { templateId: template.id } : {}),
           ...(guild ? { guild } : {}),
+          ...fields,
           ...(p.options.notes ? { notes: p.options.notes } : {}),
         } : c)
         ctx.applyContacts(updated)
@@ -788,9 +822,28 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       contact.name = name
       if (template) contact.templateId = template.id
       if (guild) contact.guild = guild
+      Object.assign(contact, fields)
       if (p.options.notes) contact.notes = p.options.notes
       ctx.applyContacts([...contacts, contact])
-      return ok(`Contact added: ${name}${template ? ` (${template.name})` : ' (no template)'}`)
+      // Check their character page once, like any new contact (v1.3.2).
+      ctx.contactWiki([name])
+      return ok(`Contact added: ${name}${template ? ` (${template.name})` : ' (no template)'}. Checking ${ctx.wikiName()} for their page…`)
+    },
+  },
+  {
+    noun: 'contact', nounAliases: ['contacts'], verb: 'wiki',
+    args: [{ name: '"name"|all', required: false, kind: 'string', hint: 'one contact, or all of them (omit for all)' }],
+    options: [], flags: [],
+    description: "Read contacts' character pages from the game's wiki (Elanthipedia or the GemStone IV Wiki) into the contacts",
+    example: '/contact wiki "Bob"',
+    run: (ctx, p) => {
+      const want = (p.args[0] ?? '').trim()
+      const all = !want || want.toLowerCase() === 'all'
+      if (!all && !findContactByName(ctx.getContacts(), want)) return err(`No contact named "${want}". /contact list shows them.`)
+      const r = ctx.contactWiki(all ? null : [want])
+      if (r === 'none') return err('You have no contacts yet. /contact add "Name" adds one.')
+      if (r === 'busy') return err(`A ${ctx.wikiName()} check is already running.`)
+      return ok(all ? `Checking every contact on ${ctx.wikiName()}…` : `Checking ${ctx.wikiName()} for ${want}…`)
     },
   },
   {
@@ -1069,6 +1122,18 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       if (want && want !== 'on' && want !== 'off') return err(`/log xml takes "on", "off", or nothing (status) — not "${p.args[0]}".`)
       ctx.rawCapture(want === 'on' ? 'on' : want === 'off' ? 'off' : 'status')
       return ok(want === 'on' ? 'Starting XML capture…' : want === 'off' ? 'Stopping XML capture…' : 'Checking…')
+    },
+  },
+  {
+    noun: 'wiki', nounAliases: ['elanthipedia', 'gswiki'], verb: '',
+    args: [{ name: 'words', required: true, kind: 'string', rest: true, hint: 'what to look up: a creature, an item, a place, a person' }],
+    options: [], flags: [],
+    description: "Look something up on the game's wiki (Elanthipedia or the GemStone IV Wiki) and open the best page",
+    example: '/wiki blood wolf',
+    run: (ctx, p) => {
+      const words = p.args[0].trim()
+      ctx.wikiLookup(words)
+      return ok(`Looking up "${words}" on ${ctx.wikiName()}…`)
     },
   },
   {
@@ -1454,7 +1519,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       if (want) {
         const mode = want === 'default' ? undefined : (want as RichStreamMode)
         ctx.setRichStream(mode)
-        return ok(`Rich stream: ${richStreamSettingText({ richStream: mode })} Applies from your next connect or a manual Reconnect (an automatic re-attach keeps the setting it connected with).`)
+        return ok(`Rich stream: ${richStreamSettingText({ richStream: mode })} Applies from your next connect, a manual Reconnect, or an attached session's next automatic re-attach.`)
       }
       const r = ctx.getRichStream()
       // GemStone sends its links and bold whatever the client asks for, and
@@ -1795,6 +1860,7 @@ const NOUN_HELP: Record<string, string> = {
   alias:      'Typed shortcuts — one word expands into full commands',
   history:    'Control which commands the up-arrow remembers',
   view:       'Switch between one character (Session) and all of them at once (Overview)',
+  wiki:       "Look something up on the game's wiki (Elanthipedia, or the GemStone IV Wiki)",
   trigger:    'React to game text automatically (text matches → command sends when roundtime clears)',
   contact:    'Track players — their names get colored everywhere they appear',
   template:   'Reusable name styles (like Friends/Enemies) to file contacts under',
@@ -1945,6 +2011,8 @@ export function parseSlash(input: string): SlashParse {
       if (spec.kind === 'color' && !t.quoted && !resolveColor(t.value) && !looksLikeColor(t.value))
         return { cmd, nounKnown: true, error: `Unexpected "${t.value}" — expected a ${spec.name} (or an option like ${cmd.options[0] ? cmd.options[0].key + '=…' : '…'}).` }
       parsed.args.push(t.value)
+    } else if (cmd.args.length && cmd.args[cmd.args.length - 1].rest) {
+      parsed.args[cmd.args.length - 1] += ` ${t.value}`
     } else {
       return { cmd, nounKnown: true, error: `Unexpected argument "${t.value}" for ${signatureOf(cmd)}.` }
     }

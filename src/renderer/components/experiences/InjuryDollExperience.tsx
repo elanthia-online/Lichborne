@@ -50,7 +50,7 @@
 //     the list says "No wounds." rather than waiting.
 //
 // Layout: the root anchors the em chain to --game-font-size (pitfall #58a);
-// one fixed list strip under the figure, bounded and scrollable (pitfall #109).
+// one list strip under the figure, one or two rows then scrollable (pitfall #109).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import ContextMenu, { type CtxItem } from '../ContextMenu'
 import { formatAgo } from '../../utils/formatAgo'
@@ -464,8 +464,14 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
     const skin = moon ? (ownLooks.fur ?? p.skin)
       : race === 'prydaen' ? (ownLooks.fur ?? ownLooks.skin ?? p.skin)
       : (ownLooks.skin ?? p.skin)
+    // A two-colour coat ("a grey and white coat") paints its second colour on
+    // the wolf's ruff and tail tip, and its masking ("… with grey masking") on
+    // the muzzle (the markings there when no masking is named); with neither
+    // they stay a paler fur.
+    const furMark = moon ? ownLooks.furMark : undefined
+    const furMask = moon ? ownLooks.furMask : undefined
     // A tiny eye with no outline vanishes on skin of the same brightness.
-    return { ...p, skin, hair: ownLooks.hair ?? p.hair, eye: eyeOnSkin(ownLooks.eye ?? p.eye, skin) }
+    return { ...p, skin, furMark, furMask, hair: ownLooks.hair ?? p.hair, eye: eyeOnSkin(ownLooks.eye ?? p.eye, skin) }
   }, [race, gender, ownLooks, moon])
   const states = useMemo(() => {
     const s = injuryStates(injuries ?? {})
@@ -751,6 +757,8 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
     '--idoll-skin': palette.skin, '--idoll-hair': palette.hair, '--idoll-tunic': palette.tunic,
     '--idoll-pants': palette.pants, '--idoll-boot': palette.boot, '--idoll-belt': palette.belt,
     '--idoll-buckle': palette.buckle, '--idoll-eye': palette.eye, '--idoll-mouth': palette.mouth,
+    ...(palette.furMark ? { '--idoll-mark': palette.furMark } : {}),
+    ...(palette.furMask ? { '--idoll-mask': palette.furMask } : {}),
     '--idoll-fit': fit,
   } as CSSProperties
 
@@ -825,6 +833,8 @@ function InjuryDollExperience({ character, injuries, health, injuriesBy, healChe
     shown('tint') ? '' : 'idoll--notint',
     shown('nerves') && nerve > 0 ? `idoll--nerve idoll--nerve${nerve}` : '',
     dead ? 'idoll--dead' : '',
+    palette.furMark ? 'idoll--marked' : '',
+    palette.furMask ? 'idoll--masked' : '',
   ].filter(Boolean).join(' ')
 
   return (

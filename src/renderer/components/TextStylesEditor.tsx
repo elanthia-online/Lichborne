@@ -109,7 +109,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
         <div className="ui-hint">{target.desc}</div>
         <div className="tse-grid">
           <label className="tse-field">
-            <span className="tse-field-label">Font</span>
+            <span className="ui-section-label tse-field-label">Font</span>
             <select className="sp-select" value={style?.font ?? ''}
                     onChange={e => set({ font: e.target.value || undefined })}>
               <option value="">Game font</option>
@@ -125,7 +125,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
           </label>
 
           <div className="tse-field">
-            <span className="tse-field-label">Size</span>
+            <span className="ui-section-label tse-field-label">Size</span>
             <div className="sp-number-row">
               <button type="button" className="sp-num-btn" aria-label={`Smaller ${target.label.toLowerCase()}`}
                       disabled={size <= TEXT_SIZE_MIN}
@@ -140,7 +140,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
           </div>
 
           <label className="tse-field">
-            <span className="tse-field-label">Weight</span>
+            <span className="ui-section-label tse-field-label">Weight</span>
             <select className="sp-select" value={style?.weight ?? ''}
                     onChange={e => set({ weight: (e.target.value || undefined) as TextStyle['weight'] })}>
               <option value="">Default</option>
@@ -150,7 +150,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
           </label>
 
           <label className="tse-field">
-            <span className="tse-field-label">Slant</span>
+            <span className="ui-section-label tse-field-label">Slant</span>
             <select className="sp-select" value={style?.italic === undefined ? '' : style.italic ? 'italic' : 'upright'}
                     onChange={e => set({ italic: e.target.value === '' ? undefined : e.target.value === 'italic' })}>
               <option value="">Default</option>
@@ -160,7 +160,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
           </label>
 
           <label className="tse-field">
-            <span className="tse-field-label">Case</span>
+            <span className="ui-section-label tse-field-label">Case</span>
             <select className="sp-select" value={style?.caps ?? ''}
                     onChange={e => set({ caps: (e.target.value || undefined) as TextStyle['caps'] })}>
               <option value="">As the game writes it</option>
@@ -170,7 +170,7 @@ function TextStyleRow({ target, style, fonts, light, onChange }: {
           </label>
 
           <label className="tse-field">
-            <span className="tse-field-label">Effect</span>
+            <span className="ui-section-label tse-field-label">Effect</span>
             <select className="sp-select" value={style?.effect ?? 'none'}
                     onChange={e => set({ effect: e.target.value === 'none' ? undefined : e.target.value as TextStyle['effect'] })}>
               {effectsFor(id).map(fx => <option key={fx} value={fx}>{EFFECT_LABEL.get(fx) ?? fx}</option>)}

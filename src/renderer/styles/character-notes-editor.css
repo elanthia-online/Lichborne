@@ -260,6 +260,43 @@
 .tl-account--off { opacity: 0.55; }
 .tl-account .cne-input { margin-left: 22px; }   /* clears the checkbox column */
 
+/* Login order (Qij, v1.3.2). Grip · the account · its position and ↑ ↓. The
+   row wrapper exists because buttons don't belong inside the <label>. The drop
+   marker is a box-shadow so nothing shifts while dragging, and the accent is
+   mixed toward the text colour so it shows on dark-accent themes (#150). */
+.tl-account-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 0;
+  border-radius: 4px;
+}
+.tl-account-row--dragging { opacity: 0.45; }
+.tl-account-row--drop {
+  box-shadow: inset 0 3px 0 color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+.tl-account-row--drop-after {
+  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+.tl-grip {
+  cursor: grab;
+  color: var(--text-muted);
+  line-height: 1;
+  padding: 2px 1px;
+  user-select: none;
+}
+.tl-grip:hover { color: var(--text-primary); }
+.tl-move { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.tl-position {
+  min-width: 1.6em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  font-weight: 600;
+  line-height: 1;
+}
+.tl-move-btn { min-width: 1.9em; padding: 4px 6px; line-height: 1; }
+
 /* Hints that sit WITH their control instead of in a preamble are the shared
    `.ui-hint` (ui.css) since v0.19.7. The unused `.tl-btn-danger` (team deletion
    moved to the launcher's Teams ⋯ menu) and `.tl-row-label` went with it. */

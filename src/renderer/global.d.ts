@@ -52,6 +52,8 @@ declare global {
       moveSessionToWindow: (sessionId: SessionId, target: 'new' | 'main' | number, opts?: { quiet?: boolean }) => Promise<boolean>
       getOwnedSessions: () => Promise<RosterEntry[]>
       getRoster: () => Promise<RosterEntry[]>
+      setSessionOrder: (order: SessionId[]) => void
+      setRichStream: (mode: 'auto' | 'on' | 'off') => void
       onSessionAcquire: (cb: (entry: RosterEntry) => void) => () => void
       onSessionRelease: (cb: (sessionId: SessionId) => void) => () => void
       requestReplay: (sessionId: SessionId) => void
@@ -139,6 +141,8 @@ declare global {
       genieCacheSave: (dir: string, zones: unknown[], fingerprint?: string) => Promise<boolean>
       // Graph map — what Lich's data files say is where ({Lich}/scripts/data)
       lichMapData: (lichPath: string) => Promise<MapDataResult>
+      wikiLookup: (gameCode: string, name: string, kind: 'thing' | 'person') => Promise<import('../shared/wikis').WikiLookup>
+      wikiPeople: (gameCode: string, names: string[]) => Promise<{ people?: Record<string, import('../shared/wikis').WikiPerson | null>; error?: string }>
       lichMapDataStamp: (lichPath: string) => Promise<string>
       genieCacheFingerprint: (dir: string) => Promise<string>
       // Genie maps download — the Lichborne-managed {userData}/GenieMaps

@@ -104,6 +104,11 @@ export default function ContextMenu({ x, y, items, onClose, focusFirst, openUp }
 // Renders one level of menu rows; a `submenu` item opens a nested menu on hover.
 function MenuRows({ items, onClose }: { items: CtxItem[]; onClose: () => void }) {
   const [openIdx, setOpenIdx] = useState(-1)
+  // B455: a submenu opens from the keyboard too (Enter / Space / →), with focus
+  // in its first item; ← in it goes back to its parent row.
+  const [keyOpened, setKeyOpened] = useState(false)
+  const parentRefs = useRef(new Map<number, HTMLButtonElement>())
+  const openByKey = (i: number) => { setKeyOpened(true); setOpenIdx(i) }
   return (
     <>
       {items.map((item, i) => {
@@ -113,13 +118,23 @@ function MenuRows({ items, onClose }: { items: CtxItem[]; onClose: () => void })
             <div
               key={i}
               className="ctx-sub"
-              onMouseEnter={() => setOpenIdx(i)}
+              onMouseEnter={() => { setKeyOpened(false); setOpenIdx(i) }}
               onMouseLeave={() => setOpenIdx(prev => (prev === i ? -1 : prev))}
             >
-              <button className="ctx-menu-item ctx-menu-item--parent">
+              <button
+                className="ctx-menu-item ctx-menu-item--parent"
+                aria-haspopup="menu"
+                aria-expanded={openIdx === i}
+                ref={el => { if (el) parentRefs.current.set(i, el); else parentRefs.current.delete(i) }}
+                onClick={() => openByKey(i)}
+                onKeyDown={e => { if (e.key === 'ArrowRight') { e.preventDefault(); openByKey(i) } }}
+              >
                 {item.label}<span className="ctx-sub-arrow">▸</span>
               </button>
-              {openIdx === i && <SubMenu items={item.submenu} onClose={onClose} />}
+              {openIdx === i && (
+                <SubMenu items={item.submenu} onClose={onClose} focusFirst={keyOpened}
+                  onBack={() => { setOpenIdx(-1); parentRefs.current.get(i)?.focus() }} />
+              )}
             </div>
           )
         }
@@ -142,8 +157,11 @@ function MenuRows({ items, onClose }: { items: CtxItem[]; onClose: () => void })
 
 // A nested menu positioned to the right of its parent item, flipping to the
 // left and shifting up if it would run off the viewport edges.
-function SubMenu({ items, onClose }: { items: CtxItem[]; onClose: () => void }) {
+function SubMenu({ items, onClose, focusFirst, onBack }: { items: CtxItem[]; onClose: () => void; focusFirst: boolean; onBack: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focusFirst) ref.current?.querySelector<HTMLButtonElement>(':scope > .ctx-menu-item:not(:disabled), :scope > .ctx-sub > .ctx-menu-item')?.focus()
+  }, [focusFirst])
   const [adj, setAdj] = useState<{ left: boolean; up: number }>({ left: false, up: 0 })
 
   useLayoutEffect(() => {
@@ -162,6 +180,12 @@ function SubMenu({ items, onClose }: { items: CtxItem[]; onClose: () => void }) 
       ref={ref}
       className={`ctx-menu ctx-submenu${adj.left ? ' ctx-submenu--left' : ''}`}
       style={{ marginTop: -adj.up }}
+      onKeyDown={e => {
+        if (e.key !== 'ArrowLeft') return
+        e.preventDefault()
+        e.stopPropagation()   // only the nearest submenu goes back
+        onBack()
+      }}
     >
       <MenuRows items={items} onClose={onClose} />
     </div>

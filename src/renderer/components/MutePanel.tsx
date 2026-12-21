@@ -190,7 +190,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
         </div>
         <div className="hp-list" role="listbox" aria-label="Mutes" onKeyDown={ruleListKeyDown}>
           {rules.length === 0 && !isPendingNew && (
-            <div className="hp-empty">No mutes yet.<br />Use + New mute to hide text from the window.</div>
+            <div className="ui-empty">No mutes yet.<br />Use + New mute to hide text from the window.</div>
           )}
           {filtered.map(r => {
             const label = r.name || r.pattern
@@ -239,7 +239,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
         ) : (
           <div className="hp-form">
             <div className="hp-field">
-              <label className="hp-label">Label</label>
+              <label className="ui-section-label hp-label">Label</label>
               <input
                 ref={nameInputRef}
                 className="hp-input"
@@ -251,7 +251,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
 
             {!hideGroups && (
             <div className="hp-field">
-              <label className="hp-label">Groups</label>
+              <label className="ui-section-label hp-label">Groups</label>
               <div className="grp-row">
                 <button
                   type="button"
@@ -272,7 +272,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
                 other store (incl. any unsaved draft edits). */}
             {onMoveScope && (
             <div className="hp-field">
-              <label className="hp-label">Applies to</label>
+              <label className="ui-section-label hp-label">Applies to</label>
               <div className="rule-scope-row">
                 <button
                   type="button"
@@ -299,7 +299,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
             )}
 
             <div className="hp-field">
-              <label className="hp-label">Pattern</label>
+              <label className="ui-section-label hp-label">Pattern</label>
               <div className="hp-pattern-row">
                 <input
                   className={`hp-input hp-input--pattern${regexInvalid ? ' hp-input--error' : ''}`}
@@ -338,7 +338,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
             </div>
 
             <div className="hp-field">
-              <label className="hp-label">Remove</label>
+              <label className="ui-section-label hp-label">Remove</label>
               <div className="hp-scope-row">
                 {(['line', 'match'] as const).map(s => (
                   <label key={s} className="hp-radio-label">
@@ -356,7 +356,7 @@ export default function MutePanel({ onSaved, prefill, openRuleId, analyticsOn = 
             </div>
 
             <div className="hp-field">
-              <label className="hp-label">Apply to</label>
+              <label className="ui-section-label hp-label">Apply to</label>
               <select
                 className="hp-input"
                 value={draft.stream ?? ''}

@@ -14,6 +14,12 @@
 // to the connect list; and `applySet` REPLACES the whole selection, so the
 // `initialSetName` preload runs mount-only. The "own window" checkbox is the
 // app-wide `bulkConnectSeparateWindows` preference (v0.11.0).
+//
+// LOGIN ORDER (Qij, v1.3.2): the accounts are listed in an order the player
+// can change (drag the ⠿ handle, or ↑ ↓), and both the connect and a saved
+// team follow it. It starts A→Z by account, and loading a saved team puts its
+// members first, in the team's order. Before this a team could only ever be
+// saved alphabetically, so it always logged in alphabetically.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { backdropHandlers } from "../utils/backdropClose"
@@ -101,6 +107,45 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
     })
   }
 
+  // ── Login order (Qij, v1.3.2) ─────────────────────────────────────────────
+  // Accounts in the order the rows show and the characters log in. Starts as
+  // the order App passes (A→Z). `groups` is rebuilt on every App render, so a
+  // newly offered account joins at the end and a vanished one drops out.
+  const [order, setOrder] = useState<string[]>(() => groups.map(g => g.account))
+  const ordered: AccountGroup[] = [
+    ...order.map(a => groups.find(g => g.account === a)).filter((g): g is AccountGroup => !!g),
+    ...groups.filter(g => !order.includes(g.account)),
+  ]
+  function moveAccount(account: string, to: number) {
+    setOrder(() => {
+      const list = ordered.map(g => g.account)
+      const from = list.indexOf(account)
+      if (from < 0) return list
+      const at = Math.max(0, Math.min(list.length - 1, to))
+      list.splice(from, 1)
+      list.splice(at, 0, account)
+      return list
+    })
+  }
+  // Drag: tracked locally, like the character tabs. `dropAt` is the index the
+  // dragged row would be inserted BEFORE (ordered.length = the end).
+  const [dragAccount, setDragAccount] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  function endRowDrag() { setDragAccount(null); setDropAt(null) }
+  function dropRow() {
+    if (dragAccount != null && dropAt != null) {
+      const from = ordered.findIndex(g => g.account === dragAccount)
+      moveAccount(dragAccount, dropAt > from ? dropAt - 1 : dropAt)
+    }
+    endRowDrag()
+  }
+  // Where the drop marker shows: not next to the dragged row (no move there).
+  function markerAt(i: number): boolean {
+    if (dragAccount == null || dropAt !== i) return false
+    const from = ordered.findIndex(g => g.account === dragAccount)
+    return i !== from && i !== from + 1
+  }
+
   // ── Named sets (F85) ──────────────────────────────────────────────────────
   const [sets, setSets] = useState<BulkSet[]>(() => loadBulkSets())
   // Saving is OPT-IN (Sekmeht): unticked this modal is honestly just a
@@ -118,7 +163,7 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
   // What CONNECT sends: ticked accounts that can actually take a login.
   function currentSelection(): LauncherCharacter[] {
     const chosen: LauncherCharacter[] = []
-    for (const g of groups) {
+    for (const g of ordered) {
       if (!isIncluded(g)) continue
       const key = picks.get(g.account)
       const c = key ? g.candidates.find(x => x.profile === key) : undefined
@@ -138,7 +183,7 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
   // it contributes nothing to connect.
   function setMembership(): string[] {
     const names: string[] = []
-    for (const g of groups) {
+    for (const g of ordered) {
       if (excluded.has(g.account)) continue
       if (g.alreadyConnected) { names.push(g.alreadyConnected); continue }
       if (g.candidates.length === 0) continue
@@ -167,6 +212,15 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
     }
     setPicks(nextPicks)
     setExcluded(nextExcluded)
+    // The team's members first, in the TEAM's order (that is the order it
+    // logs in from the launcher too), then everyone else as they were.
+    const teamAccounts: string[] = []
+    for (const key of set.characters) {
+      const g = groups.find(x => x.candidates.some(c => c.profile.toLowerCase() === key.toLowerCase())
+        || x.alreadyConnected?.toLowerCase() === key.toLowerCase())
+      if (g && !teamAccounts.includes(g.account)) teamAccounts.push(g.account)
+    }
+    setOrder([...teamAccounts, ...ordered.map(g => g.account).filter(a => !teamAccounts.includes(a))])
   }
 
   // Preload on open (Teams row → Edit). Mount-only by design: `applySet`
@@ -242,10 +296,17 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
           <button type="button" className="ui-close" onClick={onCancel} title="Close" aria-label="Close">✕</button>
         </div>
 
-        <div className="cne-body">
+        <div
+          className="cne-body"
+          // A drop in the gap between two account rows lands where the marker
+          // shows, rather than doing nothing.
+          onDragOver={e => { if (dragAccount != null) e.preventDefault() }}
+          onDrop={e => { if (dragAccount != null) { e.preventDefault(); dropRow() } }}
+        >
           <p className="ui-hint">
             Pick one character from each account you want to bring. An account can have one
-            character on at a time, so anyone already logged in is skipped.
+            character on at a time, so anyone already logged in is skipped. They log in
+            from the top down: drag <span aria-hidden="true">⠿</span> or use ↑ ↓ to change the order.
           </p>
 
           {/* ── ACCOUNTS ─────────────────────────────────────────────────── */}
@@ -256,11 +317,41 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
             </span>
           </div>
 
-          {groups.map(g => {
+          {ordered.map((g, i) => {
             const on = isIncluded(g)
             const locked = !!g.alreadyConnected || g.candidates.length === 0
+            // Login position among the accounts that will actually connect.
+            const position = on ? ordered.slice(0, i + 1).filter(isIncluded).length : 0
             return (
-              <label key={g.account} className={`tl-account${on ? '' : ' tl-account--off'}`}>
+              <div
+                key={g.account}
+                className={`tl-account-row${dragAccount === g.account ? ' tl-account-row--dragging' : ''}${markerAt(i) ? ' tl-account-row--drop' : ''}${i === ordered.length - 1 && markerAt(ordered.length) ? ' tl-account-row--drop-after' : ''}`}
+                onDragOver={e => {
+                  if (dragAccount == null) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  const r = e.currentTarget.getBoundingClientRect()
+                  const at = e.clientY < r.top + r.height / 2 ? i : i + 1
+                  if (at !== dropAt) setDropAt(at)
+                }}
+                onDrop={e => { if (dragAccount == null) return; e.preventDefault(); e.stopPropagation(); dropRow() }}
+              >
+                <span
+                  className="tl-grip"
+                  draggable
+                  aria-hidden="true"
+                  title="Drag to change the login order"
+                  onDragStart={e => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('application/x-lichborne-team-row', g.account)
+                    // Show the whole row as the drag image, not just the handle.
+                    const row = e.currentTarget.parentElement
+                    if (row) e.dataTransfer.setDragImage(row, 12, 12)
+                    setDragAccount(g.account)
+                  }}
+                  onDragEnd={endRowDrag}
+                >⠿</span>
+              <label className={`tl-account${on ? '' : ' tl-account--off'}`}>
                 <span className="tl-account-head">
                   {/* Disabled rather than hidden when the account can't take
                       part — the row keeps its place (standard #2). */}
@@ -295,6 +386,29 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
                   ))}
                 </select>
               </label>
+              <span className="tl-move">
+                <span
+                  className={`tl-position${position ? '' : ' tl-position--none'}`}
+                  title={position ? `Logs in ${ordinal(position)}` : undefined}
+                >{position || ''}</span>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm ui-btn--ghost tl-move-btn"
+                  onClick={() => moveAccount(g.account, i - 1)}
+                  disabled={i === 0}
+                  title={i === 0 ? 'Already first' : `Move ${g.account} up`}
+                  aria-label={`Move ${g.account} up`}
+                >↑</button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm ui-btn--ghost tl-move-btn"
+                  onClick={() => moveAccount(g.account, i + 1)}
+                  disabled={i === ordered.length - 1}
+                  title={i === ordered.length - 1 ? 'Already last' : `Move ${g.account} down`}
+                  aria-label={`Move ${g.account} down`}
+                >↓</button>
+              </span>
+              </div>
             )
           })}
 
@@ -388,4 +502,10 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
     </div>,
     document.body,
   )
+}
+
+/** 1 → "first", 2 → "second" … for the login-position tooltip. */
+function ordinal(n: number): string {
+  const words = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+  return words[n - 1] ?? `${n}th`
 }

@@ -26,6 +26,7 @@ import * as path from 'path'
 import * as yaml from 'js-yaml'
 import { isProfileKey } from '../shared/profileKey'
 import { writeFileAtomic, readFileRetrying, quarantineFile, isPlainObject, hasQuarantinedCopy, takeQuarantineNotices } from './atomicWrite'
+import { unlinkSyncRetrying, rmSyncRetrying } from './fsRetry'
 
 // v0.6.4: profiles moved from `<install-dir>/profiles/` to `<userData>/profiles/`
 // (= `%APPDATA%\Lichborne\profiles\` on Windows). The legacy install-dir location
@@ -292,14 +293,14 @@ function moveProfile(character: string, fromDir: string, toDir: string): boolean
   const src = path.join(fromDir, `${character}.yaml`)
   if (!fs.existsSync(src)) return false
   // A leftover .tmp from a failed save must not outlive the profile it belonged to.
-  try { fs.rmSync(`${src}.tmp`, { force: true }) } catch { /* harmless */ }
+  try { rmSyncRetrying(`${src}.tmp`) } catch { /* harmless */ }
   const dest = path.join(toDir, `${character}.yaml`)
   const move = (a: string, b: string) => {
     try {
       fs.renameSync(a, b)
     } catch {
       fs.copyFileSync(a, b)
-      fs.unlinkSync(a)
+      unlinkSyncRetrying(a)
     }
   }
   try {
@@ -336,14 +337,15 @@ export function restoreCharacterProfile(character: string): boolean {
 export function deleteCharacterProfile(character: string): void {
   const dir = getProfilesDir()
   const target = path.join(dir, `${character}.yaml`)
-  try { if (fs.existsSync(target)) fs.unlinkSync(target) } catch (err) {
+  // Retried (B686): a delete that failed once left the character on the launcher.
+  try { if (fs.existsSync(target)) unlinkSyncRetrying(target) } catch (err) {
     console.error('[profiles] delete failed for', target, err)
   }
-  try { fs.rmSync(`${target}.tmp`, { force: true }) } catch { /* harmless */ }
+  try { rmSyncRetrying(`${target}.tmp`) } catch { /* harmless */ }
   // Remove every backup that belongs to this character — both legacy
   // {name}.yaml.bak and the new timestamped {name}.yaml.{ts}.bak.
   for (const backup of backupFilesFor(target)) {
-    try { fs.unlinkSync(backup) } catch (err) {
+    try { unlinkSyncRetrying(backup) } catch (err) {
       console.error('[profiles] backup delete failed for', backup, err)
     }
   }
@@ -388,7 +390,7 @@ function pruneOldBackups(targetPath: string, keep: number): void {
     .map(p => ({ p, mtime: (() => { try { return fs.statSync(p).mtimeMs } catch { return 0 } })() }))
     .sort((a, b) => b.mtime - a.mtime)
   for (const { p } of sorted.slice(keep)) {
-    try { fs.unlinkSync(p) } catch (err) { console.error('[profiles] prune failed for', p, err) }
+    try { unlinkSyncRetrying(p) } catch (err) { console.error('[profiles] prune failed for', p, err) }
   }
 }
 

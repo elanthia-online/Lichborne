@@ -18,13 +18,32 @@
 //    hand-edited _shared.yaml isn't).
 //
 // Pure and UI-free on purpose: App.tsx maps the result onto its chooser state.
+//
+// "Already on" compares CHARACTERS, by profile key (`Name@SHARD`, DESIGN
+// §56.7.3), when both sides have one: one account spans DragonRealms and
+// GemStone, and a DR Agan on the account makes a saved GS Agan a conflict for
+// the account slot, never "already on" (B442). Without keys (an old roster
+// entry, the harness's plain cases) it falls back to account + name.
+
+import { profileKey } from '../shared/profileKey'
 
 // `attach` marks a pick that joins an ALREADY-RUNNING detachable Lich session
 // rather than starting a login. Its presence changes three of the rules below,
 // all for the same reason: the account-slot arithmetic that governs logins
 // simply doesn't apply to a session that is already logged in.
-export interface ReconnectPick { account: string; name: string; attach?: { host: string; port: number } }
-export interface ReconnectLive { account: string; character: string; connected: boolean; sessionId: string }
+export interface ReconnectPick {
+  account: string; name: string; attach?: { host: string; port: number }
+  /** The character's profile key (a launcher tile's `profile`); `key` wins when both are set. */
+  profile?: string; key?: string
+}
+export interface ReconnectLive {
+  account: string; character: string; connected: boolean; sessionId: string
+  /** The session's game code (a roster entry's); its key is profileKey(character, game). */
+  game?: string; key?: string
+}
+
+const pickKey = (c: ReconnectPick) => (c.key ?? c.profile)?.toLowerCase()
+const liveKey = (r: ReconnectLive) => (r.key ?? (r.game ? profileKey(r.character, r.game) : undefined))?.toLowerCase()
 
 export interface ReconnectConflictPlan<P extends ReconnectPick> {
   saved: P
@@ -40,7 +59,10 @@ export interface ReconnectPlan<P extends ReconnectPick> {
 
 export function planReconnect<P extends ReconnectPick>(picks: P[], roster: ReconnectLive[]): ReconnectPlan<P> {
   const live = roster.filter(r => r.connected)
+  const connectedKeys = new Set(live.map(liveKey).filter((k): k is string => !!k))
+  // Account + name, for a side that has no key.
   const connectedChars = new Set(live.map(r => `${r.account}:${r.character}`.toLowerCase()))
+  const keylessChars = new Set(live.filter(r => !liveKey(r)).map(r => `${r.account}:${r.character}`.toLowerCase()))
   // Attach picks are matched by CHARACTER alone: identity for an attach is the
   // character, and an attach-only stub carries the 'attach' placeholder
   // account, which would never match a real roster account.
@@ -71,7 +93,10 @@ export function planReconnect<P extends ReconnectPick>(picks: P[], roster: Recon
       todo.push(c)
       continue
     }
-    if (connectedChars.has(`${acct}:${c.name.toLowerCase()}`)) continue // already on — nothing to do
+    // Already on: nothing to do.
+    const pk = pickKey(c)
+    const byName = `${acct}:${c.name.toLowerCase()}`
+    if (pk ? connectedKeys.has(pk) || keylessChars.has(byName) : connectedChars.has(byName)) continue
     if (batchAccounts.has(acct)) continue
     batchAccounts.add(acct)
     const liveEntry = liveByAccount.get(acct)

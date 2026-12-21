@@ -68,6 +68,8 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as crypto from 'crypto'
 import * as cp from 'child_process'
+import * as yaml from 'js-yaml'
+import { writeFileAtomic } from './atomicWrite'
 import { fileURLToPath } from 'url'
 import { expandHome } from './homePath'
 import { pinnedToCurrent, rubyViaCurrent } from './rubyCurrent'
@@ -82,6 +84,9 @@ import { registerLichSqliteHandlers } from './lichbridge/sqliteReader'
 import { registerSessionLogHandlers, flushAllSessionLogs } from './sessionLog'
 import { recordRawLine, flushRawRecorders, startRawCapture, stopRawCapture, isRawCaptureOn } from './rawRecorder'
 import { profileKey } from '../shared/profileKey'
+import { reorderOwned } from '../shared/sessionOrder'
+import { createWikiClient } from './wikiClient'
+import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import { migrateProfileKeys, pendingProfileKeyRenames, ackProfileKeyRenames } from './profileKeyMigration'
 import { readSharedProfile, writeSharedProfile, readCharacterProfile, writeCharacterProfile, characterProfileExists, takeProfileNotices, listCharacterProfiles, deleteCharacterProfile, archiveCharacterProfile, restoreCharacterProfile, listArchivedProfiles, backupAllProfiles, ensureProfilesDir, ensureExportsDir, getExportsDir } from './profiles'
 import { savePassword, loadPassword, deletePassword } from './passwords'
@@ -370,6 +375,28 @@ function noticeConnected(s: Session) {
 // renderer's by a comment alone — it now lives once in shared/characterId.ts,
 // imported at the top, so the two processes structurally cannot drift.)
 
+// The Debug panel's raw XML (B557): batched per session like game events,
+// one message per ~frame instead of one per line.
+const rawXmlQueues = new Map<SessionId, string[]>()
+let rawXmlTimer: ReturnType<typeof setTimeout> | null = null
+function queueRawXml(s: Session, line: string) {
+  const q = rawXmlQueues.get(s.id)
+  if (q) q.push(line)
+  else rawXmlQueues.set(s.id, [line])
+  if (rawXmlTimer) return
+  rawXmlTimer = setTimeout(() => {
+    rawXmlTimer = null
+    for (const [id, lines] of rawXmlQueues) {
+      const owner = sessions.get(id)
+      if (!owner) continue
+      const payload: RawXmlPayload = { sessionId: id, lines }
+      const w = ownerWindow(owner)
+      if (w && !w.isDestroyed()) w.webContents.send(CH.RAW_XML, payload)
+    }
+    rawXmlQueues.clear()
+  }, FLUSH_COALESCE_MS)
+}
+
 function wireSession(s: Session) {
   s.connection.on('status', (msg: string) => {
     sendStatus(s, false, msg)
@@ -379,10 +406,7 @@ function wireSession(s: Session) {
     clearNoReply(s)
     // "Capture XML" (rawRecorder.ts): every received line to Logs/raw while on.
     recordRawLine(rawKey(s), line)
-    if (s.debugPanelOpen) {
-      const payload: RawXmlPayload = { sessionId: s.id, line }
-      ownerWindow(s)?.webContents.send(CH.RAW_XML, payload)
-    }
+    if (s.debugPanelOpen) queueRawXml(s, line)
     if (!s.lichBridge.interceptLine(line, s.id, ownerWindow(s) ?? null)) return
 
     const events = s.parser.parse(line)
@@ -1483,6 +1507,32 @@ ipcMain.handle('get-owned-sessions', (event): RosterEntry[] =>
 // roster) would render nothing. Mirrors get-owned-sessions' pull-on-mount.
 ipcMain.handle('get-roster', (): RosterEntry[] => buildRoster())
 
+// A window's TAB ORDER (Qij's request, v1.3.2). The renderer sends its sessions
+// in the order its tabs show them, whenever that order changes (a drag, a
+// connect, a reconnect-in-place, which mints a new session at the END of this
+// map). Main reorders only the sender's own sessions, inside the slots they
+// already hold, so another window's characters keep their places. The roster
+// follows, and so does Reconnect Last, which is written from the roster.
+// B556: the rich-stream setting changed (Lich Setup or /richstream). An
+// automatic re-attach reuses the request it connected with, so update it here;
+// the next re-attach declares the new setting. A launched login is unaffected
+// until its next connect, which reads the setting afresh.
+ipcMain.on('session:set-rich-stream', (_e, mode: unknown) => {
+  if (mode !== 'auto' && mode !== 'on' && mode !== 'off') return
+  for (const s of sessions.values()) if (s.attachRich) s.attachRich.richStream = mode
+})
+
+ipcMain.on('session:set-order', (event, order: SessionId[]) => {
+  if (!Array.isArray(order)) return
+  const owner = event.sender.id
+  const next = reorderOwned(Array.from(sessions.values()), s => s.ownerWindowId === owner, s => s.id,
+    order.filter((id): id is string => typeof id === 'string'))
+  if (!next) return
+  sessions.clear()
+  for (const s of next) sessions.set(s.id, s)
+  broadcastRoster()
+})
+
 // Cross-window remount (Profile Transfer): the modal can run in any window but a
 // target character may live in ANOTHER window. After writing the imported
 // localStorage working copy (shared across windows), route a reload to the
@@ -2128,6 +2178,24 @@ function lichDirFrom(lichPath: string): string {
   return path.dirname(expandHome(lichPath))
 }
 
+// ── Game wikis (v1.3.2) ──────────────────────────────────────────────────────
+// Look a name up on the character's game wiki (Elanthipedia for DragonRealms,
+// the GemStone IV Wiki for GemStone), and check contacts' character pages. One
+// client for every window and character: one request at a time, answers
+// remembered (wikiClient.ts). Only ever on the player's request. net.fetch so a
+// system proxy applies.
+const wiki = createWikiClient((url, init) => net.fetch(url, init) as never, m => console.log(m))
+ipcMain.handle('wiki:lookup', (_e, gameCode: string, name: string, kind: 'thing' | 'person'): Promise<WikiLookup> => {
+  const n = String(name ?? '').trim().slice(0, 200)
+  const code = String(gameCode ?? 'DR')
+  return kind === 'person' ? wiki.lookupPerson(code, n) : wiki.lookupThing(code, n)
+})
+ipcMain.handle('wiki:people', async (_e, gameCode: string, names: string[]): Promise<{ people?: Record<string, WikiPerson | null>; error?: string }> => {
+  const list = (Array.isArray(names) ? names : []).map(n => String(n ?? '').trim().slice(0, 60)).filter(Boolean).slice(0, 2000)
+  try { return { people: await wiki.people(String(gameCode ?? 'DR'), list) } }
+  catch (e) { return { error: (e as Error).message } }
+})
+
 // Graph map (v1.1.0): what Lich's own data files say is where. The renderer
 // names the install; the folder is composed HERE (expandHome + path.join live
 // in main, pitfall #100). Read-only, cached by file time, never throws: a file
@@ -2219,12 +2287,28 @@ ipcMain.handle('list-lich-profiles', (_e, lichPath: string): string[] => {
   } catch { return [] }
 })
 
+// Lich's profiles are Ruby (Psych) YAML 1.1 with `<<` merges (pitfall #201).
+const LICH_YAML_SCHEMA = yaml.YAML11_SCHEMA.withTags(yaml.mergeTag)
 ipcMain.handle('write-lich-profile', (_e, lichPath: string, filename: string, content: string): void => {
   if (!lichPath || !filename) throw new Error('Missing lichPath or filename')
   const profileDir = path.resolve(path.join(lichDirFrom(lichPath), 'scripts', 'profiles'))
   const fullPath = path.resolve(profileDir, filename)
   if (!fullPath.startsWith(profileDir + path.sep) && fullPath !== profileDir) throw new Error('Invalid profile path')
-  fs.writeFileSync(fullPath, content, 'utf-8')
+  // B621: a dr-scripts profile is read by Lich on every script start, so a
+  // broken one breaks the player's scripts. Refuse YAML that doesn't parse
+  // (Lich's own schema: YAML 1.1 with `<<` merges, pitfall #201), but let an
+  // unknown tag through: Ruby's YAML has `!ruby/...` tags js-yaml doesn't, and
+  // that file is still fine for Lich. Then write atomically, so a crash
+  // mid-save can't leave half a profile.
+  try {
+    // json: a repeated key takes the last value, as Ruby's YAML does, rather
+    // than refusing a file Lich loads happily.
+    yaml.loadAll(content, () => {}, { schema: LICH_YAML_SCHEMA, json: true })
+  } catch (e) {
+    const msg = (e as Error).message ?? String(e)
+    if (!/unknown (?:\w+ )?tag/i.test(msg)) throw new Error(`Not saved: the YAML has an error. ${msg.split('\n')[0]}`)
+  }
+  writeFileAtomic(fullPath, content)
 })
 
 // Write a .lic script. `source` picks the directory — 'custom' → scripts/custom/

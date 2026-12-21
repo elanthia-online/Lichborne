@@ -37,7 +37,8 @@
 // gauge / status-chip / wisp heights are MEASURED in a layout effect so the
 // self figure and bubbles are held clear of them; the fit-to-container scale
 // is WIDTH-dominant; bubble spacing derives from the game font (pitfall #45).
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WikiLookupContext } from '../../gameLinks'
 import { hashStr, monogramStyle, nameColor, nameInitials } from '../../utils/nameColor'
 import { activateOnKey } from '../../utils/pressable'
 import { CONDITION_TITLES } from '../../attention'
@@ -826,7 +827,7 @@ const DIR_VECTOR: Record<string, [number, number]> = {
 // Tableau only needs to when its own inputs change (cast/speech/moves are
 // state objects with stable identities between changes). The default export
 // wraps this at the bottom of the file.
-function TableauExperience({ character, characterId, roomState, sceneCast, speech: rawSpeech, moves: rawMoves, indicators, contacts, contactTemplates, settings, isActive, onOpenContact, onEditContact, onDeleteContact, onAddContact, onCommand, onDirect, guild, hidden, combat: combatIn, group, serverClockOffsetMs, weather, place }: ExperienceProps) {
+function TableauExperience({ character, characterId, roomState, sceneCast, speech: rawSpeech, moves: rawMoves, indicators, contacts, contactTemplates, settings, isActive, onOpenContact, onAddContact, onCommand, onDirect, guild, canProfile, hidden, combat: combatIn, group, serverClockOffsetMs, weather, place }: ExperienceProps) {
   // The assess picture kept current between assesses (correctAssess, above):
   // every reader below — duels, fight lines, the battlefield, crosshairs — sees
   // the corrected list without knowing it was corrected.
@@ -862,6 +863,8 @@ function TableauExperience({ character, characterId, roomState, sceneCast, speec
   // v0.20.1: the player right-click menu — who it's for, where it opened, and
   // whether the keyboard opened it (then focus goes into the menu).
   const [figMenu, setFigMenu] = useState<{ x: number; y: number; name: string; contactId?: string; keyboard: boolean } | null>(null)
+  // Look up on the game's wiki (v1.3.2), through GameWindow's stable context.
+  const wikiLookup = useContext(WikiLookupContext)
   // Stable, because ContextMenu re-binds its outside-click listener whenever
   // onClose changes and this scene re-renders on every bubble tick.
   const closeFigMenu = useCallback(() => setFigMenu(null), [])
@@ -3194,18 +3197,33 @@ function TableauExperience({ character, characterId, roomState, sceneCast, speec
         const m = figMenu
         const items: CtxItem[] = []
         const lostDuel = duels.get(m.name.toLowerCase())?.lost === true
-        // Touch (v0.20.4, Sekmeht): an EMPATH touches someone to start healing
-        // them, so it leads the menu, above a divider — and only for an empath,
-        // and only for someone actually in the room. Sent, like Look. The guild
-        // is what the game said on your own `info` sheet, else Edit Profile's
+        // Who they are first (Sekmeht, v1.3.2), the game-text menu's order
+        // (gameLinks.ts buildPlayerMenu): their contact card, or Add as a
+        // contact in the same slot, then Profile. Edit and Delete are on the
+        // card. By name as well as by the id the figure passed: a lost duel and
+        // a group member elsewhere are opened with no id, and read as strangers
+        // (B576). PROFILE works at any distance; sent, like Look.
+        const who: CtxItem[] = []
+        const menuContactId = m.contactId ?? contacts.find(c => c.name && sameContactName(c.name, m.name))?.id
+        if (menuContactId) {
+          if (onOpenContact) who.push({ label: 'View contact card', onClick: () => onOpenContact(menuContactId, m.x, m.y) })
+        } else if (onAddContact) {
+          who.push({ label: 'Add as a contact', onClick: () => onAddContact(m.name, m.x, m.y) })
+        }
+        if (onCommand && canProfile) who.push({ label: `Profile ${m.name}`, onClick: () => onCommand(`profile ${m.name}`) })
+        // Then the game's actions. Touch (v0.20.4, Sekmeht): an EMPATH touches
+        // someone to start healing them, so it leads them, above a divider; only
+        // for an empath, and only for someone actually in the room. The guild is
+        // what the game said on your own `info` sheet, else Edit Profile's
         // Guild; until either is known the item doesn't appear.
+        const acts: CtxItem[] = []
         if (onCommand && /^empaths?$/i.test((guild ?? '').trim()) && playerKeys.has(m.name.toLowerCase())) {
-          items.push({ label: `Touch ${m.name}`, onClick: () => onCommand(`touch ${m.name}`) })
-          items.push({ label: null })
+          acts.push({ label: `Touch ${m.name}`, onClick: () => onCommand(`touch ${m.name}`) })
+          acts.push({ label: null })
         }
         if (onDirect && !lostDuel) {
-          items.push({ label: `Say to ${m.name}…`, onClick: () => onDirect('say', m.name) })
-          items.push({ label: `Whisper to ${m.name}…`, onClick: () => onDirect('whisper', m.name) })
+          acts.push({ label: `Say to ${m.name}…`, onClick: () => onDirect('say', m.name) })
+          acts.push({ label: `Whisper to ${m.name}…`, onClick: () => onDirect('whisper', m.name) })
         }
         // Look (v0.20.2, Sekmeht): only someone actually in the room. By their
         // id when an assess has named it (a player's is negative, e.g.
@@ -3213,23 +3231,14 @@ function TableauExperience({ character, characterId, roomState, sceneCast, speec
         if (onCommand && playerKeys.has(m.name.toLowerCase())) {
           const pcId = combat?.assess.find(e => e.pc && e.name.toLowerCase() === m.name.toLowerCase())?.id
             ?? combat?.assess.find(e => e.targetId?.startsWith('-') && e.target?.toLowerCase() === m.name.toLowerCase())?.targetId
-          items.push({ label: `Look at ${m.name}`, onClick: () => onCommand(pcId ? `look #${pcId}` : `look ${m.name}`) })
+          acts.push({ label: `Look at ${m.name}`, onClick: () => onCommand(pcId ? `look #${pcId}` : `look ${m.name}`) })
         }
-        // The contact items, in the game-text menu's order (B553): View /
-        // Edit / Delete… for a contact, Add for anyone else.
-        // By name as well as by the id the figure passed: a lost duel and a group
-        // member elsewhere are opened with no id, and read as strangers (B576).
-        const menuContactId = m.contactId ?? contacts.find(c => c.name && sameContactName(c.name, m.name))?.id
-        if (menuContactId) {
-          const own: CtxItem[] = []
-          if (onOpenContact)   own.push({ label: 'View contact card', onClick: () => onOpenContact(menuContactId, m.x, m.y) })
-          if (onEditContact)   own.push({ label: 'Edit contact', onClick: () => onEditContact(m.name) })
-          if (onDeleteContact) own.push({ label: 'Delete contact…', onClick: () => onDeleteContact(m.name) })
-          if (own.length) { if (items.length) items.push({ label: null }); items.push(...own) }
-        } else if (onAddContact) {
-          if (items.length) items.push({ label: null })
-          items.push({ label: 'Add as a contact', onClick: () => onAddContact(m.name, m.x, m.y) })
-        }
+        // Their character page on the game's wiki (v1.3.2), or its search.
+        if (wikiLookup) acts.push({ label: `Look up on ${wikiLookup.wikiName}`, onClick: () => wikiLookup.lookup(m.name, 'person') })
+        while (acts.length && acts[acts.length - 1].label === null) acts.pop()
+        items.push(...who)
+        if (who.length && acts.length) items.push({ label: null })
+        items.push(...acts)
         // In combat with you (v0.20.2): turn to face them, or re-assess. Sent,
         // not typed — the same kind of action as clicking a creature to face
         // it. Face needs their id, which only an assess provides; nothing here

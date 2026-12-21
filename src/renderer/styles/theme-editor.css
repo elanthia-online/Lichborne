@@ -43,11 +43,6 @@
 }
 
 .te-group-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   padding: 8px 16px 4px;
 }
 

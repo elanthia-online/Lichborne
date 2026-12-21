@@ -455,10 +455,6 @@
   color: var(--text-faint);
 }
 .aa-usage-label {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-faint);
   margin-top: 6px;
   padding: 5px 2px 1px;
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 55%, transparent);

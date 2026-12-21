@@ -728,7 +728,7 @@ DR's `<streamWindow id='main' subtitle='…'>` carries the room title, and the r
 
 > **Current lich-5 (main `804cadda`, checked 2026-11-03): the trailing `(u12345)` rewrite is now GemStone's.** GS4's `modify_room_display` (`lib/games.rb:1535-1550`, in `Lich::Gemstone::GameInstance`) does exactly the rewrite above. DR's (`lib/games.rb:1649-1659`) instead strips the game's `] (NNN)` when `display_uid` is on and puts Lich's id/uid INSIDE the brackets (`[Name - 2072 - (u230007)]`, title placement) or on a `Room Number:` line below the room (see the Locate section below and §17, 5.20.0). Keep parsing every form. GS4's subtitle carries no brackets at all: [GemStone IV — shards, room titles and creature tags](#gemstone-iv--shards-room-titles-and-creature-tags-verified-2026-11-03).
 
-Parse BOTH (regex `\]\s*\(u?(\d+)\)` for the parens form, `u?` optional). **Absence of an id must stay a no-op** — the flag is optional; never make a parsed room id load-bearing (Lichborne #65). The companion source is `<nav rm='X'/>` (some transitions send ONLY `<nav>`, no `<streamWindow>` — Lichborne #46).
+Parse BOTH (regex `\]\s*\(u?(\d+)\)` for the parens form, `u?` optional). **Absence of an id must stay a no-op** — the flag is optional; never make a parsed room id load-bearing (Lichborne #65). The companion source is `<nav rm='X'/>` (some transitions send ONLY `<nav>`, no `<streamWindow>` — Lichborne #46). **How Lich combines the two (verified 2026-12-20, lich-5 `e1682aff`, `spec/lib/common/xmlparser_spec.rb` ~823-900, `lib/common/xmlparser.rb` `@nav_uid_pending`):** `<nav rm>` is authoritative within an arrival and sets a pending flag; the arrival's subtitle consumes it. A subtitle with **no** number marker (the game's ShowRoomID flag off) never touches the room id, so the nav id stands. A subtitle number is used only when that arrival had no `<nav>`, and a subtitle disagreeing with the same arrival's nav loses to the nav. `(**)` clears a stale id, and a bare `<nav/>` sets it to 0 (a room with no number). Since v1.3.2 (B645, pitfall #65) Lichborne follows the marker-less and `(**)` rules. Two differences remain: a subtitle number still replaces the id (it normally equals the same arrival's nav, B559), and a bare `<nav/>` clears the id only when the next subtitle names a new room with no number.
 
 ### Native room-number / exits injection (5.18+)
 
@@ -1207,6 +1207,48 @@ parses the same as `'@Agan hi`. The help's "interchangeable" suggests it does.
 
 Lichborne use: the Living Tableau's right-click Say to… / Whisper to…
 (`directedLine` in `src/renderer/utils/sayTo.ts`, DESIGN §50.3).
+
+## DR verb — PROFILE (v1.3.2)
+
+`PROFILE <name>` shows a player's profile, at any distance. Sources: Elanthipedia's
+[Profile_command](https://elanthipedia.play.net/Profile_command) page (last edited
+2015-06-21, so possibly out of date) and two replies Sekmeht pasted on 2026-12-20.
+No raw capture has one, so the XML around it (mono output, a stream) is NOT verified.
+
+- **Fields** (the page's spelling): Name, Race, Guild, Circle, Spouse, Citizenship,
+  Prefered Location, Features, Roleplay Stance, PvP Stance, IM, URL, Quote.
+  Race, Guild, Circle, Citizenship and Features show only when the player turns them
+  on (`PROFILE /TOGGLE <field>`).
+- **Fixed values** (set with `PROFILE /SET <field> <#>`): Spouse 1 Uninterested,
+  2 Single, 3 Bonded, 4 Bonded to, 5 No Info (default "No Info"; Bonded to shows
+  regardless when PvP is Open); Roleplay Stance 1 Heavy, 2 Medium, 3 Light, 4 None
+  (default None); PvP Stance 1 Open, 2 Guarded, 3 Closed (default "Closed [Default]";
+  several game events force Open for a time). Prefered Location is one of about 50
+  places. IM, URL (staff approval for non-default sites) and Quote (up to 982
+  characters) are free text.
+- **What the reply looks like** (both pasted replies): right-aligned `Label: value`
+  lines, two fields on one line when short:
+
+  ```
+                Name: Sekmeht Usho
+                Race: Gor'Tog                 Spouse: Uninterested
+     Roleplay Stance: Medium
+          PvP Stance: Guarded
+                  IM: DISCORD:   Sekmeht#0858
+                 URL: https://elanthipedia.play.net/Sekmeht
+               Quote: "If you are reading this, …"
+  ```
+
+  Name carries the surname ("Sekmeht Usho"); a player with Race off has no Race line
+  (Illiya: Name, then `Spouse: No Info`, `Roleplay Stance: Heavy`, `PvP Stance: Guarded`).
+  Values print in title case. Spouse and both stances always have a value, which is
+  what tells a reply from the INFO sheet (its first line is also
+  `Name: … Race: … Guild: …`).
+- Not yet known: what PROFILE prints for a name that doesn't exist or has no profile,
+  and whether GemStone has the same verb.
+
+Lichborne use: the Profile item in the player menus and on the contact card, and
+filling a contact from any reply (`src/renderer/profileParse.ts`, DESIGN §57.5).
 
 ## DR protocol — `<crtrStatus>`, the id-keyed creature feed (v0.20.2)
 
@@ -1855,7 +1897,7 @@ Captures `Agan@DR_2026-12-08.xml` and `Sekmeht@DR_2026-12-08.xml` (08:31–08:41
   - Sekmeht (Gor'Tog, no hair): `… silver-flecked steely grey eyes.` / `You have green-grey skin and a well-defined build.`; his beard line (`You have a full and luxurious beard …`) is his worn beard item, not a body feature.
   - Valadus (S'Kra Mur, 2026-12-11) puts every feature in ONE list after a single `You have`: `You have a shallow-featured face, almond-shaped slitted dark eyes and an elegant snout, black scales, a thick tail and an athletic build.` (so a colour can sit in a clause with no `have` of its own).
   - A headless corpse drops the eyes and hair: `You have no head at the moment.  You have tanned skin.` A bald character says so in its own sentence: `You have black eyes.  You are bald, with pale skin.` (Squabbles, a Rakash, 2026-12-11), with a beard or mustache on a line of its own after (`You have a thick bushy mustache … and a long shaggy beard.`).
-- **Rakash moonskin** (Elanthipedia "Moonskin", "Rakash", Character Manager; read 2026-12-11, NOT yet seen in a capture). While Katamba is full a Rakash looks "very much like wolf-men", still upright: fur, a snout, fangs, claws, "powerfully muscled". Out of it they "look much like Humans most of the time" (Concept:Rakash), with no tail and no wolf's ears; in moonskin "they grow fur and tails" (Sekmeht, 2026-12-11, correcting an earlier reading of the page's creation text, which mentions a short tail and tall curved ears). The page's messages (its spelling): on, `You feel a slight mental tug from the black moon Katamba, which quickly intensifies into an irresistable pull.` then `As you regain control of your body -- now covered in fur and powerfully muscled -- …`; off, `You are overcome by a sudden wave of nausea.` … `Just as your fur begins to fall out in clumps, dark oblivion washes over you.` then `You come to, feeling somewhat weak and shaky, and vulnerable without your claws.`; warnings before either, `Your mental awareness of Katamba slowly waxes|wanes as a mild tension builds in your muscles.` Others see `(Rakash)'s fur begins to fall out in clumps.`, so only the player's own lines say "your". The Character Manager lists 16 Rakash furs, each paired with the human-form skin it sets ("Choosing a Rakash fur color in the Character Manager will reset the skin color." / "A Rakash's fur and skin colors can be altered independently by Shifting."): white/silver/grey→pale, blonde/tri-color/fawn→fair, agouti/tan→tanned, ruddy/russet→rosy, piebald→copper, sable→dark brown, silvered black/black→black, brown/brindled→dark. It also has Rakash moonskin Fur Markings (white … silvered black, absent) and a Rakash (Muzzle) nose shape. How a LOOK reads in moonskin is unknown: a capture across a change, with one LOOK at yourself, would settle it. Squabbles' human-form LOOK names only skin.
+- **Rakash moonskin** (Elanthipedia "Moonskin", "Rakash", Character Manager; read 2026-12-11, NOT yet seen in a capture). While Katamba is full a Rakash looks "very much like wolf-men", still upright: fur, a snout, fangs, claws, "powerfully muscled". Out of it they "look much like Humans most of the time" (Concept:Rakash), with no tail and no wolf's ears; in moonskin "they grow fur and tails" (Sekmeht, 2026-12-11, correcting an earlier reading of the page's creation text, which mentions a short tail and tall curved ears). The page's messages (its spelling): on, `You feel a slight mental tug from the black moon Katamba, which quickly intensifies into an irresistable pull.` then `As you regain control of your body -- now covered in fur and powerfully muscled -- …`; off, `You are overcome by a sudden wave of nausea.` … `Just as your fur begins to fall out in clumps, dark oblivion washes over you.` then `You come to, feeling somewhat weak and shaky, and vulnerable without your claws.`; warnings before either, `Your mental awareness of Katamba slowly waxes|wanes as a mild tension builds in your muscles.` Others see `(Rakash)'s fur begins to fall out in clumps.`, so only the player's own lines say "your". The Character Manager lists 16 Rakash furs, each paired with the human-form skin it sets ("Choosing a Rakash fur color in the Character Manager will reset the skin color." / "A Rakash's fur and skin colors can be altered independently by Shifting."): white/silver/grey→pale, blonde/tri-color/fawn→fair, agouti/tan→tanned, ruddy/russet→rosy, piebald→copper, sable→dark brown, silvered black/black→black, brown/brindled→dark. It also has Rakash moonskin Fur Markings (white … silvered black, absent) and a Rakash (Muzzle) nose shape. **How a LOOK reads in moonskin (captured 2026-12-18, `Squabbles@DR_2026-12-18_15-55-55.xml`): the word is COAT, never "fur".** `You have black eyes, a grey and white coat and a slender tail.` (no skin, no hair sentence). Another Rakash LOOKed at in the same session: `Voltr has a wolfish face, wide grey eyes and an elegant muzzle, a silvered black and grey coat with grey masking, a thick tail and an athletic build.` So the coat names the fur colour, then `and <marking>` (the Fur Markings table), then optionally `with <colour> masking` (the Secondary Colour / face-masking table), all with the Character Manager's own words. A spell glow adds its own line and names no colour of yours: `A diffuse, honey-colored light undulates lazily across your fur, swirling and eddying with every movement.` Squabbles' human-form LOOK names only skin (`You are bald, with pale skin.`). Elanthipedia's Moonskin page has no "coat" wording at all, which is why the doll first looked for "fur" (B684).
 - **Facial hair in a LOOK** (Vinari, a Human, 2026-12-11, `Vinari@DR_2026-12-11_10-10-45.xml`: clippers one step at a time, LOOK after each). One sentence, mustache first, then `and` the beard: `You have a thick bushy mustache that droops heavily on your upper lip and a long shaggy beard.` Each cut shortens one step. Mustache, longest to shortest: `thick bushy … that droops heavily`, `tangled, scruffy-looking`, `large, thick, bristling`, `long narrow … that droops to either side of the mouth`, `long thin … that droops towards the chin`, `long sparse`, `thin sparse`, then `You can't cut your mustache any shorter.  Maybe you should just remove it.` Beard: `long shaggy`, `long stringy`, `long tangled`, `long fuzzy`, `long thin`, `long patchy`, `patchy`, `thin patchy`, then the same refusal. `You carefully shave off your beard.` leaves `You have a thin sparse mustache on your upper lip.`; with both shaved, `You are clean shaven.` Cutting messages: `With your clippers in hand you carefully shorten your mustache|beard.` A worn beard item writes itself in the same shape (`You have a full and luxurious beard comprised of countless spirals that tumble down your chest …`, Sekmeht's, a Gor'Tog). Elanthipedia "Facial Hair" (read 2026-12-11) gives no LOOK wording but says males of every race except Gor'Tog, Prydaen and S'Kra Mur grow it, and female Dwarves; it grows back as stubble ("stubble grows in 'on your face'"), and clippers can SHAPE a long beard into a goatee. Neither a goatee nor stubble has been captured in a LOOK.
 - **What the race pages say about looks** (Elanthipedia Concept pages, read 2026-12-11; each Category:Races link redirects to Concept:<Race>). Heights: Human 5.5-6 ft (f 5-5.75); Elf 6-7 (f 5.5-6.5), "willowy"; Dwarf 4.5-5.5 (f 4-5), "short and wide", both sexes bearded, "male beards tend to be much thicker"; Elothean 5.75-6.25 (f 5.25-6), "tall and thin", "large eyes"; Gor'Tog 8-10 (f 7.5-9.5), "massive, hairless", "dark green skin", "dark eyes"; Halfling 3-4 ft, "furry feet"; S'Kra Mur 5.25-6 (f 5.75-6.25, the women taller), "slitted pupils slash its eyes down the middle", "hooded eyes", "a faint tracery of scales", "a short tail", no hair or breasts; Rakash 5.5-6 (f 5-5.75), see Moonskin; Prydaen 5.25-5.75 (f 5-5.5), "short, smooth fur", "slitted eyes", "pointed and tufted ears", "long tail", claws, "fixed smile"; Gnome 1.75-2.5 ft, "slightly pointed" ears; Kaldar 6.5-8, "Human on a grand scale", "physically identical to the Gorbesh". Concept:Rakash's creation text gives "a short tail" and "tall and curved" ears to the "half-Human form", the furry one with a short snout, i.e. moonskin; the Human form "with deep, soulful eyes" has neither (Sekmeht, 2026-12-11; Simutronics' art agrees).
 - **Combat deaths to ice archons** (Sekmeht, 2026-12-10, `Sekmeht@DR_2026-12-10_20-51-03.xml`, three deaths at 20:52:07, 20:53:34, 20:54:48).
@@ -1968,7 +2010,7 @@ Not Lich, but the same kind of fact: what the files really hold. From `{userData
 
 ### The dr-scripts data files (`{Lich}/scripts/data/base-*.yaml`)
 
-These are what dr-scripts uses to find things. They name **Lich room ids**. They are Ruby (Psych, YAML 1.1) files: anchors (`&crossing_nexus`), `<<: *anchor` merges, and numbers written `19_242`. Load them with a YAML 1.1 schema plus the merge tag.
+These are what dr-scripts uses to find things. They name **Lich room ids**. They are Ruby (Psych, YAML 1.1) files: anchors (`&crossing_nexus`), `<<: *anchor` merges, and numbers written `19_242`. Load them with a YAML 1.1 schema plus the merge tag. The same holds for the per-character profiles in `scripts/profiles/` (`{Character}-setup.yaml`). **A repeated key is not an error to Ruby: the last value wins** (verified 2026-12-20 with Ruby4Lich5's Ruby: `YAML.safe_load("a: 1\na: 2", aliases: true)` gives `{"a" => 2}`, and `<<: *x` merges apply), while js-yaml refuses one unless loaded with `json: true`; Lichborne's profile save check uses that option for this reason (B621).
 
 | File | Shape |
 |---|---|
@@ -2100,3 +2142,23 @@ Each of these needs a capture with the setting changed, then its row above updat
 - `HidePostStrings` on: the room's player list.
 - `TOGGLE AimTimer D`: does `AimTimerDialog` stop?
 - `FLAG Dialogs` off: which dialogs does it actually stop?
+
+## The game wikis — Elanthipedia and the GemStone IV Wiki (verified 2026-12-20)
+
+Both are **MediaWiki 1.39.17** with an open `api.php` (search, `action=query`, `action=parse`, `list=categorymembers`). Elanthipedia also runs **Semantic MediaWiki** (`action=ask` works; properties such as "Creature has boxes", "Creature is skinnable", "Defense creature level is", "Forageable name is", "Found in city"). The GemStone wiki has SMW too but few creature properties (mostly foraging and terrain).
+
+| | Elanthipedia | GemStone IV Wiki |
+|---|---|---|
+| Front page (Sekmeht's choice) | https://elanthipedia.play.net/Main_Page | https://gswiki.play.net/Elanthia (a separate page from its "Main Page") |
+| Size (siteinfo) | 119,921 pages, 102,135 articles | 38,454 pages, 17,215 articles |
+| Content namespaces | main (29k), **Item** 118 (77k), Weapon 114 (8k), Armor 110 (4.5k), Shield 112 (1k), Title 116 (4k), Post 120 (5k), Category | main (31k), Category |
+| Item titles | the item's short description: `Item:Golden silk pouch` | few item pages |
+| Creature pages | `{{Critter}}`: MinCap, MaxCap, BodyType, Attack Range, Skinnable, Has Boxes/Coins/Gems, RequiredRanks…; disambiguation pages like "Blood wolf" → "Blood wolf (1)" / "(2)" | `{{Creature start2}}`: level, family, type, area…area8, hitpoints, roundtime. Lich's 627 GemStone creature templates (`lib/gemstone/creatures/*.rb`) carry a gswiki `url:`; 624 resolve |
+| Character pages | `{{PC}}` (name, race, gender, guild, instance, status a/d/r = Active/Dead/Retired, relat); `{{Player character}}` (deprecated "in favor of Template:PC", still on about half: 15 of 32 found). Title = the name. Categories "Player Characters" + "Player Prime"/"Player Platinum"/"Player Fallen" (1,631 pages: 1,422 Prime, 92 Platinum, 2 Fallen) | `{{characterprofile}}`: race, culture, culture2, hometown, class, profession, religion, affiliations, word, disposition, demeanor, ptrait, strait, flaw, strength, weakness, habits, hobbies, likes, dislikes, fears, loyalties, friend, spouse, loved, children, instance, town, town2. Title = the name, or "Name (prime)" when names clash; the instance field is often blank. Categories "Player Characters" + "Prime/Platinum/Shattered player characters" (538 pages) |
+| Licence | "content at Elanthipedia.com is available under … Creative Commons Attribution-Share Alike 3.0 or later" (Elanthipedia:Copyrights) | "Content … is subject to copyright by Simutronics, unless otherwise indicated"; contributions CC BY-SA 3.0+ (Gswiki:Policy#Copyrights) |
+
+Other verified facts:
+- MediaWiki ignores case **only on a title's first letter**: "Stand" and "STAND" are different pages (a lowercased local index matched the wrong one).
+- GemStone's professions (Category:Professions): Bard, Cleric, Empath, Monk, Paladin, Ranger, Rogue, Sorcerer, Warrior, Wizard. **Savant** has a page but is marked `{{Not-yet-implemented|profession}}`.
+- Game text vs titles (Sekmeht's captures, 828 distinct linked names): 50% have their own page; trimming the head of a long name ("red bear orc raider" → "Orc raider") reaches 70% of names, 89% of what is seen. Of 156 people in those captures, 1 has a character page; of Sekmeht's 41 contacts, 32 do.
+- A `titles=` query takes up to 50 titles with `redirects=1` and reports `normalized`, `redirects` and `missing`; with `prop=categories|revisions&rvprop=content|timestamp&rvslots=main` it returns every page's text and categories in the same request (Contacts → Check all is one request per 50 names).

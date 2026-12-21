@@ -809,7 +809,7 @@ export default function ImportWizard({ onClose, onSaved, onThemeSaved, nested = 
 
         {source && (
           <div className="iw-drop-section">
-            <div className="iw-drop-label">Load files</div>
+            <div className="ui-section-label iw-drop-label">Load files</div>
             <div className="iw-file-rows">
               {slots.map(slot => (
                 <div key={slot.key} className="iw-file-row">
@@ -1325,7 +1325,7 @@ export default function ImportWizard({ onClose, onSaved, onThemeSaved, nested = 
           )
         })()}
 
-        <div className="iw-merge-label">Merge strategy</div>
+        <div className="ui-section-label iw-merge-label">Merge strategy</div>
         <div className="iw-merge-options">
           <label className="iw-merge-option">
             <input type="radio" name="merge" value="append" checked={merge === 'append'} onChange={() => setMerge('append')} />

@@ -55,15 +55,6 @@
   padding: 4px 0;
 }
 
-/* B385: --text-muted — --text-faint is ~2.3:1 on Classic Light. */
-.hp-empty {
-  padding: 14px 14px;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  font-style: italic;
-  line-height: 1.5;
-}
-
 .hp-list-item {
   display: flex;
   align-items: center;
@@ -163,14 +154,6 @@
 .hp-field--preview {
   flex: 1;
   min-height: 0;
-}
-
-.hp-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
 }
 
 .hp-input {
@@ -293,14 +276,6 @@ select.hp-input { cursor: pointer; }
   gap: 5px;
 }
 
-.hp-style-sublabel {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
 .hp-style-sublabel--toggle {
   display: flex;
   align-items: center;
@@ -350,14 +325,16 @@ select.hp-input { cursor: pointer; }
 .hp-preview-box {
   flex: 1;
   min-height: 48px;
-  background: var(--bg-sunken);
+  /* The game window's own background and type (B456, v1.3.2): every preview
+     shows the sample as it will read in play, not in the dialog's sizes. */
+  background: var(--bg-app);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
   font-family: var(--game-font-family, monospace);
-  font-size: 0.88rem;
+  font-size: var(--game-font-size);
   color: var(--text-primary);
-  line-height: 1.5;
+  line-height: var(--game-line-height, 1.5);
   word-break: break-word;
 }
 

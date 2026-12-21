@@ -31,6 +31,14 @@ export interface DollLooks {
    *  (Moonskin Fur)" table pairs each fur with a human-form skin, and Shifting
    *  changes them separately). */
   fur?: string
+  /** The second colour of a two-colour coat: "a grey and white coat" (Squabbles
+   *  in moonskin, 2026-12-18) is grey fur with white markings, the Character
+   *  Manager's "Fur Markings" for a Rakash in moonskin. */
+  furMark?: string
+  /** A coat's face masking (the Character Manager's "Secondary Colour"):
+   *  "a silvered black and grey coat with grey masking" (Voltr, LOOKed at by
+   *  Squabbles, 2026-12-18). */
+  furMask?: string
   /** Facial hair, as the doll draws it (classes, not the game's words): set
    *  only by a LOOK that has a facial-hair sentence or "You are clean shaven." */
   beard?: 'none' | 'short' | 'long' | 'goatee'
@@ -66,6 +74,11 @@ export const SKIN_COLORS: Record<string, string | null> = {
   'sable': '#3e2c22', 'silvered black': '#4a4a50', 'brindled': '#6e5038', 'fawn': '#c8a47a',
   'russet': '#8a4a2a', 'piebald': null, 'tri-color': null,
 }
+
+/** Where a word means a different colour on a coat than on skin: "black"
+ *  skin is a deep brown, a black coat is black (Rakash moonskin, Prydaen). */
+const FUR_COLORS: Record<string, string> = { 'black': '#26252a' }
+const furColor = (w: string | undefined) => (w ? (has(FUR_COLORS, w) ? FUR_COLORS[w] : SKIN_COLORS[w]) : null)
 
 export const HAIR_COLORS: Record<string, string> = {
   'grey': '#8c8c8c', 'white': '#ece8e0', 'snow-white': '#f6f6f2', 'silver': '#c0c4c8',
@@ -192,6 +205,7 @@ export function parseLooks(lines: readonly string[]): DollLooks {
         }
       }
     }
+    readCoat(line, out)
     readFacialHair(line, out)
     // "Your black hair is long and wavy, …" (the length runs to the comma).
     if (out.hairColor === undefined && out.hairLength === undefined) {
@@ -206,16 +220,48 @@ export function parseLooks(lines: readonly string[]): DollLooks {
   return out
 }
 
+/** "<colour> coat" or "<colour> and <marking> coat": the game's word for the
+ *  fur of a Rakash in moonskin. From Squabbles (2026-12-18, `look` while in
+ *  moonskin): "You have black eyes, a grey and white coat and a slender
+ *  tail." Read only in a "You have" / "<Name> has" sentence (never "You are
+ *  wearing … a boiled-leather coat"), and only when the words before "coat"
+ *  END in a known colour, so "a black leather coat" never counts. */
+function readCoat(line: string, out: DollLooks): void {
+  if (out.fur !== undefined) return
+  for (const sentence of line.split('.')) {
+    if (!/^\s*(?:You have|(?:He|She|[A-Z][a-z']+) has)\b/.test(sentence)) continue
+    // No commas inside: the words between the previous comma (or "have") and "coat".
+    const m = /(?:^|,|\bhave|\bhas)\s+([a-z][a-z' -]*?) coat\b/i.exec(sentence)
+    if (!m) continue
+    const words = m[1].toLowerCase()
+    const last = endsWithWord(words, SKIN_WORDS)
+    if (!last) continue
+    // "… coat with grey masking"
+    const mask = /\bcoat with ([a-z][a-z' -]*?) masking\b/i.exec(sentence)
+    const maskWord = mask ? endsWithWord(mask[1], SKIN_WORDS) : undefined
+    if (maskWord) out.furMask = maskWord
+    const before = words.slice(0, words.length - last.length).trimEnd()
+    const first = before.endsWith(' and') || before === 'and'
+      ? endsWithWord(before.replace(/\s*and$/, ''), SKIN_WORDS) : undefined
+    if (first) { out.fur = first; out.furMark = last } else out.fur = last
+    return
+  }
+}
+
 /** A newer reading over an older one: only the fields the newer LOOK had. */
 export function mergeLooks(old: DollLooks | null | undefined, next: DollLooks): DollLooks {
-  return { ...(old ?? {}), ...next }
+  const base: DollLooks = { ...(old ?? {}) }
+  // A coat is always described whole: a newer one without markings or masking
+  // has none (Shifting can remove them), so the old ones must not stay.
+  if (next.fur !== undefined) { delete base.furMark; delete base.furMask }
+  return { ...base, ...next }
 }
 
 /** True when two readings are the same. */
 export function sameLooks(a: DollLooks | null | undefined, b: DollLooks | null | undefined): boolean {
   return (a?.skin ?? '') === (b?.skin ?? '') && (a?.hairColor ?? '') === (b?.hairColor ?? '')
     && (a?.hairLength ?? '') === (b?.hairLength ?? '') && (a?.eye ?? '') === (b?.eye ?? '')
-    && (a?.fur ?? '') === (b?.fur ?? '') && (a?.beard ?? '') === (b?.beard ?? '')
+    && (a?.fur ?? '') === (b?.fur ?? '') && (a?.furMark ?? '') === (b?.furMark ?? '') && (a?.furMask ?? '') === (b?.furMask ?? '') && (a?.beard ?? '') === (b?.beard ?? '')
     && !!a?.beardSparse === !!b?.beardSparse && (a?.mustache ?? '') === (b?.mustache ?? '')
 }
 
@@ -229,6 +275,8 @@ export function coerceLooks(v: unknown): DollLooks | null {
   if (typeof o.hairLength === 'string' && has(HAIR_LENGTHS, o.hairLength)) out.hairLength = o.hairLength
   if (typeof o.eye === 'string' && has(EYE_COLORS, o.eye)) out.eye = o.eye
   if (typeof o.fur === 'string' && has(SKIN_COLORS, o.fur)) out.fur = o.fur
+  if (typeof o.furMark === 'string' && has(SKIN_COLORS, o.furMark)) out.furMark = o.furMark
+  if (typeof o.furMask === 'string' && has(SKIN_COLORS, o.furMask)) out.furMask = o.furMask
   if (o.beard === 'none' || o.beard === 'short' || o.beard === 'long' || o.beard === 'goatee') out.beard = o.beard
   if (out.beard && typeof o.beardSparse === 'boolean') out.beardSparse = o.beardSparse
   if (o.mustache === 'none' || o.mustache === 'thin' || o.mustache === 'full' || o.mustache === 'droop') out.mustache = o.mustache
@@ -238,12 +286,17 @@ export function coerceLooks(v: unknown): DollLooks | null {
 /** What the doll draws from a reading: colour overrides for its palette and
  *  the hair shape. A field with no colour (a texture word) is left out. */
 export interface DollFace { beard: 'none' | 'short' | 'long' | 'goatee'; sparse: boolean; mustache: 'none' | 'thin' | 'full' | 'droop' }
-export function looksPalette(l: DollLooks | null | undefined): { skin?: string; fur?: string; hair?: string; eye?: string; hairShape?: 'none' | 'short' | 'long'; face?: DollFace } {
+export interface DollLooksPalette { skin?: string; fur?: string; furMark?: string; furMask?: string; hair?: string; eye?: string; hairShape?: 'none' | 'short' | 'long'; face?: DollFace }
+export function looksPalette(l: DollLooks | null | undefined): DollLooksPalette {
   if (!l) return {}
-  const out: { skin?: string; fur?: string; hair?: string; eye?: string; hairShape?: 'none' | 'short' | 'long'; face?: DollFace } = {}
+  const out: DollLooksPalette = {}
   if (l.beard || l.mustache) out.face = { beard: l.beard ?? 'none', sparse: !!l.beardSparse, mustache: l.mustache ?? 'none' }
-  const fur = l.fur ? SKIN_COLORS[l.fur] : null
+  const fur = furColor(l.fur)
   if (fur) out.fur = fur
+  const furMark = furColor(l.furMark)
+  if (furMark) out.furMark = furMark
+  const furMask = furColor(l.furMask)
+  if (furMask) out.furMask = furMask
   const skin = l.skin ? SKIN_COLORS[l.skin] : null
   if (skin) out.skin = skin
   if (l.hairColor) out.hair = HAIR_COLORS[l.hairColor]
@@ -312,10 +365,10 @@ export function parseMoonskinLine(line: string): boolean | null {
 }
 
 /** What a LOOK at yourself says about moonskin, for a Rakash: fur named →
- *  in moonskin; skin named and no fur → human form; neither → unknown. How a
- *  moonskin LOOK reads hasn't been captured: this assumes it names the fur
- *  colour the way a Prydaen's does, and a human-form LOOK (Squabbles,
- *  2026-12-11) names only skin. */
+ *  in moonskin; skin named and no fur → human form; neither → unknown. Both
+ *  forms captured on Squabbles: in human form "You are bald, with pale skin."
+ *  (2026-12-11), in moonskin "You have black eyes, a grey and white coat and a
+ *  slender tail." (2026-12-18; the coat is read as fur by readCoat). */
 export function moonskinFromLook(l: DollLooks): boolean | null {
   if (l.fur) return true
   if (l.skin) return false

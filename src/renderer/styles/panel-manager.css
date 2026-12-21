@@ -43,12 +43,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  line-height: 1.2;
   padding: 10px 14px 6px;
 }
 

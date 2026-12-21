@@ -24,6 +24,7 @@
 // neighbours before adding a sibling method.
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC } from '../shared/types'
+import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import type {
   GameEventBatch, ConnectionStatusPayload, RawXmlPayload, ErrorPayload,
   LichScriptsUpdatePayload, LoginResult, SessionId, SessionRosterPayload, RosterEntry,
@@ -106,6 +107,9 @@ contextBridge.exposeInMainWorld('api', {
   // race-prone for a freshly-opened window — it may subscribe after main's
   // broadcast). Lets Quick Send target characters in other windows immediately.
   getRoster: (): Promise<RosterEntry[]> => ipcRenderer.invoke('get-roster'),
+  // This window's tab order, so main's roster (and Reconnect Last) follows it.
+  setSessionOrder: (order: SessionId[]): void => ipcRenderer.send('session:set-order', order),
+  setRichStream: (mode: 'auto' | 'on' | 'off'): void => ipcRenderer.send('session:set-rich-stream', mode),
   onSessionAcquire: (cb: (entry: RosterEntry) => void) => {
     const listener = (_e: Electron.IpcRendererEvent, entry: RosterEntry) => cb(entry)
     ipcRenderer.on('session-acquire', listener)
@@ -385,6 +389,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Graph map (v1.1.0): what Lich's data files (`{Lich}/scripts/data`) say is where.
   lichMapData: (lichPath: string): Promise<MapDataResult> => ipcRenderer.invoke('lich:map-data', lichPath),
+  // Game wikis (v1.3.2): look a name up, or check contacts' character pages.
+  wikiLookup: (gameCode: string, name: string, kind: 'thing' | 'person'): Promise<WikiLookup> => ipcRenderer.invoke('wiki:lookup', gameCode, name, kind),
+  wikiPeople: (gameCode: string, names: string[]): Promise<{ people?: Record<string, WikiPerson | null>; error?: string }> => ipcRenderer.invoke('wiki:people', gameCode, names),
   lichMapDataStamp: (lichPath: string): Promise<string> => ipcRenderer.invoke('lich:map-data-stamp', lichPath),
   genieCacheFingerprint: (dir: string): Promise<string> => ipcRenderer.invoke('genie-cache:fingerprint', dir),
   // Genie maps download (v1.0.2) — the Lichborne-managed `{userData}/GenieMaps`.

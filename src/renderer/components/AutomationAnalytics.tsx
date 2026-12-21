@@ -306,7 +306,7 @@ export function AnalyticsReview<T extends { id: string }>({
             <AANameList ids={report.noopIds} nav={nav} /><AAMore n={report.noopIds.length} />
           </AASection>
 
-          <div className="aa-usage-label">Usage</div>
+          <div className="ui-section-label aa-usage-label">Usage</div>
 
           <AASection key="top" kind="top" icon={'\u{1F525}'} label="Top used" count={top.length}
             desc="Your most-fired rules since tracking began — the ones doing the most work.">

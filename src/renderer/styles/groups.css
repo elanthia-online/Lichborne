@@ -244,14 +244,6 @@
   flex-shrink: 0;
 }
 
-.gm-panel-title {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-}
-
 .gm-new-btn {
   background: transparent;
   border: none;
@@ -336,14 +328,6 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.gm-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
 }
 
 .gm-input {

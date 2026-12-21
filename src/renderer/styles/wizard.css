@@ -92,11 +92,6 @@
 /* Section labels INSIDE the body stay small, uppercase and muted — only the
    top header is an accent band (UX standard #10). */
 .wiz-section-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
   margin-top: 4px;
 }
 /* A second zone in the same step (B542's "No longer on this account"),
@@ -117,10 +112,12 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  /* The ui-section-label tokens (B456). Not the class itself: this label
+     wraps its field, so it keeps a normal weight (checkbox text stays plain). */
+  font-size: var(--modal-label-size);
+  color: var(--ui-label-color);
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: var(--ui-label-spacing);
 }
 
 .wiz-label input[type="text"],
@@ -315,10 +312,5 @@
   gap: 12px;
 }
 .wiz-game-group-label {
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-dim);
   margin-bottom: 6px;
 }

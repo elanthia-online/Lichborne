@@ -119,6 +119,9 @@ interface SessionsContextValue {
   // It still becomes active when nothing is, or nothing would be shown.
   addSession: (info: SessionInfo, opts?: { activate?: boolean }) => CharacterId
   removeSession: (id: CharacterId) => void
+  // Move a tab to `toIndex` in this window's strip (Qij, v1.3.2). The index is
+  // where the tab ends up, counted after it has been taken out.
+  moveSession: (id: CharacterId, toIndex: number) => void
   getSession: (id: CharacterId) => SessionRecord | undefined
   updateStatus: (id: CharacterId, partial: Partial<SessionStatus>) => void
   // Update the display name of a session to the server-canonical case (from
@@ -181,6 +184,19 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const moveSession = useCallback((id: CharacterId, toIndex: number) => {
+    setSessions(prev => {
+      const from = prev.findIndex(s => s.characterId === id)
+      if (from < 0) return prev
+      const to = Math.max(0, Math.min(prev.length - 1, toIndex))
+      if (to === from) return prev
+      const next = prev.slice()
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return next
+    })
+  }, [])
+
   const setActive = useCallback((id: CharacterId) => {
     setActiveId(id)
   }, [])
@@ -231,8 +247,8 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<SessionsContextValue>(() => ({
-    sessions, activeId, setActive, addSession, removeSession, getSession, updateStatus, updateCharacterName,
-  }), [sessions, activeId, setActive, addSession, removeSession, getSession, updateStatus, updateCharacterName])
+    sessions, activeId, setActive, addSession, removeSession, moveSession, getSession, updateStatus, updateCharacterName,
+  }), [sessions, activeId, setActive, addSession, removeSession, moveSession, getSession, updateStatus, updateCharacterName])
 
   return <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
 }

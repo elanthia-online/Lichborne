@@ -50,8 +50,12 @@ export type DollCut = 'rightForearm' | 'leftForearm' | 'rightShin' | 'leftShin'
 /** Anything a figure can be drawn without: a whole part or a limb's lower half. */
 export type DollLoss = DollPart | DollCut
 
-export type DollMat = 'skin' | 'hair' | 'tunic' | 'pants' | 'boot' | 'belt' | 'buckle' | 'eye' | 'mouth' | 'claw'
-export type DollShade = 'base' | 'light' | 'dark' | 'tex' | 'deep' | 'hi'
+export type DollMat = 'skin' | 'hair' | 'tunic' | 'pants' | 'boot' | 'belt' | 'buckle' | 'eye' | 'mouth' | 'claw' | 'nose'
+/** 'mark': a coat's markings (a moonskin Rakash's ruff and tail tip), coloured
+ *  by the LOOK's second coat colour; 'mask': its face masking (the muzzle),
+ *  coloured by the masking, else the markings. Both are drawn like 'light'
+ *  until a LOOK names them. */
+export type DollShade = 'base' | 'light' | 'dark' | 'tex' | 'deep' | 'hi' | 'mark' | 'mask'
 export type DollView = 'front' | 'back'
 
 // Limbs that outline each other. A hand is its own group so a cuff line shows.
@@ -278,21 +282,33 @@ function pieces(b: BodyParams, view: DollView, missing: ReadonlySet<DollLoss> = 
     for (const d of [-1, 1]) add('head', 'skin', ell(CX + d * hw, f.headCY + 0.5, 1.2, 1.7))
   } else if (b.ears === 'pointed') {
     for (const d of [-1, 1]) add('head', 'skin', cap(CX + d * (hw - 0.6), f.headCY + 0.5, CX + d * (hw + 2), f.headCY - 2.2, 1.3, 0.5))
-  } else if (b.ears === 'tall' || b.ears === 'tufted') {
+  } else if (b.ears === 'tall') {
+    // A wolf's ears (a Rakash in moonskin): wide triangles on the head's top
+    // corners, leaning a little out. Thin upright stalks read as a rabbit's or
+    // a hamster's (Sekmeht, 2026-12-18).
     for (const d of [-1, 1]) {
-      const tip = { x: CX + d * hw * (b.ears === 'tall' ? 0.9 : 0.62), y: f.headTop - 3.4 }
+      add('head', 'skin', { k: 'trap', cx: CX + d * hw * 0.6, y1: f.headTop - 1.5, y2: f.headTop + 2.5, w1: 1.7, w2: 2.6 })
+      add('head', 'skin', { k: 'trap', cx: CX + d * hw * 0.72, y1: f.headTop - 4, y2: f.headTop - 1.5, w1: 0.4, w2: 1.7 })
+    }
+  } else if (b.ears === 'tufted') {
+    for (const d of [-1, 1]) {
+      const tip = { x: CX + d * hw * 0.62, y: f.headTop - 3.4 }
       add('head', 'skin', cap(CX + d * hw * 0.5, f.headTop + 2.5, tip.x, tip.y, 2.1, 0.6))
-      if (b.ears === 'tufted') add('head', 'hair', ell(tip.x, tip.y, 0.9, 1.1))
+      add('head', 'hair', ell(tip.x, tip.y, 0.9, 1.1))
     }
   }
   const head = ell(CX, f.headCY, hw, b.headH / 2)
   add('head', 'skin', head)
-  // A werewolf's shaggy cheeks: two tufts of fur sticking out at each jaw.
-  if (b.beastFace === 'wolf') for (const d of [-1, 1]) {
-    // Round bumps on the jaw's edge, not thin strokes: a thin slanting stroke
-    // breaks into specks on the pixel grid.
-    add('head', 'skin', ell(CX + d * (hw + 0.3), f.headCY + b.headH * 0.16, 1.8, 1.1))
-    add('head', 'skin', ell(CX + d * (hw - 0.6), f.headCY + b.headH * 0.34, 1.7, 1.0))
+  // A werewolf's shaggy cheeks: fur hanging in two spikes at each jaw. Round
+  // bumps sticking straight out read as a cat's whiskers or a hamster's
+  // cheeks (Sekmeht, 2026-12-18); spikes pointing down read as a wolf's ruff.
+  if (b.beastFace === 'wolf') {
+    for (const d of [-1, 1]) {
+      add('head', 'skin', { k: 'trap', cx: CX + d * (hw + 0.4), y1: f.headCY - 0.5, y2: f.headCY + 4, w1: 1.5, w2: 0.3 })
+      add('head', 'skin', { k: 'trap', cx: CX + d * (hw - 0.8), y1: f.headCY + 3, y2: f.headCY + 7.5, w1: 1.6, w2: 0.3 })
+    }
+    // The snout's chin, below the jaw (front only: from behind it is hidden).
+    if (front) add('head', 'skin', ell(CX, f.headBot + 0.2, 2.2, 1.7))
   }
   // A S'Kra Mur man's crest: a ridge along the top of the head, front to back.
   if (b.crest) {
@@ -324,7 +340,8 @@ function pieces(b: BodyParams, view: DollView, missing: ReadonlySet<DollLoss> = 
       add(s === 'right' ? 'rightEye' : 'leftEye', 'eye',
         { k: 'trap', cx: x0 + b.eyeW / 2, y1: eyeY, y2: eyeY + b.eyeH - 0.01, w1: b.eyeW / 2, w2: b.eyeW / 2 })
     }
-    const mouthY = Math.round(f.headTop + b.headH * 0.78)
+    // A wolf's mouth sits a row lower, under the nose at the end of its snout.
+    const mouthY = Math.round(f.headTop + b.headH * 0.78) + (b.beastFace === 'wolf' ? 1 : 0)
     add('head', 'mouth', { k: 'trap', cx: CX, y1: mouthY, y2: mouthY + 0.99, w1: 1, w2: 1 })
     if (b.beard === 'short' || b.beard === 'long') {
       const long = b.beard === 'long'
@@ -343,10 +360,11 @@ function pieces(b: BodyParams, view: DollView, missing: ReadonlySet<DollLoss> = 
 
 const PARTS: DollPart[] = ['head', 'neck', 'rightEye', 'leftEye', 'chest', 'abdomen', 'back',
   'rightArm', 'leftArm', 'rightHand', 'leftHand', 'rightLeg', 'leftLeg', 'tail']
-const MATS: DollMat[] = ['skin', 'hair', 'tunic', 'pants', 'boot', 'belt', 'buckle', 'eye', 'mouth', 'claw']
-const SHADES: DollShade[] = ['base', 'light', 'dark', 'tex', 'deep', 'hi']
-const S_BASE = 0, S_LIGHT = 1, S_DARK = 2, S_TEX = 3, S_DEEP = 4, S_HI = 5
-const NO_SHADE: ReadonlySet<DollMat> = new Set(['eye', 'mouth', 'buckle', 'claw'])
+const MATS: DollMat[] = ['skin', 'hair', 'tunic', 'pants', 'boot', 'belt', 'buckle', 'eye', 'mouth', 'claw', 'nose']
+// Eight at most: layerKey packs a shade into 3 bits.
+const SHADES: DollShade[] = ['base', 'light', 'dark', 'tex', 'deep', 'hi', 'mark', 'mask']
+const S_BASE = 0, S_LIGHT = 1, S_DARK = 2, S_TEX = 3, S_DEEP = 4, S_HI = 5, S_MARK = 6, S_MASK = 7
+const NO_SHADE: ReadonlySet<DollMat> = new Set(['eye', 'mouth', 'buckle', 'claw', 'nose'])
 
 export interface DollLayer { part: DollPart; mat: DollMat; shade: DollShade; d: string }
 /** Outline runs owned by one part, coloured from the material they border
@@ -730,7 +748,8 @@ function shadeFigure(b: BodyParams, view: DollView, part: Uint8Array, mat: Uint8
       if (view === 'front' && partIs(i, 'chest')) {
         for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
           const j = nb(x + dx, y + dy)
-          if (isMat(j, SKIN) && partIs(j, 'chest')) { shade[i] = S_DEEP; break }
+          // Dark, not deepest: a deepest ring read as a choker (2026-12-18).
+          if (isMat(j, SKIN) && partIs(j, 'chest')) { shade[i] = S_DARK; break }
         }
       }
     } else if (mat[i] === PANTS && b.barefoot) {
@@ -742,6 +761,78 @@ function shadeFigure(b: BodyParams, view: DollView, part: Uint8Array, mat: Uint8
     } else if (mat[i] === BELT) {
       // The pouch: its flap catches the light, its bottom is in shadow.
       if (up >= 0 && part[up] && mat[up] !== BELT && y > f.hipY - 2) shade[i] = S_LIGHT
+    }
+  }
+
+  // ── Finishing details (2026-12-18, Sekmeht: "polish them up"). Shade only,
+  // never a pixel's part or material, so the wound rings and marks are as before.
+  // Rows of one part and material: y → [min x, max x].
+  const spans = (p: DollPart, m: number) => {
+    const out = new Map<number, [number, number]>()
+    for (let i = 0; i < W * H; i++) {
+      if (!partIs(i, p) || mat[i] !== m) continue
+      const x = i % W, y = Math.floor(i / W), r = out.get(y)
+      if (r) { r[0] = Math.min(r[0], x); r[1] = Math.max(r[1], x) } else out.set(y, [x, x])
+    }
+    return out
+  }
+  const setIf = (x: number, y: number, p: DollPart, m: number, s: number, only?: number[]) => {
+    const i = nb(x, y)
+    if (i >= 0 && partIs(i, p) && mat[i] === m && (!only || only.includes(shade[i]))) shade[i] = s
+  }
+  // Trouser knees and folds were tried and read as holes at this size: the
+  // trousers stay plain.
+  for (const leg of ['rightLeg', 'leftLeg'] as DollPart[]) {
+    // Boots (front): laces down the shin, and a shine on the toe.
+    if (view === 'front') {
+      const br = spans(leg, BOOT)
+      const bys = [...br.keys()].sort((a, b) => a - b)
+      if (bys.length >= 6) {
+        const r0 = br.get(bys[0])!, mid = Math.round((r0[0] + r0[1]) / 2)
+        for (let k = 2; k <= Math.min(6, bys.length - 4); k += 2) setIf(mid, bys[k], leg, BOOT, S_DEEP, [S_BASE, S_LIGHT, S_DARK])
+        const toeY = bys[bys.length - 2], tr = br.get(toeY)!
+        const outward = (tr[0] + tr[1]) / 2 < CX ? -1 : 1
+        setIf(outward < 0 ? tr[0] + 1 : tr[1] - 1, toeY, leg, BOOT, S_LIGHT, [S_BASE, S_DARK])
+      }
+    }
+  }
+  // A catchlight in each eye: its top-left pixel lit, as the light comes from
+  // the upper left everywhere on the figure. A flat dot of one colour reads as
+  // a button. Only on an eye two or more pixels wide: on a one-pixel eye it
+  // lit half the eye and read as grey eyes looking down. Not on a slit
+  // pupil's middle column (the cat and the lizard).
+  if (view === 'front' && b.eyeW >= 2) for (const eye of ['rightEye', 'leftEye'] as DollPart[]) {
+    let first = -1
+    for (let i = 0; i < W * H; i++) if (partIs(i, eye) && mat[i] === M('eye')) { first = i; break }
+    if (first >= 0 && shade[first] !== S_DEEP) shade[first] = S_HI
+  }
+  // Hands: the thumb parted from the fingers on the side toward the body, and
+  // a line between the fingers at the tip.
+  for (const hand of ['rightHand', 'leftHand'] as DollPart[]) {
+    const hr = spans(hand, SKIN)
+    const hys = [...hr.keys()].sort((a, b) => a - b)
+    if (hys.length < 4) continue
+    const ty = hys[Math.floor(hys.length / 2)], tr = hr.get(ty)!
+    if (tr[1] - tr[0] < 3) continue
+    const inward = (tr[0] + tr[1]) / 2 < CX ? 1 : -1
+    setIf(inward > 0 ? tr[1] - 1 : tr[0] + 1, ty, hand, SKIN, S_DEEP, [S_BASE, S_LIGHT, S_DARK, S_TEX])
+    const fy = hys[hys.length - 2], fr = hr.get(fy)!
+    if (fr[1] - fr[0] >= 3) setIf(Math.round((fr[0] + fr[1]) / 2), fy, hand, SKIN, S_DARK, [S_BASE, S_LIGHT, S_TEX])
+  }
+  // The tunic: the cloth gathered by the belt, and pleats in the skirt below
+  // it (both views). Laces at the collar were tried and didn't show.
+  {
+    const torso: DollPart = view === 'front' ? 'chest' : 'back'
+    const belly: DollPart = view === 'front' ? 'abdomen' : 'back'
+    const beltTop = Math.round(f.hipY - 2)
+    for (const p of [torso, belly]) {
+      const above = spans(p, TUNIC).get(beltTop - 1)
+      if (above) for (let x = above[0] + 2; x <= above[1] - 2; x += 3) setIf(x, beltTop - 1, p, TUNIC, S_DARK, [S_BASE, S_LIGHT])
+      const sr = spans(p, TUNIC)
+      for (const [y, r] of sr) {
+        if (y <= f.hipY || y >= f.crotchY + 1) continue
+        for (let x = r[0] + 2; x <= r[1] - 2; x += 3) setIf(x, y, p, TUNIC, S_DARK, [S_BASE, S_LIGHT])
+      }
     }
   }
 
@@ -828,14 +919,36 @@ function shadeFigure(b: BodyParams, view: DollView, part: Uint8Array, mat: Uint8
       const mx0 = lips.x0, mx1 = lips.x1, my = lips.y
       const skinAt = (x: number, y: number) => { const i = nb(x, y); return partIs(i, 'head') && mat[i] === SKIN ? i : -1 }
       if (mx1 >= 0 && b.beastFace === 'wolf') {
-        // A pale muzzle from the nose to the chin, a big dark nose, and a
-        // snarl: a wide mouth with an upper fang inside each corner and a
-        // lower fang below each end.
-        for (let y = ny; y <= my + 1; y++) for (let x = mx0 - 2; x <= mx1 + 2; x++) { const i = skinAt(x, y); if (i >= 0) shade[i] = S_LIGHT }
-        for (let x = mx0; x <= mx1; x++) { const i = skinAt(x, ny); if (i >= 0) shade[i] = S_DEEP }
-        for (const x of [mx0 - 2, mx0 - 1, mx1 + 1, mx1 + 2]) { const i = skinAt(x, my); if (i >= 0) mat[i] = MOUTH }
+        // A werewolf's face (Sekmeht, 2026-12-18: the first one read as a
+        // hamster). The snout from the nose to the chin in the coat's masking;
+        // a black nose shaped like a wolf's (a wide row over a narrow one) that
+        // runs down into the mouth line; and a snarl one row deep with a fang
+        // at each side, set between dark pixels so it shows on a white snout.
+        // (A mouth two rows deep read as a scream, a lone wide nose as a grin.)
+        const NOSE = M('nose')
+        for (let y = ny; y <= my + 3; y++) for (let x = mx0 - 2; x <= mx1 + 2; x++) { const i = skinAt(x, y); if (i >= 0) shade[i] = S_MASK }
+        for (let x = mx0 - 1; x <= mx1 + 1; x++) { const i = skinAt(x, ny); if (i >= 0) mat[i] = NOSE }
+        // A wet shine on the nose, so it still reads on a black coat.
+        { const i = nb(mx0, ny); if (partIs(i, 'head') && mat[i] === NOSE) shade[i] = S_HI }
+        for (let y = ny + 1; y < my; y++) for (let x = mx0; x <= mx1; x++) { const i = skinAt(x, y); if (i >= 0) mat[i] = NOSE }
+        for (let x = mx0 - 2; x <= mx1 + 2; x++) { const i = nb(x, my); if (partIs(i, 'head') && (mat[i] === SKIN || mat[i] === MOUTH)) mat[i] = MOUTH }
         for (const x of [mx0 - 1, mx1 + 1]) { const i = nb(x, my); if (partIs(i, 'head') && mat[i] === MOUTH) mat[i] = CLAW }
-        for (const x of [mx0 - 2, mx1 + 2]) { const i = skinAt(x, my + 1); if (i >= 0) mat[i] = CLAW }
+        // An angry brow: each eye's brow drops toward the middle of the face.
+        for (const eye of ['rightEye', 'leftEye'] as DollPart[]) {
+          let ex0 = W, ex1 = -1, ey0 = H
+          for (let i = 0; i < W * H; i++) if (partIs(i, eye)) { const x = i % W; ex0 = Math.min(ex0, x); ex1 = Math.max(ex1, x); ey0 = Math.min(ey0, Math.floor(i / W)) }
+          if (ex1 < 0) continue
+          const toMid = ex0 + ex1 < W - 1 ? 1 : -1
+          const inner = toMid > 0 ? ex1 : ex0, outer = toMid > 0 ? ex0 : ex1
+          for (let x = 0; x < W; x++) { const i = nb(x, ey0 - 1); if (i >= 0 && partIs(i, 'head') && mat[i] === SKIN && shade[i] === S_DEEP) shade[i] = S_BASE }
+          for (const [x, y] of [[outer - toMid, ey0 - 2], [outer, ey0 - 2], [inner, ey0 - 1], [inner + toMid, ey0 - 1]]) {
+            const i = skinAt(x, y); if (i >= 0) shade[i] = S_DEEP
+          }
+        }
+        // A smooth face: no fur stripes below the brow (they read as a tabby's).
+        let browY = H
+        for (let i = 0; i < W * H; i++) if (partIs(i, 'rightEye')) browY = Math.min(browY, Math.floor(i / W) - 2)
+        for (let i = 0; i < W * H; i++) if (partIs(i, 'head') && mat[i] === SKIN && shade[i] === S_TEX && Math.floor(i / W) >= browY) shade[i] = S_BASE
       } else if (mx1 >= 0 && b.beastFace === 'lizard') {
         // A reptile's face: two nostrils apart on the nose row, a long thin
         // mouth, and a pale chin under it.
@@ -925,10 +1038,22 @@ function shadeFigure(b: BodyParams, view: DollView, part: Uint8Array, mat: Uint8
       const depth = 1 + ((x * 7 + 3) % 3)   // 1–3 pixels, ragged
       for (let y = Math.floor(f.shoulderY) - 1; y < Math.floor(f.shoulderY) + depth; y++) {
         const i = nb(x, y)
-        // Pale, like a wolf's throat and chest.
-        if (partIs(i, torso) && mat[i] === TUNIC) { mat[i] = SKIN; shade[i] = (x + y) % 3 === 0 ? S_BASE : S_LIGHT }
+        // Pale, like a wolf's throat and chest (the coat's marking colour).
+        if (partIs(i, torso) && mat[i] === TUNIC) { mat[i] = SKIN; shade[i] = (x + y) % 3 === 0 ? S_BASE : S_MARK }
       }
     }
+    // The inside of each ear, front only: every ear pixel above the head with
+    // ear on both sides of it. Strictly above: the head's own top row counted
+    // too drew a dark band between the ears on a bald wolf (bug check, 2026-12-18).
+    if (view === 'front') for (let i = 0; i < W * H; i++) {
+      if (!partIs(i, 'head') || mat[i] !== SKIN || Math.floor(i / W) >= f.headTop) continue
+      if (partIs(i - 1, 'head') && partIs(i + 1, 'head')) shade[i] = S_DEEP
+    }
+    // The tail's tip, the bottom three rows of its fur (back view only: the
+    // tail is drawn only from the back).
+    let tipY = -1
+    for (let i = 0; i < W * H; i++) if (partIs(i, 'tail') && mat[i] === SKIN) tipY = Math.max(tipY, Math.floor(i / W))
+    if (tipY >= 0) for (let i = 0; i < W * H; i++) if (partIs(i, 'tail') && mat[i] === SKIN && Math.floor(i / W) > tipY - 3) shade[i] = S_MARK
   }
   // Claws (moonskin): the bottom row of each hand, every other pixel.
   if (b.claws) {
@@ -945,6 +1070,10 @@ function shadeFigure(b: BodyParams, view: DollView, part: Uint8Array, mat: Uint8
       }
     }
   }
+  // A material with no shading (a nose, a fang, the mouth) painted over the
+  // snout or ruff keeps no coat colour: in CSS a shade class sets the fill,
+  // so a 'mask' shade would paint the nose in the masking colour.
+  for (let i = 0; i < W * H; i++) if ((shade[i] === S_MARK || shade[i] === S_MASK) && NO_SHADE.has(MATS[mat[i]])) shade[i] = S_BASE
   // Hair sheen: the highlit pixels along the top of the hair glint.
   for (let i = 0; i < W * H; i++) {
     if (part[i] && mat[i] === HAIR && shade[i] === S_LIGHT) {

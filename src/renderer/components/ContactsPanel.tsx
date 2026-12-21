@@ -28,6 +28,10 @@ import { createPortal } from 'react-dom'
 import { backdropHandlers } from '../utils/backdropClose'
 import { useEscapeClose } from '../hooks/useEscapeClose'
 import { differs } from '../hooks/useUnsaved'
+import { profileShardOf } from '../../shared/profileKey'
+import { gameFamilyFromCode } from '../../shared/types'
+import { wikiFor, wikiSearchUrl } from '../../shared/wikis'
+import { checkContactsOnWiki, withWikiResults, applyWikiResult, wikiDate, wikiExtraFields } from '../contactWiki'
 import { pressable } from '../utils/pressable'
 import { confirmAction, confirmDelete, confirmDiscard } from '../confirm'
 import InlineConfirm from './InlineConfirm'
@@ -37,7 +41,7 @@ import {
   loadContacts, saveContacts,
   loadContactTemplates, saveContactTemplates,
   newContact, newTemplate,
-  DR_GUILDS,
+  contactGuildOptions, contactFieldOptions,
   formatLastSeen, formatDuration,
 } from '../contacts'
 import { ContactRun } from '../utils/contactStyle'
@@ -74,7 +78,83 @@ function withLiveTracking(edited: Contact, stored: Contact | undefined): Contact
     encounterCount: stored.encounterCount,
     timeSpentMs: stored.timeSpentMs,
     lastEncounterAt: stored.lastEncounterAt,
+    // A wiki check that landed while this contact was open (Check all, or the
+    // check when it was added) is newer than the draft's copy: keep it.
+    wiki: (stored.wiki?.checkedAt ?? 0) > (edited.wiki?.checkedAt ?? 0) ? stored.wiki : edited.wiki,
+    // PROFILE's read-only fields (v1.3.2): a reply that landed while this was
+    // open is newer than the draft's copy.
+    ...((stored.profileAt ?? 0) > (edited.profileAt ?? 0)
+      ? { spouse: stored.spouse, roleplay: stored.roleplay, pvp: stored.pvp, profileAt: stored.profileAt }
+      : {}),
   }
+}
+
+/** One of a contact's dropdowns (v1.3.2). '' reads "—" (not known); a stored
+ *  value outside the list (an import, another game's list, a page's own words)
+ *  stays selectable rather than vanishing. Module scope (UX #4). */
+function ContactSelect({ label, title, value, options, onChange }: {
+  label: string; title: string; value: string | undefined; options: string[]; onChange: (v: string) => void
+}) {
+  const v = value ?? ''
+  const opts = v && !options.includes(v) ? [...options, v] : options
+  return (
+    <div className="cp-field">
+      <label className="ui-section-label cp-label" title={title}>{label}</label>
+      <select className="ui-field cp-select" value={v} title={title} onChange={e => onChange(e.target.value)}>
+        {opts.map(o => <option key={o} value={o}>{o || '—'}</option>)}
+      </select>
+    </div>
+  )
+}
+
+/**
+ * A contact's character page from the game's wiki (v1.3.2). Module scope so it
+ * survives the panel's re-renders (UX #4). Three states: never checked (one
+ * button), a page found (its fields, when it was edited, a link), none found
+ * (say so, offer the wiki's search). Checking sends the NAME to the wiki, and
+ * the button's tooltip says so.
+ */
+function ContactWikiBlock({ contact, wikiName, searchUrl, busy, error, disabled, onCheck }: {
+  contact: Contact; wikiName: string; searchUrl: string; busy: boolean; error: string | null; disabled: boolean; onCheck: () => void
+}) {
+  const w = contact.wiki
+  const p = w?.person
+  const sends = `Asks ${wikiName} for ${contact.name.trim() || 'this name'}'s character page (sends the name to the wiki)`
+  return (
+    <div className="cp-field cp-wiki">
+      <div className="cp-wiki-head">
+        <label className="ui-section-label cp-label" title={`${contact.name.trim() || 'This person'}'s character page on ${wikiName}. A check fills Race, Gender, Guild, Instance and Status above when they are blank or still hold what the page said last time; a value you changed is kept. Circle and Notes are never touched.`}>From {wikiName}</label>
+        <span className="cp-wiki-when">{busy ? 'Checking…' : w ? `checked ${wikiDate(w.checkedAt)}` : ''}</span>
+        <button type="button" className="ui-btn ui-btn--sm" onClick={onCheck} disabled={busy || disabled}
+          title={disabled ? 'Save the contact first' : sends}>{w ? 'Check again' : `Check ${wikiName}`}</button>
+      </div>
+      {error && <div className="cp-wiki-none">Couldn't reach {wikiName}: {error}</div>}
+      {!w && !error && <div className="cp-wiki-none">Not checked yet. Many players keep a character page; checking fills Race, Gender, Guild, Instance and Status from it.</div>}
+      {w && !p && (
+        <div className="cp-wiki-none">
+          No character page for {contact.name.trim()} on this instance.{' '}
+          <button type="button" className="cp-wiki-link" onClick={() => window.api.openUrl(searchUrl)} title={`Search ${wikiName} for ${contact.name.trim()}`}>Search {wikiName} ↗</button>
+        </div>
+      )}
+      {p && (
+        <>
+          {/* The page's other fields (Relatives, GemStone's culture, hometown,
+              …): the ones it shares with the dropdowns above are in them. */}
+          {wikiExtraFields(p).length > 0 && (
+            <dl className="cp-wiki-fields">
+              {wikiExtraFields(p).map((f, i) => (
+                <div key={`${f.label}-${i}`} className="cp-wiki-field"><dt>{f.label}</dt><dd>{f.value}</dd></div>
+              ))}
+            </dl>
+          )}
+          <div className="cp-wiki-foot">
+            {p.editedAt ? <span>Page edited {wikiDate(p.editedAt)}</span> : null}
+            <button type="button" className="cp-wiki-link" onClick={() => window.api.openUrl(p.url)} title={`Open ${p.title} on ${wikiName}`}>Open the page ↗</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
 }
 
 // Enter saves a template without the colour field ever blurring (B389), so
@@ -100,6 +180,12 @@ interface Props {
   closeRequest?: number
   /** F115: opens Automations → Colors, for every color field's "Manage colors…". */
   onManageColors?: () => void
+  /** v1.3.2: send PROFILE for a name (DragonRealms, connected); the reply fills
+   *  the contact. Absent = no Profile button. */
+  onProfile?: (name: string) => void
+  /** v1.3.2: GameWindow's live contacts, so a PROFILE reply that lands while a
+   *  contact is open reaches its draft. */
+  liveContacts?: Contact[]
 }
 
 /**
@@ -136,9 +222,19 @@ function TplPreviewText({ tpl, name }: { tpl: ContactTemplate; name: string }) {
   )
 }
 
-export default function ContactsPanel({ onClose, onSaved, openContactId, closeRequest, onManageColors }: Props) {
+export default function ContactsPanel({ onClose, onSaved, openContactId, closeRequest, onManageColors, onProfile, liveContacts }: Props) {
   const character = useCharacter()
   const titleId = useId()
+  // The character's game decides the wiki and the Guild list (v1.3.2): a
+  // GemStone character's contacts have a Profession and a Level.
+  const gameCode = profileShardOf(character) ?? 'DR'
+  const site = wikiFor(gameCode)
+  const guildOptions = contactGuildOptions(gameCode)
+  const fieldOptions = contactFieldOptions(gameCode)
+  const isGS = gameFamilyFromCode(gameCode) === 'GS4'
+  const [wikiBusy, setWikiBusy] = useState<Set<string>>(() => new Set())
+  const [wikiError, setWikiError] = useState<string | null>(null)
+  const [checkAllNote, setCheckAllNote] = useState<string | null>(null)
   const [tab, setTab]                 = useState<Tab>('contacts')
   const [contacts, setContacts]       = useState<Contact[]>(() => loadContacts(character))
   const [templates, setTemplates]     = useState<ContactTemplate[]>(() => loadContactTemplates(character))
@@ -170,6 +266,29 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
   const tplDirty     = !!tplDraft && !!tplBaseline && differs(tplDraft, tplBaseline)
   const contactLabel = draft?.name.trim() || (isNewContact ? 'the new contact' : 'this contact')
   const tplLabel     = tplDraft?.name.trim() || (tplIsNew ? 'the new template' : 'this template')
+
+  // A PROFILE reply that landed while this contact is open (v1.3.2): GameWindow
+  // wrote it to storage; the draft and its baseline take it too. Race, Guild
+  // and Circle only where the draft still holds its baseline, so an unsaved
+  // edit is kept (and still counts as unsaved).
+  const live = draft ? liveContacts?.find(c => c.id === draft.id) : undefined
+  useEffect(() => {
+    const l = live
+    if (!l?.profileAt) return
+    const fill = (d: Contact | null, base: Contact | null): Contact | null => {
+      if (!d || d.id !== l.id || (d.profileAt ?? 0) >= l.profileAt!) return d
+      const mine = (k: 'race' | 'guild' | 'circle') => !!base && d[k] !== base[k]
+      return {
+        ...d, spouse: l.spouse, roleplay: l.roleplay, pvp: l.pvp, profileAt: l.profileAt,
+        race: mine('race') ? d.race : l.race,
+        guild: mine('guild') ? d.guild : l.guild,
+        circle: mine('circle') ? d.circle : l.circle,
+      }
+    }
+    setDraft(d => fill(d, baseline))
+    setBaseline(b => fill(b, b))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live?.profileAt])
 
   // Closing drops both drafts, so it asks first when either is dirty (B368) —
   // for the ✕, the backdrop and Esc alike. The Contacts/Templates switch does
@@ -237,11 +356,47 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
     onSaved?.()
   }
 
+  // ── Wiki checks (v1.3.2) ───────────────────────────────────────────
+  // Read-modify-write like every write here; only the checked contacts' `wiki`
+  // (and a blank Guild) change. The open draft takes the result too, without
+  // losing the player's unsaved edits.
+  async function checkWiki(ids: string[], all = false) {
+    const list = loadContacts(character).filter(c => ids.includes(c.id))
+    if (!list.length) return
+    setWikiError(null)
+    setWikiBusy(prev => new Set([...prev, ...ids]))
+    try {
+      const { results, wiki, error } = await checkContactsOnWiki(gameCode, list)
+      if (error) { setWikiError(error); if (all) setCheckAllNote(`Couldn't reach ${site.name}.`); return }
+      const next = withWikiResults(loadContacts(character), results, wiki, gameCode)
+      commitContacts(next)
+      const byId = new Map(next.map(c => [c.id, c]))
+      // The open draft takes the same rule (applyWikiResult), so a field the
+      // player changed and hasn't saved is kept.
+      const take = (d: Contact | null) => {
+        const n = d ? byId.get(d.id) : undefined
+        if (!d || !n || !results.has(d.id)) return d
+        return applyWikiResult(d, results.get(d.id) ?? null, wiki, gameCode, n.wiki?.checkedAt)
+      }
+      setDraft(take)
+      setBaseline(take)
+      if (all) {
+        const found = [...results.values()].filter(Boolean).length
+        setCheckAllNote(`${found} of ${results.size} have a page on ${site.name}.`)
+      }
+    } catch (e) {
+      setWikiError((e as Error).message)
+    } finally {
+      setWikiBusy(prev => { const n = new Set(prev); for (const id of ids) n.delete(id); return n })
+    }
+  }
+
   // ── Contacts tab ───────────────────────────────────────────────────
 
   function openContact(c: Contact) {
     setDraft({ ...c })
     setBaseline({ ...c })
+    setWikiError(null)
   }
 
   function patchDraft(patch: Partial<Contact>) {
@@ -281,10 +436,17 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
     if (!name) return
     const current = loadContacts(character)
     const stored = current.find(c => c.id === draft.id)
-    const saved = withLiveTracking({ ...draft, name }, stored)
+    // A renamed contact's page was another person's: drop it and check the new
+    // name (the card would otherwise show the old name's race and guild).
+    const renamed = !!stored && stored.name.trim().toLowerCase() !== name.toLowerCase()
+    const merged = withLiveTracking({ ...draft, name }, stored)
+    const saved = renamed ? { ...merged, wiki: undefined } : merged
     commitContacts(stored ? current.map(c => (c.id === saved.id ? saved : c)) : [...current, saved])
     setDraft(saved)
     setBaseline(saved)
+    // A new contact: check their character page once (Sekmeht's call). A
+    // renamed one that had been checked is checked again under its new name.
+    if (!stored || (renamed && stored.wiki)) void checkWiki([saved.id])
   }
 
   function revertDraft() {
@@ -524,7 +686,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
       label: string, value: HighlightEffect | undefined, onPick: (fx: HighlightEffect | undefined) => void,
     ) => (
       <div className="cp-tpl-edit-row">
-        <label className="cp-label">{label}</label>
+        <label className="ui-section-label cp-label">{label}</label>
         {/* 'none' CLEARS the field rather than storing the string: storing it
             marked an untouched card dirty after a no-op pick, and left
             `effect: 'none'` where absent is what "no effect" means. */}
@@ -555,7 +717,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
     }
     const boldRow = (label: string, text: string, on: boolean, onToggle: (v: boolean) => void) => (
       <div className="cp-tpl-edit-row">
-        <label className="cp-label">{label}</label>
+        <label className="ui-section-label cp-label">{label}</label>
         <label className="cp-checkbox-label">
           <input type="checkbox" className="cp-checkbox" checked={on}
             onChange={e => onToggle(e.target.checked)} />
@@ -567,7 +729,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
       <div className="cp-tpl-edit">
         <div className="cp-tpl-zone">
           <div className="cp-tpl-edit-row cp-tpl-edit-row--wide">
-            <label className="cp-label">Template name</label>
+            <label className="ui-section-label cp-label">Template name</label>
             {/* Focused for + New template only (addTemplate), not on every open:
                 arrowing through the list must keep focus in the list. */}
             <input ref={tplNameRef} className="ui-field" value={d.name}
@@ -580,12 +742,12 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
         <div className="ui-section-label ui-section-label--rule">Contact name</div>
         <div className="cp-tpl-zone">
           <div className="cp-tpl-edit-row">
-            <label className="cp-label">Color</label>
+            <label className="ui-section-label cp-label">Color</label>
             <ColorField label="Name color" value={d.textColor}
               onChange={v => patchTpl({ textColor: v })} onEnter={saveTemplate} />
           </div>
           <div className="cp-tpl-edit-row">
-            <label className="cp-label">Background</label>
+            <label className="ui-section-label cp-label">Background</label>
             <ColorField label="Name background" value={d.bgColor} placeholder="none"
               none={{ value: 'transparent', label: 'No background' }}
               onChange={v => patchTpl({ bgColor: v })} onEnter={saveTemplate} />
@@ -595,7 +757,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
           {effectNoteRow(d.effect)}
           {FX_USES_COLOR.has(d.effect ?? 'none') && (
             <div className="cp-tpl-edit-row">
-              <label className="cp-label">Effect color</label>
+              <label className="ui-section-label cp-label">Effect color</label>
               <ColorField label="Effect color" value={d.glowColor ?? ''} placeholder={DEFAULT_FX_COLOR} defaultSwatch={DEFAULT_FX_COLOR}
                 onChange={v => patchTpl({ glowColor: v })} onEnter={saveTemplate} />
             </div>
@@ -605,7 +767,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
         <div className="ui-section-label ui-section-label--rule">Tag</div>
         <div className="cp-tpl-zone">
           <div className="cp-tpl-edit-row cp-tpl-edit-row--wide">
-            <label className="cp-label">Text</label>
+            <label className="ui-section-label cp-label">Text</label>
             <input className="ui-field" value={d.tagText}
               onChange={e => patchTpl({ tagText: e.target.value })}
               onKeyDown={onTplEnter}
@@ -618,12 +780,12 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
           {hasTag && (
             <>
               <div className="cp-tpl-edit-row">
-                <label className="cp-label">Color</label>
+                <label className="ui-section-label cp-label">Color</label>
                 <ColorField label="Tag color" value={d.tagColor}
                   onChange={v => patchTpl({ tagColor: v })} onEnter={saveTemplate} />
               </div>
               <div className="cp-tpl-edit-row">
-                <label className="cp-label">Background</label>
+                <label className="ui-section-label cp-label">Background</label>
                 <ColorField label="Tag background" value={d.tagBgColor} placeholder="none"
                   none={{ value: 'transparent', label: 'No background' }}
                   onChange={v => patchTpl({ tagBgColor: v })} onEnter={saveTemplate} />
@@ -633,7 +795,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
               {effectNoteRow(d.tagEffect)}
               {FX_USES_COLOR.has(d.tagEffect ?? 'none') && (
                 <div className="cp-tpl-edit-row">
-                  <label className="cp-label">Effect color</label>
+                  <label className="ui-section-label cp-label">Effect color</label>
                   <ColorField label="Tag effect color" value={d.tagGlowColor ?? ''} placeholder={DEFAULT_FX_COLOR} defaultSwatch={DEFAULT_FX_COLOR}
                     onChange={v => patchTpl({ tagGlowColor: v })} onEnter={saveTemplate} />
                 </div>
@@ -645,7 +807,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
         <div className="ui-section-label ui-section-label--rule">Preview</div>
         <div className="cp-tpl-zone">
           <div className="cp-tpl-edit-row cp-tpl-edit-row--wide">
-            <span className="cp-tpl-preview"><TplPreviewText tpl={d} name={d.name || 'Name'} /></span>
+            <span className="ui-preview cp-tpl-preview"><TplPreviewText tpl={d} name={d.name || 'Name'} /></span>
           </div>
         </div>
 
@@ -727,6 +889,12 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
           <div className="cp-body">
             <div className="cp-sidebar">
               <button type="button" className="cp-new-btn" onClick={createNew}>+ New contact</button>
+              <button type="button" className="ui-btn ui-btn--sm cp-checkall"
+                disabled={wikiBusy.size > 0 || contacts.length === 0}
+                onClick={() => { setCheckAllNote(null); void checkWiki(contacts.map(c => c.id), true) }}
+                title={`Ask ${site.name} for every contact's character page and read it in (sends their names to the wiki; one request per 50 contacts)`}
+              >{wikiBusy.size > 1 ? 'Checking…' : `Check all on ${site.name}`}</button>
+              {checkAllNote && <div className="cp-checkall-note">{checkAllNote}</div>}
               <div className="sidebar-search">
                 <input
                   ref={searchRef}
@@ -813,7 +981,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
               ) : (
                 <div className="cp-form">
                   <div className="cp-field">
-                    <label className="cp-label">Name</label>
+                    <label className="ui-section-label cp-label">Name</label>
                     <input
                       ref={nameInputRef}
                       className="ui-field"
@@ -825,7 +993,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                   </div>
 
                   <div className="cp-field">
-                    <label className="cp-label">Template</label>
+                    <label className="ui-section-label cp-label">Template</label>
                     <select
                       className="ui-field cp-select"
                       value={draft.templateId ?? ''}
@@ -839,7 +1007,7 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                     {draft.templateId && (() => {
                       const tpl = getTemplate(draft.templateId)
                       return tpl ? (
-                        <span className="cp-tpl-preview">
+                        <span className="ui-preview cp-tpl-preview">
                           <span className="cp-tpl-preview-swatch" style={{ background: tpl.textColor }} />
                           <TplPreviewText tpl={tpl} name={draft.name || 'Name'} />
                         </span>
@@ -847,19 +1015,33 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                     })()}
                   </div>
 
+                  {/* Who they are (v1.3.2, Sekmeht): dropdowns a wiki check
+                      fills; Circle and Notes are yours alone. */}
+                  <div className="cp-field-row">
+                    <ContactSelect label="Race" value={draft.race} options={fieldOptions.race}
+                      title={`Their race. A ${site.name} check fills it when it is blank${isGS ? '' : ', and so does PROFILE when they show it'}.`}
+                      onChange={v => patchDraft({ race: v || undefined })} />
+                    <ContactSelect label="Gender" value={draft.gender} options={fieldOptions.gender}
+                      title={`Their gender. A ${site.name} check fills it when it is blank.`}
+                      onChange={v => patchDraft({ gender: v || undefined })} />
+                  </div>
+
                   <div className="cp-field-row">
                     <div className="cp-field">
-                      <label className="cp-label">Guild</label>
+                      <label className="ui-section-label cp-label">{isGS ? 'Profession' : 'Guild'}</label>
                       <select
                         className="ui-field cp-select"
                         value={draft.guild}
                         onChange={e => patchDraft({ guild: e.target.value })}
                       >
-                        {DR_GUILDS.map(g => <option key={g} value={g}>{g}</option>)}
+                        {/* A stored value outside the list (an import, another
+                            game's list) stays selectable rather than vanishing. */}
+                        {[...guildOptions, ...(draft.guild && !guildOptions.includes(draft.guild) ? [draft.guild] : [])]
+                          .map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
                     </div>
                     <div className="cp-field">
-                      <label className="cp-label">Circle</label>
+                      <label className="ui-section-label cp-label">{isGS ? 'Level' : 'Circle'}</label>
                       <input
                         className="ui-field"
                         value={draft.circle}
@@ -870,8 +1052,44 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                     </div>
                   </div>
 
+                  <div className="cp-field-row">
+                    <ContactSelect label="Instance" value={draft.instance} options={fieldOptions.instance}
+                      title={`The game instance they play on. A ${site.name} check fills it when it is blank.`}
+                      onChange={v => patchDraft({ instance: v || undefined })} />
+                    <ContactSelect label="Status" value={draft.status} options={fieldOptions.status}
+                      title={`Active, Dead or Retired, as their character page says. A ${site.name} check fills it when it is blank.`}
+                      onChange={v => patchDraft({ status: v || undefined })} />
+                  </div>
+
+                  {/* From the game's PROFILE (v1.3.2, DragonRealms): read-only,
+                      because only the game knows them; the button asks it. */}
+                  {!isGS && (
+                    <div className="cp-field cp-profile">
+                      <div className="cp-wiki-head">
+                        <label className="ui-section-label cp-label"
+                          title="What the game's PROFILE command says about them. Clicking Profile, or typing PROFILE and their name yourself, fills these (and Race, Guild and Circle when they show them).">From PROFILE</label>
+                        <span className="cp-wiki-when">{draft.profileAt ? `read ${wikiDate(draft.profileAt)}` : ''}</span>
+                        {onProfile && (
+                          <button type="button" className="ui-btn ui-btn--sm"
+                            disabled={isNewContact || !draft.name.trim()}
+                            title={isNewContact ? 'Save the contact first' : `Send PROFILE ${draft.name.trim()} to the game; the reply fills these`}
+                            onClick={() => onProfile(draft.name.trim())}>Profile</button>
+                        )}
+                      </div>
+                      {draft.profileAt ? (
+                        <dl className="cp-wiki-fields">
+                          {draft.spouse && <div className="cp-wiki-field"><dt>Spouse</dt><dd>{draft.spouse}</dd></div>}
+                          {draft.roleplay && <div className="cp-wiki-field"><dt>Roleplay</dt><dd>{draft.roleplay}</dd></div>}
+                          {draft.pvp && <div className="cp-wiki-field"><dt>PvP</dt><dd>{draft.pvp}</dd></div>}
+                        </dl>
+                      ) : (
+                        <div className="cp-wiki-none">Not read yet. PROFILE shows their spouse and their roleplay and PvP stances.</div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="cp-field cp-field--readonly">
-                    <label className="cp-label">Last seen</label>
+                    <label className="ui-section-label cp-label">Last seen</label>
                     <span className="cp-readonly-value">
                       {formatLastSeen(draft.lastSeen)}
                       {draft.lastRoom && <span className="cp-last-room"> — {draft.lastRoom}</span>}
@@ -893,14 +1111,14 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                         className="cp-stat-item"
                         title="Times you've been in the same room, counted at most once every 10 minutes and only while Lichborne is connected"
                       >
-                        <label className="cp-label">Encounters</label>
+                        <label className="ui-section-label cp-label">Encounters</label>
                         <span className="cp-readonly-value">{draft.encounterCount ?? 0}</span>
                       </div>
                       <div
                         className="cp-stat-item"
                         title="Time spent in the same room, counted a minute at a time while Lichborne is connected"
                       >
-                        <label className="cp-label">Time encountered</label>
+                        <label className="ui-section-label cp-label">Time encountered</label>
                         <span className="cp-readonly-value">{formatDuration(draft.timeSpentMs ?? 0)}</span>
                       </div>
                       <button
@@ -915,8 +1133,18 @@ export default function ContactsPanel({ onClose, onSaved, openContactId, closeRe
                     </div>
                   </div>
 
+                  <ContactWikiBlock
+                    contact={draft}
+                    wikiName={site.name}
+                    searchUrl={wikiSearchUrl(site, draft.name)}
+                    busy={wikiBusy.has(draft.id)}
+                    error={wikiError}
+                    disabled={isNewContact || !draft.name.trim()}
+                    onCheck={() => { void checkWiki([draft.id]) }}
+                  />
+
                   <div className="cp-field cp-field--grow">
-                    <label className="cp-label">Notes</label>
+                    <label className="ui-section-label cp-label">Notes</label>
                     <textarea
                       className="ui-field cp-textarea"
                       value={draft.notes}

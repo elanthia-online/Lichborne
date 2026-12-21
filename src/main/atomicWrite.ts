@@ -24,6 +24,7 @@
 // nothing may write over it until it reads again.
 import * as fs from 'fs'
 import * as path from 'path'
+import { rmSyncRetrying } from './fsRetry'
 
 const RENAME_RETRIES = 5
 const RENAME_RETRY_MS = 40
@@ -83,7 +84,7 @@ export function writeFileAtomic(target: string, content: string, opts?: { mode?:
   // not against a write). Never delete the target first.
   try {
     fs.copyFileSync(tmp, target)
-    try { fs.rmSync(tmp, { force: true }) } catch { /* leftover tmp is harmless */ }
+    try { rmSyncRetrying(tmp) } catch { /* leftover tmp is harmless */ }
   } catch {
     throw lastErr
   }

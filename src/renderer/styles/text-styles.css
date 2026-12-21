@@ -115,13 +115,6 @@
 }
 .tse-field .sp-select { width: 100%; min-width: 0; }
 
-.tse-field-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .tse-actions {
   display: flex;
   justify-content: flex-end;

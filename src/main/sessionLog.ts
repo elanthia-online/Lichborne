@@ -45,6 +45,7 @@ import type {
 } from '../shared/types'
 import { redactForAI } from '../shared/redact'
 import { isProfileKey } from '../shared/profileKey'
+import { unlinkSyncRetrying, unlinkRetrying } from './fsRetry'
 
 // ── Session Log writer ────────────────────────────────────────────────────────
 // Per-character buffered writer. Captured records arrive from the renderer via
@@ -235,7 +236,7 @@ function gzipFile(src: string, dst: string): Promise<void> {
     const ws = fs.createWriteStream(tmp)
     const fail = (err: Error) => {
       rs.destroy(); gz.destroy(); ws.destroy()
-      try { fs.unlinkSync(tmp) } catch { /* nothing to clean */ }
+      try { unlinkSyncRetrying(tmp) } catch { /* nothing to clean */ }
       reject(err)
     }
     rs.on('error', fail)
@@ -264,11 +265,11 @@ async function compressClosedLogs(character: string): Promise<void> {
     try {
       if (fs.existsSync(gz)) {
         // A stray uncompressed copy beside a finished archive — drop it.
-        fs.unlinkSync(src)
+        await unlinkRetrying(src)
         continue
       }
       await gzipFile(src, gz)
-      fs.unlinkSync(src)
+      await unlinkRetrying(src)
     } catch (err) {
       console.error('[sessionLog] compress failed for', name, err)
     }
@@ -288,7 +289,7 @@ function pruneOldLogs(character: string, retentionDays: number): void {
     if (!m) continue
     const fileDate = new Date(`${m[1]}T00:00:00`).getTime()
     if (fileDate < cutoff) {
-      try { fs.unlinkSync(path.join(dir, name)) }
+      try { unlinkSyncRetrying(path.join(dir, name)) }
       catch (err) { console.error('[sessionLog] prune failed for', name, err) }
     }
   }
@@ -319,7 +320,7 @@ function enforceRawSizeCap(character: string, maxRawMB: number): void {
   files.sort((a, b) => a.date.localeCompare(b.date))   // oldest first
   for (const f of files) {
     if (total <= budget) break
-    try { fs.unlinkSync(f.path); total -= f.size }
+    try { unlinkSyncRetrying(f.path); total -= f.size }
     catch (err) { console.error('[sessionLog] size-cap prune failed for', f.path, err) }
   }
 }

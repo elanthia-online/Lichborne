@@ -55,7 +55,7 @@ export default function QuitConfirmModal({
             Disconnect {req.names.length} characters and {isApp ? 'quit Lichborne' : 'close this window'}?
           </p>
 
-          <div className="qc-label">Still connected</div>
+          <div className="ui-section-label qc-label">Still connected</div>
           <ul className="qc-names">
             {/* Keyed by index, not by name: two characters on DIFFERENT accounts
                 can share a name (a documented limitation — they even share one
@@ -72,10 +72,10 @@ export default function QuitConfirmModal({
         </div>
 
         <div className="qc-actions">
-          <button ref={cancelRef} className="qc-btn" onClick={() => onAnswer(false)}>
+          <button ref={cancelRef} className="ui-btn" onClick={() => onAnswer(false)}>
             Cancel
           </button>
-          <button className="qc-btn qc-btn--danger" onClick={() => onAnswer(true)}>
+          <button className="ui-btn ui-btn--danger" onClick={() => onAnswer(true)}>
             {isApp ? 'Disconnect and Quit' : 'Disconnect and Close'}
           </button>
         </div>

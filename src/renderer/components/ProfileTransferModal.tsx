@@ -252,7 +252,7 @@ export default function ProfileTransferModal({ sessions, reloadSession, onClose,
           </select>
         </div>
 
-        <div className="pt-section-head">
+        <div className="ui-section-label pt-section-head">
           <span>Include</span>
           <div className="pt-sel-actions">
             <button className="pt-link" onClick={() => setExportSel(new Set(exportPresent.map(c => c.id)))}>All</button>
@@ -356,7 +356,7 @@ export default function ProfileTransferModal({ sessions, reloadSession, onClose,
 
         {importFile && (
           <>
-            <div className="pt-section-head">
+            <div className="ui-section-label pt-section-head">
               <span>Categories to import</span>
               <div className="pt-sel-actions">
                 <button className="pt-link" onClick={() => setImportSel(new Set(importPresent.map(c => c.id)))}>All</button>
@@ -392,7 +392,7 @@ export default function ProfileTransferModal({ sessions, reloadSession, onClose,
               <div className="pt-merge-note">Display, Layout, View Preferences and Theme are always overwritten when selected.</div>
             </div>
 
-            <div className="pt-section-head">
+            <div className="ui-section-label pt-section-head">
               <span>Apply to characters</span>
               <div className="pt-sel-actions">
                 <button className="pt-link" onClick={() => setTargets(new Set(profiles.map(p => p.key)))}>All</button>
@@ -403,7 +403,7 @@ export default function ProfileTransferModal({ sessions, reloadSession, onClose,
             <div className="pt-target-list">
               {profilesByAccount.map(([account, rows]) => (
                 <div key={account} className="pt-target-group">
-                  <div className="pt-target-account">{account}</div>
+                  <div className="ui-section-label pt-target-account">{account}</div>
                   {rows.map(p => {
                     const isSource = p.name === importFile.exportedBy
                     const isActive = activeNames.has(p.key)

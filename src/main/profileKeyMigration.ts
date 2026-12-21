@@ -40,6 +40,7 @@ import * as path from 'path'
 import * as yaml from 'js-yaml'
 import { isProfileKey, profileKey } from '../shared/profileKey'
 import { quarantineFile } from './atomicWrite'
+import { unlinkSyncRetrying, rmSyncRetrying } from './fsRetry'
 
 // `archived`: the profile lives in profiles/Archive/. A live profile's rename
 // wins over an archived one for the same name (legacyProfileNames).
@@ -52,7 +53,7 @@ function renamesFile(): string {
 }
 
 function move(a: string, b: string): void {
-  try { fs.renameSync(a, b) } catch { fs.copyFileSync(a, b); fs.unlinkSync(a) }
+  try { fs.renameSync(a, b) } catch { fs.copyFileSync(a, b); unlinkSyncRetrying(a) }
 }
 
 function logMovesFile(): string {
@@ -69,7 +70,7 @@ function readList(file: string): ProfileKeyRename[] {
 function writeList(file: string, list: ProfileKeyRename[], what: string): boolean {
   try {
     if (list.length) fs.writeFileSync(file, JSON.stringify(list, null, 1))
-    else fs.rmSync(file, { force: true })
+    else rmSyncRetrying(file)
     return true
   } catch (err) {
     console.error(`[profile-keys] could not record ${what}`, err)
@@ -243,5 +244,5 @@ export function pendingProfileKeyRenames(): ProfileKeyRename[] {
 
 /** The renderer applied them: forget the list. */
 export function ackProfileKeyRenames(): void {
-  try { fs.rmSync(renamesFile(), { force: true }) } catch { /* harmless */ }
+  try { rmSyncRetrying(renamesFile()) } catch { /* harmless */ }
 }

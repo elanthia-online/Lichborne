@@ -166,12 +166,7 @@
 
 /* Small, uppercase, muted — only the top header is an accent band. */
 .iw-drop-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  color: var(--text-muted);
   margin-bottom: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
 }
 
 .iw-file-rows {
@@ -479,11 +474,6 @@
 }
 
 .iw-merge-label {
-  font-size: var(--modal-label-size);
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   margin-bottom: 10px;
 }
 

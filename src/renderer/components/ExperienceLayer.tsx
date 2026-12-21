@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import FloatingWindow from './FloatingWindow'
+import ExpOptionsPopover from './ExpOptionsPopover'
 import { VIEW_CONTROLS } from './PanelFrame'
 import { experienceById, optionShown, type ExperienceInstance } from '../experiences'
 import { clampFontSize, DEFAULT_SETTINGS } from '../settings'
@@ -111,6 +112,7 @@ export default function ExperienceLayer({ instances, onInstancesChange, renderCo
   // on its own click) is left alone. Esc is preventDefault'ed so it can't also
   // reach useEscapeClose and close a dialog underneath.
   const optionsRef = useRef<HTMLDivElement>(null)
+  const [optionsAnchor, setOptionsAnchor] = useState<HTMLElement | null>(null)
   useEffect(() => {
     if (optionsFor === null) return
     function onDown(e: MouseEvent) {
@@ -196,11 +198,11 @@ export default function ExperienceLayer({ instances, onInstancesChange, renderCo
               {(def.options?.length ?? 0) > 0 && (
                 <button type="button" className="panel-font-btn exp-inst-gear" title={VIEW_CONTROLS.layers.tip}
                   aria-label={VIEW_CONTROLS.layers.label} aria-expanded={optionsFor === inst.id}
-                  onClick={() => setOptionsFor(o => (o === inst.id ? null : inst.id))}>⚙</button>
+                  onClick={e => { setOptionsAnchor(e.currentTarget); setOptionsFor(o => (o === inst.id ? null : inst.id)) }}>⚙</button>
               )}
             </div>
             {optionsFor === inst.id && def.options && (
-              <div className="exp-inst-options" ref={optionsRef}>
+              <ExpOptionsPopover anchor={optionsAnchor} popRef={optionsRef}>
                 <div className="exp-inst-options-title">Show in this scene</div>
                 {def.options.map((opt, i) => (
                   <Fragment key={opt.id}>
@@ -218,7 +220,7 @@ export default function ExperienceLayer({ instances, onInstancesChange, renderCo
                     </label>
                   </Fragment>
                 ))}
-              </div>
+              </ExpOptionsPopover>
             )}
           </FloatingWindow>
         )

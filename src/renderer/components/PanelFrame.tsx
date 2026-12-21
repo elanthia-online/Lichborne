@@ -26,6 +26,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ContextMenu from './ContextMenu'
+import ExpOptionsPopover from './ExpOptionsPopover'
 import type { GameEvent, TextLine, RoomState, InjuryState, FireLogEntry, CreatureStatus, GameFamily } from '../../shared/types'
 import { optionShown } from '../experiences'
 import type { HighlightRule } from '../highlights'
@@ -668,7 +669,7 @@ export default function PanelFrame({
                 )}
               </div>
               {expGear && expOptionsOpen && expDef && (
-                <div className="exp-inst-options exp-inst-options--tab" ref={expOptionsRef}>
+                <ExpOptionsPopover anchor={expGearRef.current} popRef={expOptionsRef}>
                   <div className="exp-inst-options-title">Show in this scene</div>
                   {expDef.options!.map((opt, i) => (
                     <Fragment key={opt.id}>
@@ -685,7 +686,7 @@ export default function PanelFrame({
                       </label>
                     </Fragment>
                   ))}
-                </div>
+                </ExpOptionsPopover>
               )}
             </>
           )

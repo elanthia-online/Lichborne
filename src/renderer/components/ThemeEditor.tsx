@@ -527,7 +527,7 @@ export default function ThemeEditor({ theme, isNew, onSave, onCancel, nested }: 
         <div className="te-body">
           {currentTab.groups.map(group => (
             <div key={group.label} className="te-group">
-              <div className="te-group-label">{group.label}</div>
+              <div className="ui-section-label te-group-label">{group.label}</div>
               {group.fields.map((field, i) => {
                 if (field.type === 'color')    return <ColorRow    key={i} field={field} vars={vars} onChange={handleChange} />
                 if (field.type === 'gradient') return <GradientRow key={i} field={field} vars={vars} onChange={handleChange} />

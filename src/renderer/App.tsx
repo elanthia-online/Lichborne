@@ -225,6 +225,29 @@ function AppShell() {
   const { sessions, activeId, addSession, removeSession, setActive, updateStatus } = useSessions()
   const { isPrimary, roster } = useRoster()
 
+  // Tell main this window's TAB ORDER whenever it changes (a drag, a new tab, a
+  // reconnect-in-place, which keeps the tab's place but gets a new session that
+  // main appends at the end). Main reorders its roster to match, so Reconnect
+  // Last brings characters back in the order you arranged them (Sekmeht's
+  // call, v1.3.2). Keyed on the joined ids so a status tick sends nothing.
+  const tabOrderKey = sessions.map(s => s.sessionId).join('|')
+
+  // The game shells render in a STABLE order (when each character first got a
+  // tab), never the tab order. Reordering tabs reorders `sessions`, and mapping
+  // shells straight from it would make React move each shell's DOM node, which
+  // detaches it: every scroll position inside (the story window you are reading,
+  // panels, the map) would reset. Only one shell is visible at a time and the
+  // Overview cards are placed by CSS `order`, so the DOM order shows nowhere.
+  // The ref update is idempotent (same input, same result), so a re-render is safe.
+  const shellIdsRef = useRef<CharacterId[]>([])
+  const shellIds = shellIdsRef.current.filter(id => sessions.some(s => s.characterId === id))
+  for (const s of sessions) if (!shellIds.includes(s.characterId)) shellIds.push(s.characterId)
+  shellIdsRef.current = shellIds
+  const shellOrder = shellIds.map(id => sessions.find(s => s.characterId === id)!)
+  useEffect(() => {
+    if (tabOrderKey) window.api.setSessionOrder(tabOrderKey.split('|'))
+  }, [tabOrderKey])
+
   // ── Views (v0.19.0, DESIGN §47) ───────────────────────────────────────────
   // The mode is PER-WINDOW and ephemeral: each BrowserWindow has its own store
   // instance, which is what a decoupled window showing one character wants —
@@ -2380,7 +2403,7 @@ function AppShell() {
               target has a stable identity. */}
           <OverviewShell open={view === 'overview'} characterCount={sessions.length}
                          activeCharacterId={activeId} hostRef={overviewHostRef} />
-          {sessions.map((s, si) => (
+          {shellOrder.map(s => { const si = sessions.indexOf(s); return (
             <div
               // Reload nonce suffix: bumping it (via reloadSession) forces this
               // GameWindow to remount and re-read per-character state from
@@ -2435,7 +2458,7 @@ function AppShell() {
                 </GroupsProvider>
               </CharacterProvider>
             </div>
-          ))}
+          )})}
           </>
         )}
       </div>
@@ -2587,11 +2610,11 @@ function AppShell() {
               </div>
             </div>
             <div className="launcher-dialog-foot">
-              <button className="launcher-connecting-cancel" onClick={cancelConflict} disabled={conflictBusy}>
+              <button className="ui-btn" onClick={cancelConflict} disabled={conflictBusy}>
                 Cancel
               </button>
               <button
-                className="launcher-connecting-cancel launcher-connecting-cancel--primary"
+                className="ui-btn ui-btn--primary"
                 onClick={continueWithDisconnect}
                 disabled={conflictBusy}
               >
@@ -2625,7 +2648,7 @@ function AppShell() {
                 <div key={`${c.account}:${c.saved.name}`} className="launcher-choice-row">
                   <span className="launcher-choice-account">{c.account}:</span>
                   <button
-                    className={`launcher-connecting-cancel${c.choice === 'keep' ? ' launcher-connecting-cancel--primary' : ''}`}
+                    className={`ui-btn${c.choice === 'keep' ? ' ui-btn--primary' : ''}`}
                     onClick={() => setReconnectChoice(i, 'keep')}
                     disabled={reconnectBusy}
                     title={`Stay connected as ${c.connectedName}; ${c.saved.name} is not reconnected`}
@@ -2633,7 +2656,7 @@ function AppShell() {
                     Keep {c.connectedName}
                   </button>
                   <button
-                    className={`launcher-connecting-cancel${c.choice === 'switch' ? ' launcher-connecting-cancel--primary' : ''}`}
+                    className={`ui-btn${c.choice === 'switch' ? ' ui-btn--primary' : ''}`}
                     onClick={() => setReconnectChoice(i, 'switch')}
                     disabled={reconnectBusy}
                     title={`Disconnect ${c.connectedName}, then connect ${c.saved.name}`}
@@ -2649,11 +2672,11 @@ function AppShell() {
               )}
             </div>
             <div className="launcher-dialog-foot">
-              <button className="launcher-connecting-cancel" onClick={() => { if (!reconnectBusy) setReconnectPrompt(null) }} disabled={reconnectBusy}>
+              <button className="ui-btn" onClick={() => { if (!reconnectBusy) setReconnectPrompt(null) }} disabled={reconnectBusy}>
                 Cancel
               </button>
               <button
-                className="launcher-connecting-cancel launcher-connecting-cancel--primary"
+                className="ui-btn ui-btn--primary"
                 onClick={confirmReconnectPrompt}
                 disabled={reconnectBusy}
               >

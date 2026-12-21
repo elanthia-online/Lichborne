@@ -720,13 +720,13 @@ function StatRow({ stats, now, idleMs, connected }: {
     <div className="ov-card-stats">
       <Stat label="up" value={formatUptime(uptime)}
         title={connected ? 'How long this connection has been up' : 'How long the session ran before it dropped'} />
-      <Stat label="idle" value={connected ? formatUptime(idleMs) : '—'} title="Time since the last game text arrived" />
+      <Stat label="idle" value={connected ? formatUptime(idleMs) : '—'} title="Time since the game last sent text to the main window. Chat channels such as thoughts and LNet don't count, wherever they show." />
       {/* Evaluated NOW, not read off the render-time value: a quiet character
           stops re-rendering its GameWindow, so the stored rate would freeze
           instead of decaying. This card re-renders every second. */}
       {/* "lines", not "lpm" — every other label here is a word, and an
           initialism nobody can expand is not a glance-readable label (UX #8). */}
-      <Stat label="lines" value={String(stats.linesPerMinNow())} title="Lines of game text in the last minute" />
+      <Stat label="lines" value={String(stats.linesPerMinNow())} title="Lines the game sent to the main window in the last minute (chat channels such as thoughts and LNet don't count)" />
       {/* Quiet by default (UX #1): a counter at zero says nothing, so it is not
           rendered at all. The chips that ARE here all mean something. */}
       {stats.ranks > 0 && <Stat label="ranks" value={String(stats.ranks)} title="Ranks gained this session" />}

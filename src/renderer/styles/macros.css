@@ -171,14 +171,6 @@
   min-height: 0;
 }
 
-.ma-section-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-}
-
 /* ── Inputs ──────────────────────────────────────────────────────────────── */
 
 .ma-input {

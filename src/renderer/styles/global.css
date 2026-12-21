@@ -66,6 +66,18 @@ html, body, #root {
   overflow: hidden;
 }
 
+/* B410 (v1.3.2): draw every character in its Unicode DEFAULT presentation.
+   Symbols such as ⚙ ⚠ ♥ ▶ ↗ default to text, but a Mac's font fallback can pick
+   Apple Color Emoji for them, so they arrived in colour and ignored `color`
+   (pitfall #125). `unicode` keeps them text while the ones that default to
+   emoji (🔊 💀 the season icons) stay colour, and an explicit U+FE0E / U+FE0F
+   still wins. Inherited, so it reaches SVG text too; native tooltips are drawn
+   by the OS and aren't affected. Measured on Windows (tmp-glyphs/): all 48
+   glyphs the app uses draw pixel-identical with and without it. */
+html {
+  font-variant-emoji: unicode;
+}
+
 body {
   font-family: var(--game-font-family);
   background: var(--bg-base);

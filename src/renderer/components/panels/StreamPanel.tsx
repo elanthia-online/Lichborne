@@ -26,7 +26,7 @@ import { newMute, type MuteRule } from '../../mutes'
 import { newSubstitute, type SubstituteRule } from '../../substitutes'
 import { TextLineRow } from '../TextLineRow'
 import ContextMenu, { type CtxItem } from '../ContextMenu'
-import { GameLinkContext, hasOwnClick, selectionJustEnded } from '../../gameLinks'
+import { GameLinkContext, WikiLookupContext, hasOwnClick, selectionJustEnded, type WikiLookupAction } from '../../gameLinks'
 
 // ── The one text context-menu shape (B391) ───────────────────────────────────
 // Every right-click menu over text — the main game window (GameWindow), every
@@ -54,6 +54,8 @@ export interface TextMenuActions {
   onMute?: (rule: MuteRule) => void
   onSubstitute?: (rule: SubstituteRule) => void
   onShowInLog?: (text: string) => void
+  /** Look the word up on the character's game wiki (v1.3.2). */
+  lookup?: WikiLookupAction | null
 }
 
 /** Builds a text surface's context menu for the word / line under the pointer. */
@@ -63,7 +65,7 @@ export function buildTextMenu(
   view: { timestamps?: { shown: boolean; toggle: () => void }; clear?: () => void; close?: () => void },
 ): CtxItem[] {
   const { word, lineText } = at
-  const { onHighlight, onTrigger, onMute, onSubstitute, onShowInLog } = actions
+  const { onHighlight, onTrigger, onMute, onSubstitute, onShowInLog, lookup } = actions
   const testText = lineText ?? undefined
   const hl: CtxItem[] = onHighlight ? [
     ...(word ? [{ label: `Highlight "${word}"`, onClick: () => onHighlight(newHighlight(word, 'match'), testText) }] : []),
@@ -89,6 +91,7 @@ export function buildTextMenu(
     ...(modify.length ? [{ label: 'Modify Text', submenu: modify }] : []),
     ...(tr.length ? [{ label: 'Trigger', submenu: tr }] : []),
     ...(onShowInLog && lineText ? [{ label: 'Show in Log', onClick: () => onShowInLog(lineText) }] : []),
+    ...(lookup && word ? [{ label: `Look up "${word}" on ${lookup.wikiName}`, onClick: () => lookup.lookup(word, 'thing') }] : []),
   ]
   const toggles: CtxItem[] = view.timestamps
     ? [{ label: view.timestamps.shown ? 'Hide timestamps' : 'Show timestamps', onClick: view.timestamps.toggle }]
@@ -144,6 +147,7 @@ export default memo(function StreamPanel({ streamId, lines, emptyMessage, onClea
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; word: string | null; lineText: string | null; linkItems: CtxItem[] } | null>(null)
   // Game links (rich stream, v0.21.0): the same link menu as the main window.
   const linkMenu = useContext(GameLinkContext)
+  const wikiLookup = useContext(WikiLookupContext)
   const [linkMenuAt, setLinkMenuAt] = useState<{ x: number; y: number; items: CtxItem[] } | null>(null)
 
   // B203: unpinning happens ONLY here, from real scroll events — never from
@@ -258,7 +262,7 @@ export default memo(function StreamPanel({ streamId, lines, emptyMessage, onClea
           x={ctxMenu.x}
           y={ctxMenu.y}
           onClose={() => setCtxMenu(null)}
-          items={joinMenuGroups([ctxMenu.linkItems, buildTextMenu(ctxMenu, { onHighlight, onTrigger, onMute, onSubstitute, onShowInLog }, {
+          items={joinMenuGroups([ctxMenu.linkItems, buildTextMenu(ctxMenu, { onHighlight, onTrigger, onMute, onSubstitute, onShowInLog, lookup: wikiLookup }, {
             timestamps: onToggleTimestamp ? { shown: !!showTimestamp, toggle: () => onToggleTimestamp(streamId) } : undefined,
             clear: onClear ? () => onClear(streamId) : undefined,
             close: onCloseStream ? () => onCloseStream(streamId) : undefined,

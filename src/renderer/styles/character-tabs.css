@@ -150,6 +150,21 @@
   border-color: color-mix(in srgb, var(--char-color) 22%, transparent);
 }
 
+/* Reordering (Qij, v1.3.2). The tab being dragged fades; a bar on the side it
+   would land marks the drop. The bar is a box-shadow so nothing moves, and the
+   accent is mixed toward the text colour so it reads on themes whose accent is
+   dark against their own background (pitfall #150). */
+.character-tab--dragging { opacity: 0.45; }
+.character-tab--drop-before {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+.character-tab--drop-after {
+  box-shadow: inset -3px 0 0 color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+.character-tab-add--drop {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+
 /* v0.8.0 UX: tight name+pill+game cluster. Sits inside .character-tab
    which has gap: 6px — the cluster's own gap: 0 keeps the three pieces
    flush against each other, while the parent gap still spaces the cluster

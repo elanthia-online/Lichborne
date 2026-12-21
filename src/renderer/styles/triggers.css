@@ -48,15 +48,6 @@
   padding: 4px 0;
 }
 
-/* B385: --text-muted — --text-faint is ~2.3:1 on Classic Light. */
-.trg-empty {
-  padding: 14px;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  font-style: italic;
-  line-height: 1.5;
-}
-
 .trg-list-item {
   display: flex;
   align-items: center;
@@ -159,14 +150,6 @@
   margin-bottom: 2px;
 }
 
-.trg-section-title {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--accent-dim);
-  text-transform: uppercase;
-  letter-spacing: 2px;
-}
-
 .trg-section-line {
   flex: 1;
   height: 1px;
@@ -179,14 +162,6 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-
-.trg-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
 }
 
 .trg-input {

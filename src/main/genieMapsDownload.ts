@@ -32,6 +32,7 @@ import * as fsp from 'fs/promises'
 import * as path from 'path'
 import * as zlib from 'zlib'
 import { promisify } from 'util'
+import { rmRetrying } from './fsRetry'
 import type { GenieMapsStatus, GenieMapsProgress, GenieMapsResult } from '../shared/types'
 
 const inflateRaw = promisify(zlib.inflateRaw)
@@ -312,7 +313,50 @@ export async function renameRetrying(from: string, to: string): Promise<void> {
 }
 
 export async function removeDir(dir: string): Promise<void> {
-  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  // Every file with its own retries (fsRetry.ts, B686): fs.rm retries only
+  // EBUSY-type codes, never the EBADF a delete can fail with on Windows.
+  await rmRetrying(dir)
+}
+
+/** Remove a leftover folder, trying a few more times on top of removeDir's own
+ *  retries (Sekmeht, 2026-12-18: Update maps failed with "EBADF … unlink
+ *  'GenieMaps.old\Map118e_Cavern_of_Fire.xml'" and worked on the next click;
+ *  the cause turned out to be deletes failing now and then on that PC, B686).
+ *  True when the folder is gone. */
+async function clearLeftover(p: string): Promise<boolean> {
+  for (let i = 0; i < 4; i++) {
+    try { await removeDir(p); return true } catch { if (i < 3) await sleep(250 * (i + 1)) }
+  }
+  return !fs.existsSync(p)
+}
+
+/**
+ * Get ready to replace `dir`: put back the last good copy if a killed run
+ * left `dir` missing, clear what earlier runs left (`<dir>.new*`, `<dir>.old*`),
+ * and pick the staging and set-aside paths for this run. A leftover that won't
+ * delete never fails the update: this run uses a fresh `-<time>` name beside
+ * it, and a later run sweeps it. Every failure here is swallowed except the
+ * restore, which must not be skipped.
+ */
+export async function prepareSwap(dir: string): Promise<{ staging: string; old: string }> {
+  const parent = path.dirname(dir), base = path.basename(dir)
+  let names: string[] = []
+  try { names = await fsp.readdir(parent) } catch { /* parent missing: nothing left over */ }
+  const left = (kind: 'new' | 'old') => names.filter(n => n === `${base}.${kind}` || n.startsWith(`${base}.${kind}-`))
+  const olds = left('old')
+  if (!fs.existsSync(dir) && olds.length) {
+    // The newest set-aside copy: a `-<time>` one exists only because a plain
+    // `.old` was stuck, so it is the later of the two.
+    const stamp = (n: string) => Number(n.slice(`${base}.old-`.length)) || 0
+    const newest = [...olds].sort((a, b) => stamp(b) - stamp(a))[0]
+    await renameRetrying(path.join(parent, newest), dir)
+  }
+  for (const n of [...left('new'), ...left('old')]) await clearLeftover(path.join(parent, n))
+  const pick = (kind: 'new' | 'old') => {
+    const plain = `${dir}.${kind}`
+    return fs.existsSync(plain) ? `${plain}-${Date.now()}` : plain
+  }
+  return { staging: pick('new'), old: pick('old') }
 }
 
 /** The message when the maps folder can't be moved aside (Sekmeht hit it with
@@ -344,15 +388,14 @@ async function runInstall({ userData, fetchImpl, url = GENIE_MAPS_ZIP_URL, onPro
   onProgress?: (p: GenieMapsProgress) => void
 }): Promise<GenieMapsResult> {
   const dir = genieMapsDir(userData)
-  const staging = dir + '.new'
-  const old = dir + '.old'
+  let staging = dir + '.new'
   try {
-    // Leftovers from a run that was killed part-way. `.old` is only ever a
-    // copy that a finished swap had already replaced, unless GenieMaps itself
-    // is missing — then it is the last good copy, so put it back.
-    if (!fs.existsSync(dir) && fs.existsSync(old)) await renameRetrying(old, dir)
-    await removeDir(staging)
-    await removeDir(old)
+    // Leftovers from earlier runs. A `.old` is only ever a copy that a
+    // finished swap had already replaced, unless GenieMaps itself is missing:
+    // then it is the last good copy, and prepareSwap puts it back.
+    const paths = await prepareSwap(dir)
+    staging = paths.staging
+    const old = paths.old
 
     const zip = await download(fetchImpl, url, (received, total) =>
       onProgress?.({ phase: 'download', received, total }))

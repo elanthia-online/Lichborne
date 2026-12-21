@@ -21,6 +21,7 @@ import { scopedKey } from '../../characterScope'
 import { useCharacter } from '../../CharacterContext'
 import { useProfileSaver } from '../../hooks/useProfileSaver'
 import { MapIcon } from './GenieMapView'
+import { pressable } from '../../utils/pressable'
 
 interface Props {
   lichDb:     Map<number, LichRoom>
@@ -252,6 +253,7 @@ export default function MapImageView({
 
   // ── Search ──────────────────────────────────────────────────────────────────
 
+  const searchListRef = useRef<HTMLDivElement>(null)
   const searchResults = useMemo(() => {
     const q = searchText.trim().toLowerCase()
     if (!q) return []
@@ -450,12 +452,31 @@ export default function MapImageView({
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  function pickSearchResult(r: LichRoom) {
+    setSelectedId(r.id); setSearchText('')
+    if (r.image === currentImageName && r.image_coords) {
+      const svg = svgRef.current; if (!svg) return
+      const [x1, y1, x2, y2] = r.image_coords
+      setTransform(prev => ({ ...prev, x: svg.clientWidth / 2 - ((x1+x2)/2) * prev.scale, y: svg.clientHeight / 2 - ((y1+y2)/2) * prev.scale }))
+    }
+  }
+
   return (
     <div className="map-view-wrap">
       {/* Search bar */}
       <div className="map-subbar">
         <input className="map-search" placeholder="Search rooms…" value={searchText}
-          onChange={e => setSearchText(e.target.value)} spellCheck={false} />
+          onChange={e => setSearchText(e.target.value)} spellCheck={false}
+          // B455: a search started on the keyboard can finish there. Enter
+          // picks the first room, ↓ walks into the list, Esc clears the box
+          // (and only then lets Esc reach a dialog behind it).
+          onKeyDown={e => {
+            if (e.key === 'Enter' && searchResults.length) { e.preventDefault(); pickSearchResult(searchResults[0]) }
+            else if (e.key === 'ArrowDown' && searchResults.length) {
+              e.preventDefault()
+              searchListRef.current?.querySelector<HTMLElement>('.map-search-item')?.focus()
+            } else if (e.key === 'Escape' && searchText) { e.preventDefault(); setSearchText('') }
+          }} />
         {currentRoom && (
           <button className="map-btn map-btn--sm" onClick={recenter} title="Take me to my room" aria-label="Take me to my room"><MapIcon kind="locate" /></button>
         )}
@@ -468,18 +489,19 @@ export default function MapImageView({
 
       {/* Search results */}
       {searchResults.length > 0 && (
-        <div className="map-search-results">
+        <div className="map-search-results" ref={searchListRef}
+          onKeyDown={e => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('.map-search-item')]
+            const at = items.indexOf(document.activeElement as HTMLElement)
+            if (at < 0) return
+            e.preventDefault()
+            items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
+          }}>
           {searchResults.map(r => (
             <div key={r.id}
               className={`map-search-item${r.id === selectedId ? ' map-search-item--active' : ''}`}
-              onClick={() => {
-                setSelectedId(r.id); setSearchText('')
-                if (r.image === currentImageName && r.image_coords) {
-                  const svg = svgRef.current; if (!svg) return
-                  const [x1, y1, x2, y2] = r.image_coords
-                  setTransform(prev => ({ ...prev, x: svg.clientWidth / 2 - ((x1+x2)/2) * prev.scale, y: svg.clientHeight / 2 - ((y1+y2)/2) * prev.scale }))
-                }
-              }}
+              {...pressable(() => pickSearchResult(r))}
             >
               <span className="map-search-name">{lichTitle(r)}</span>
               {r.location && <span className="map-search-note">{r.location}</span>}

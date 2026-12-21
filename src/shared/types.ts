@@ -308,7 +308,9 @@ export interface ConnectionStatusPayload {
 
 export interface RawXmlPayload {
   sessionId: SessionId
-  line: string
+  // Every line received in the last ~16 ms, oldest first (B557: one message
+  // per batch, not per line).
+  lines: string[]
 }
 
 export interface ErrorPayload {
@@ -580,6 +582,9 @@ export interface RoomTitleEvent {
   type: 'room-title'
   title: string
   roomId?: number
+  // B645: a repaint of the room we're already in, with no number marker:
+  // leave the current room id as it is (an absent roomId otherwise clears it).
+  keepId?: true
 }
 
 // Room id only — from <nav rm='X'/> in DR. DR sends <nav rm> for room

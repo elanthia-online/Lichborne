@@ -77,37 +77,50 @@
 
 /* ── Body ────────────────────────────────────────────────────────────────── */
 
-.cpop-subtitle {
-  padding: 5px 12px 2px;
+/* Who they are, in one line that wraps rather than cutting off (v1.3.2). */
+.cpop-who {
+  padding: 6px 12px 2px;
   font-size: 1.04em;
   color: var(--text-secondary);
 }
-
-.cpop-lastseen {
-  padding: 2px 12px 5px;
-  font-size: 1em;
+/* Dead / Retired: worth a second look, never alarming. */
+.cpop-status {
+  font-style: italic;
   color: var(--text-muted);
 }
+
+/* Labelled rows (v1.3.2): a quiet label column and the values beside it, so
+   "Last seen: never" and the two counters no longer run together. Labels are
+   --text-muted on --bg-raised like the rest of this card. */
+.cpop-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+  margin: 0;
+  padding: 5px 12px 6px;
+  font-size: 1em;
+  line-height: 1.35;
+}
+.cpop-facts dt { color: var(--text-muted); }
+.cpop-facts dd { margin: 0; min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
 
 .cpop-room {
   color: var(--text-dim);
 }
 
-/* F34 (v0.8.6): Encounters + Time Encountered counters surfaced in the
-   click-popover. Two-column layout so they read at a glance; bold the
-   numbers to draw the eye without adding a row of labels. */
-.cpop-stats {
-  padding: 0 12px 5px;
-  font-size: 1em;
-  color: var(--text-muted);
-  display: flex;
-  gap: 12px;
+/* v1.3.2: their character page, a quiet text button in the footer (it opens
+   the browser). */
+.cpop-wiki-link {
+  padding: 0;
+  font: inherit;
+  font-size: 0.95em;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
-
-.cpop-stats strong {
-  color: var(--text-secondary);
-  font-weight: 600;
-}
+.cpop-wiki-link:hover, .cpop-wiki-link:focus-visible { text-decoration: underline; outline: none; }
 
 .cpop-divider {
   height: 1px;
@@ -132,8 +145,18 @@
 
 .cpop-actions {
   padding: 6px 12px 9px;
+  white-space: nowrap;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Profile and Edit contact, on the right whether or not the wiki link is there. */
+.cpop-actions-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Its LOOK is the launcher Connect button's (the shared rule in launcher.css,
@@ -156,4 +179,23 @@
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 2px;
+}
+
+/* Profile (v1.3.2): a quiet outlined button beside the accent Edit contact,
+   the same size, so the one action that changes something stays the loud one. */
+.cpop-profile-btn {
+  padding: 0.35em 0.9em;
+  font: inherit;
+  font-size: 0.95em;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color var(--ui-transition), color var(--ui-transition);
+}
+.cpop-profile-btn:hover {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
 }

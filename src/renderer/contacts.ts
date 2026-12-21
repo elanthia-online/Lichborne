@@ -68,9 +68,43 @@ export interface Contact {
   encounterCount?: number
   timeSpentMs?: number
   lastEncounterAt?: number  // timestamp of the most recent counted encounter, for the cooldown gate
+  // v1.3.2 (Sekmeht: "contacts should have these … then Elanthipedia just
+  // imports the data into them"): who they are, as dropdowns the player can
+  // set and a wiki check fills (contactWiki.ts: a blank field, or one still
+  // holding what the wiki said last time; a value the player changed is kept).
+  // All optional and absent = not known, so older contacts load unchanged.
+  race?: string
+  gender?: string
+  /** Prime / Platinum / Fallen (DR) or Prime / Platinum / Shattered (GS4). */
+  instance?: string
+  /** Active / Dead / Retired (Elanthipedia's PC template). */
+  status?: string
+  // v1.3.2: from the game's PROFILE reply (profileParse.ts), read-only in the
+  // editor: only the game knows them. `profileAt` is when it was last read.
+  spouse?: string
+  roleplay?: string
+  pvp?: string
+  profileAt?: number
+  // v1.3.2: what the game's wiki says about them (their character page on
+  // Elanthipedia or the GemStone IV Wiki), from the last check. Optional, so
+  // older contacts load unchanged; kept apart from the fields the player types
+  // (contactWiki.ts). Rides the profile and Profile Transfer with the contact.
+  wiki?: ContactWiki
+}
+
+/** A contact's last wiki check: the page read, or none found. */
+export interface ContactWiki {
+  checkedAt: number
+  /** The wiki asked ("Elanthipedia", "GemStone IV Wiki"). */
+  wiki:      string
+  /** Their character page, read; absent when the wiki has none for them. */
+  person?:   WikiPerson
 }
 
 import { scopedKey, safeSetItem } from './characterScope'
+import type { WikiPerson } from '../shared/wikis'
+import { gameFamilyFromCode } from '../shared/types'
+import { GS4_PROFESSION_LABELS } from './professions'
 
 const storageContacts  = (character: string) => scopedKey(character, 'contacts')
 const storageTemplates = (character: string) => scopedKey(character, 'contact-templates')
@@ -85,6 +119,42 @@ export const DR_GUILDS = [
   'Empath', 'Moon Mage', 'Necromancer', 'Paladin',
   'Ranger', 'Thief', 'Trader', 'Warrior Mage',
 ]
+
+/** A contact's Guild choices for the character's game: DragonRealms guilds, or
+ *  GemStone professions (the same `guild` field; v1.3.2). */
+export function contactGuildOptions(gameCode: string | undefined): string[] {
+  return gameFamilyFromCode(gameCode ?? 'DR') === 'GS4' ? ['Unknown', ...GS4_PROFESSION_LABELS] : DR_GUILDS
+}
+
+// The other dropdowns (v1.3.2). '' is "not known". DragonRealms' eleven races
+// are the doll's (dollParams.ts); GemStone's thirteen are the GemStone IV
+// Wiki's playable list (Category:Races and Cultures, checked 2026-12-20).
+export const DR_RACES = ["Dwarf", "Elf", "Elothean", "Gnome", "Gor'Tog", "Halfling", "Human", "Kaldar", "Prydaen", "Rakash", "S'Kra Mur"]
+export const GS4_RACES = ['Aelotoi', 'Burghal Gnome', 'Dark Elf', 'Dwarf', 'Elf', 'Erithian', 'Forest Gnome', 'Giantman', 'Half-Elf', 'Half-Krolvin', 'Halfling', 'Human', 'Sylvankind']
+export const CONTACT_GENDERS = ['Male', 'Female']
+/** Elanthipedia's PC template statuses (a / d / r). */
+export const CONTACT_STATUSES = ['Active', 'Dead', 'Retired']
+
+/** Every dropdown's choices for the character's game ('' first = not known). */
+export function contactFieldOptions(gameCode: string | undefined): { race: string[]; gender: string[]; instance: string[]; status: string[] } {
+  const gs = gameFamilyFromCode(gameCode ?? 'DR') === 'GS4'
+  return {
+    race: ['', ...(gs ? GS4_RACES : DR_RACES)],
+    gender: ['', ...CONTACT_GENDERS],
+    instance: ['', 'Prime', 'Platinum', gs ? 'Shattered' : 'Fallen'],
+    status: ['', ...CONTACT_STATUSES],
+  }
+}
+
+/** The option a free-text value names, compared by letters only ("Gor'tog",
+ *  "gortog" and "Gor'Tog" are one race; "Halfling (Olvi)" is a Halfling); the
+ *  value itself, trimmed, when no option matches (kept rather than lost). */
+export function matchOption(value: string | undefined, options: readonly string[]): string {
+  const v = (value ?? '').trim()
+  if (!v) return ''
+  const key = (s: string) => s.toLowerCase().split('(')[0].replace(/[^a-z]/g, '')
+  return options.find(o => o && key(o) === key(v)) ?? v
+}
 
 export function loadContacts(character: string): Contact[] {
   try {

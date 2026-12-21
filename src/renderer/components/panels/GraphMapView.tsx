@@ -37,6 +37,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom'
 import GenieMapView, { type GenieMapViewProps, type GenieOverlay, type GenieMatch, type GraphLegendItem, type CardAction, type CardItem, type CardLink, type GenieMapApi } from './GenieMapView'
 import GraphWorldView, { DEFAULT_WORLD_LAYERS, WORLD_LAYER_LIST, type WorldLayers } from './GraphWorldView'
+import GraphFind, { type RecentFind } from './GraphFind'
 import type { GenieNode, GenieZone, LichRoom, RoomEnvironment } from './mapTypes'
 import { lichTitle, roomEnvironment, noteAliases } from './mapTypes'
 import type { GraphBridge } from '../../graphBridge'
@@ -52,8 +53,8 @@ import { useThemeIsLight } from '../../hooks/useThemeIsLight'
 import { getRoomNote, roomNoteKey, loadRoomNotes, ROOM_NOTES_EVENT } from '../../roomNotes'
 import type { GraphWorld } from '../../graphWorld'
 import {
-  type Atlas, type Thing, type HereGroup, searchAtlas, thingLabel, travelTimes, CATEGORY_LABEL,
-  groupHere, hereVocabulary, serviceName, roomTags, HERE_GROUPS, resolveFind, findKeyFor, thingKey, withAliases,
+  type Atlas, type Thing, type HereGroup, thingLabel, travelTimes, CATEGORY_LABEL,
+  groupHere, hereVocabulary, serviceName, roomTags, HERE_GROUPS, resolveFind, findKeyFor, thingKey, withAliases, findIndex,
 } from '../../graphAtlas'
 import { useGenieWalk } from '../../GenieWalkContext'
 import { scopedKey } from '../../characterScope'
@@ -114,12 +115,19 @@ export interface GraphMapData {
 }
 
 type Lens = 'none' | 'find'
-interface Prefs { level: 'zone' | 'world'; lens: Lens; find: string | null; links: boolean; beyond: boolean; unknown: boolean; paintings: boolean; panel: boolean; world: WorldLayers }
-const DEFAULT_PREFS: Prefs = { level: 'zone', lens: 'none', find: null, links: true, beyond: true, unknown: true, paintings: true, panel: false, world: DEFAULT_WORLD_LAYERS }
+// `recent`: the last few things picked in the Find box (find keys), newest
+// first, shown when the box is empty (v1.3.2).
+interface Prefs { level: 'zone' | 'world'; lens: Lens; find: string | null; links: boolean; beyond: boolean; unknown: boolean; paintings: boolean; panel: boolean; world: WorldLayers; recent: string[] }
+const DEFAULT_PREFS: Prefs = { level: 'zone', lens: 'none', find: null, links: true, beyond: true, unknown: true, paintings: true, panel: false, world: DEFAULT_WORLD_LAYERS, recent: [] }
+const RECENT_FINDS = 6
 /** A character's Graph choices were saved: its other map view (the docked map
  *  and the Maps window are two) takes them, instead of saving its own older
  *  copy over them later. */
 const GRAPH_PREFS_EVENT = 'lichborne:graph-map-prefs'
+
+/** Find's atlas with the Genie aliases added, per (atlas, graph): both are
+ *  shared world data, so every character's Graph map uses one copy. */
+const aliasAtlases = new WeakMap<Atlas, WeakMap<GraphData, Atlas>>()
 
 /** The world view's layers, each read on its own: a missing or broken one
  *  takes its default (every layer on except Side maps), so a save from before
@@ -150,6 +158,7 @@ function loadPrefs(character: string): Prefs {
       paintings: typeof o.paintings === 'boolean' ? o.paintings : DEFAULT_PREFS.paintings,
       panel: typeof o.panel === 'boolean' ? o.panel : DEFAULT_PREFS.panel,
       world:  coerceLayers(o.world),
+      recent: Array.isArray(o.recent) ? o.recent.filter((k): k is string => typeof k === 'string').slice(0, RECENT_FINDS) : [],
     }
   } catch { return DEFAULT_PREFS }
 }
@@ -475,6 +484,11 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
   const needAliases = aliasesWanted || !!prefs.find?.startsWith('alias::')
   const findAtlas = useMemo(() => {
     if (!atlas || !graph || !needAliases) return atlas
+    // Shared by every character (v1.3.2): the atlas and the graph are world
+    // data, so the alias atlas built from them is too, and so is Find's index
+    // (findIndex keys on this object). Built once, not once per character.
+    const known = aliasAtlases.get(atlas)?.get(graph)
+    if (known) return known
     const entries: { name: string; lich: number }[] = []
     for (const z of zones.values()) {
       const zb = graph.bridge.zones.get(z.id)
@@ -485,7 +499,11 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
         for (const a of noteAliases(n.note)) if (!a.toLowerCase().endsWith('.xml')) entries.push({ name: a, lich: m.lichId })
       }
     }
-    return withAliases(atlas, entries)
+    const built = withAliases(atlas, entries)
+    let byGraph = aliasAtlases.get(atlas)
+    if (!byGraph) aliasAtlases.set(atlas, byGraph = new WeakMap())
+    byGraph.set(graph, built)
+    return built
   }, [atlas, graph, zones, needAliases])
   // An entry's id, or every entry of a name / every spelling of a service (the
   // room card's links, resolveFind).
@@ -499,10 +517,40 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
   // Storm Bulls, 7,600 rooms and every Adan'f ground were "unreachable", and
   // Go was greyed out; Sekmeht, live).
   // Stops at the first of the thing's rooms it reaches, which is the nearest.
+  //
+  // Only while this map is ON SCREEN (v1.3.2). A background character's map
+  // stays mounted and follows its character, so with Find lit every character
+  // ran this search each time it stopped moving, up to a whole-map search
+  // (~30-37 ms) when the lit rooms are far. Its answer feeds only Go, the
+  // footer and the Found tab's "nearest", none of which can be seen on a hidden
+  // map; it is worked out when the map is shown. A hidden map measures 0×0
+  // (pitfall #24), which is the signal.
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setOnScreen(el.clientWidth > 0 && el.clientHeight > 0))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const travel = useMemo(
-    () => (lens === 'find' && thing && thing.rooms.length > 1 && settledRoom != null
+    () => (onScreen && lens === 'find' && thing && thing.rooms.length > 1 && settledRoom != null
       ? travelTimes(lichDb, settledRoom, { scriptedCost: SCRIPTED_COST, stopAt: new Set(thing.rooms) }) : null),
-    [lens, thing, settledRoom, lichDb])
+    [onScreen, lens, thing, settledRoom, lichDb])
+
+  // Your map, for putting its rooms first (the Found and Places tabs) and
+  // ranking Find's results ("your map first", v1.3.2). Find asks only about its
+  // best few candidates, so this costs no route search.
+  const myZone = settledRoom != null ? graph?.bridge.lichToNodes.get(settledRoom)?.[0]?.zoneId : undefined
+  const myMapLich = useMemo(() => {
+    const zb = myZone ? graph?.bridge.zones.get(myZone) : undefined
+    if (!zb) return null
+    const set = new Set<number>()
+    for (const m of zb.matches.values()) set.add(m.lichId)
+    return set
+  }, [graph, myZone])
+  const onMyMap = useMemo(() => (myMapLich ? (rooms: number[]) => rooms.some(r => myMapLich.has(r)) : undefined), [myMapLich])
 
   const tints = useMemo(() => {
     if (!zoneBridge || prefs.level !== 'zone' || lens !== 'find' || !thing) return null
@@ -948,7 +996,6 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
   }, [lichDb, startRoute])
   const noGo = canGo2 ? undefined : 'Walking needs this character connected through Lich'
   // Your map, for putting its rooms first.
-  const myZone = settledRoom != null ? graph?.bridge.lichToNodes.get(settledRoom)?.[0]?.zoneId : undefined
   type TabRow = { key: string; title: string; zoneId?: string; nodeId?: number; lich?: number; note?: string }
   // Rows grouped by map, your map first, then by map name; each opens its room.
   // `perMap`: show at most this many of a map's rooms (Found: a busy town has
@@ -1068,48 +1115,36 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
   }), [exact, shown.zoneId, tints, links, beyond, unknown, picture, walkTo, walkHint, hoverLines, onZone, ask, navSlot, hasArt, setName, legend, panel, noteKey, roomIds, lichMissing, tabs, foundAsk])
 
   // ── Find box ────────────────────────────────────────────────────────────────
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [cursor, setCursor] = useState(0)
-  const results = useMemo(() => (open && findAtlas ? searchAtlas(findAtlas, query, 14) : []), [open, findAtlas, query])
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const findRef = useRef<HTMLSpanElement | null>(null)
-  const findInputRef = useRef<HTMLInputElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  // The list is a fixed width, but never wider than the room to the map's
-  // right edge: in a narrow panel it would run off the side and be cut off.
-  const [listMax, setListMax] = useState<number | undefined>(undefined)
-  const listShown = open && !!query.trim()
-  useLayoutEffect(() => {
-    if (!listShown) return
-    const root = rootRef.current, box = findRef.current
-    if (!root || !box) return
-    const room = Math.floor(root.getBoundingClientRect().right - box.getBoundingClientRect().left - 6)
-    setListMax(m => (room > 0 && room !== m ? room : m))
-  }, [listShown])
-  // ↓ / ↑ past the visible rows scrolls the list to keep the highlighted row
-  // in view. The list's own scrollTop, never scrollIntoView, which would also
-  // scroll the app's root (pitfall #109).
-  useEffect(() => {
-    const list = listRef.current
-    const row = list?.querySelectorAll<HTMLElement>('.gx-find-row')[cursor]
-    if (!list || !row) return
-    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
-  }, [cursor, results])
+  // The box itself is GraphFind (its own component, so typing redraws only it).
   // Picking leaves the zoom and position alone (Sekmeht: "the zoom resets to
-  // zoomed out pretty far"). It used to fit the whole map, which on a big one
-  // threw away where you were looking; ⊡ does that when you want it.
-  // A result picked from the Find box opens the side panel on Found, so its
-  // rooms are listed at once (Sekmeht). A card link doesn't need to: it is
-  // clicked inside the open panel.
-  const pick = (t: Thing) => { patch({ find: t.id, lens: 'find', panel: true }); setQuery(''); setOpen(false); setFoundAsk(n => n + 1) }
-  const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setCursor(c => Math.min(results.length - 1, c + 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor(c => Math.max(0, c - 1)) }
-    else if (e.key === 'Enter') { e.preventDefault(); if (results[cursor]) pick(results[cursor]) }
-    else if (e.key === 'Escape' && (open || query)) { e.preventDefault(); e.stopPropagation(); setOpen(false); setQuery('') }
-  }
+  // zoomed out pretty far"); ⊡ fits the map when you want it. A pick opens the
+  // side panel on Found, so its rooms are listed at once (Sekmeht), and goes to
+  // the front of this character's recent finds.
+  const recentRef = useRef(prefs.recent)
+  recentRef.current = prefs.recent
+  const pickFind = useCallback((key: string) => {
+    patch({ find: key, lens: 'find', panel: true, recent: [key, ...recentRef.current.filter(k => k !== key)].slice(0, RECENT_FINDS) })
+    setFoundAsk(n => n + 1)
+  }, [patch])
+  // Recent finds that still resolve (a data file can change, an alias go away).
+  const recentFinds = useMemo(() => {
+    if (!findAtlas) return []
+    const out: RecentFind[] = []
+    for (const key of prefs.recent) {
+      const t = resolveFind(findAtlas, hereVocab, key)
+      if (t) out.push({ key, thing: t })
+    }
+    return out
+  }, [findAtlas, hereVocab, prefs.recent])
+  const onFindOpen = useCallback(() => { setAliasesWanted(true); onFindStart?.() }, [onFindStart])
+  // Build Find's shared index while the window is idle, once the box has been
+  // used, so the first keystroke never pays for it (~20 ms; once per map load
+  // for every character, findIndex caches it on the atlas object).
+  useEffect(() => {
+    if (!findAtlas || !aliasesWanted) return
+    const h = requestIdleCallback(() => { findIndex(findAtlas) })
+    return () => cancelIdleCallback(h)
+  }, [findAtlas, aliasesWanted])
   const missingFiles = atlasFiles?.filter(f => f.missing || f.error) ?? []
   const findTitle = lichMissing ? "Find needs Lich's map, which isn't on this computer (see Map data in the ⚙ list)"
     : !atlas ? 'Reading what Lich knows about each room…'
@@ -1221,50 +1256,21 @@ export default memo(function GraphMapView({ genie, lichDb, currentRoom, graph, g
         <div className="gx-footer">
           {/* Finding things lives in the footer (Sekmeht: one row less at
               the top in a narrow panel). Its list opens upward. */}
-          <span className="gx-find" ref={findRef}>
-            {/* A magnifier says "search box" before anyone reads the hint
-                (Sekmeht); drawn, not a text glyph, so it takes the theme's colour. */}
-            <svg className="gx-find-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="6.5" cy="6.5" r="4.5" />
-              <path d="M10 10l4 4" />
-            </svg>
-            <input className="gx-find-input" type="text" value={query} ref={findInputRef} placeholder={lichMissing ? "Find (needs Lich's map)" : thing && lens === 'find' ? 'Find something else…' : 'Find jadice, rats, a bank…'} disabled={!atlas || lichMissing}
-              title={findTitle} aria-label="Find things on the map" spellCheck={false}
-              onChange={e => { setQuery(e.target.value); setOpen(true); setCursor(0); setAliasesWanted(true) }}
-              onFocus={() => { setOpen(true); setAliasesWanted(true); onFindStart?.() }} onBlur={() => setTimeout(() => setOpen(false), 120)} onKeyDown={onFindKey} />
-            {/* Clear what's typed (Esc does the same). */}
-            {query && (
-              <button type="button" className="gx-find-clear" aria-label="Clear the search" title="Clear the search (Esc)"
-                onMouseDown={e => e.preventDefault()} onClick={() => { setQuery(''); setCursor(0); findInputRef.current?.focus() }}>✕</button>
-            )}
-            {listShown && (
-              <div className="gx-find-list gx-find-results" role="listbox" ref={listRef} style={listMax ? { maxWidth: listMax } : undefined}>
-                {results.length === 0 && <div className="gx-find-none">Nothing by that name</div>}
-                {/* Four fixed columns (name · detail · kind · rooms) so every row
-                    lines up; anything too long is trimmed and the row's tooltip
-                    carries the whole of it. */}
-                {results.map((t, i) => {
-                  const detail = [t.town, t.note].filter(Boolean).join(' · ')
-                  const kind = CATEGORY_LABEL[t.category]
-                  const rooms = `${t.rooms.length} room${t.rooms.length === 1 ? '' : 's'}`
-                  return (
-                    <button key={t.id} role="option" aria-selected={i === cursor} className={`gx-find-row${i === cursor ? ' gx-find-row--on' : ''}`}
-                      title={[t.name, detail, kind, rooms].filter(Boolean).join(' · ')}
-                      onMouseDown={e => { e.preventDefault(); pick(t) }} onMouseEnter={() => setCursor(i)}>
-                      <span className="gx-find-name">{t.name}</span>
-                      <span className="gx-find-detail">{detail}</span>
-                      <span className="gx-find-kind">{kind}</span>
-                      <span className="gx-find-count">{t.rooms.length}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </span>
+          <GraphFind
+            atlas={findAtlas}
+            disabled={!atlas || lichMissing}
+            placeholder={lichMissing ? "Find (needs Lich's map)" : thing && lens === 'find' ? 'Find something else…' : 'Find jadice, rats, a bank…'}
+            title={findTitle}
+            onMyMap={onMyMap}
+            recent={recentFinds}
+            onPick={pickFind}
+            onOpen={onFindOpen}
+            boundsRef={rootRef}
+          />
           {/* What is being looked for, as a chip beside the box; ✕ stops looking. */}
           {lens === 'find' && thing && (
             <span className="gx-pill" title={prefs.find?.startsWith('name:') || prefs.find?.startsWith('svc:')
-              ? `Every room with ${thing.name}, whatever kind of place (from the room card)` : `${CATEGORY_LABEL[thing.category]}: ${thingLabel(thing)}`}>
+              ? `Every room with ${thing.name}, in every town and every kind of place` : `${CATEGORY_LABEL[thing.category]}: ${thingLabel(thing)}`}>
               <span className="gx-pill-name">{thing.name}</span>
               <button className="gx-pill-x" onClick={() => patch({ find: null, lens: 'none' })} title="Stop looking for this" aria-label={`Stop looking for ${thing.name}`}>✕</button>
             </span>

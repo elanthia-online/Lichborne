@@ -1420,11 +1420,10 @@ export interface ExperienceProps {
   // Open the contact CARD (the same ContactPopover in-text name clicks use)
   // at the given screen position — contact figures in a scene are clickable.
   onOpenContact?: (contactId: string, x: number, y: number) => void
-  // v0.21.0 (B553): the rest of the game-text player menu's contact items, so
-  // a person works the same way in the Tableau as in text. All route through
-  // GameWindow's one contacts writer (commitContacts).
-  onEditContact?: (name: string) => void
-  onDeleteContact?: (name: string) => void
+  // v0.21.0 (B553): Add as a contact, as in the game-text player menu, so a
+  // person works the same way in the Tableau as in text. It routes through
+  // GameWindow's one contacts writer (commitContacts). Edit and Delete live on
+  // the contact card (v1.3.2).
   onAddContact?: (name: string, x: number, y: number) => void
   // Send a game command as if the user issued it (echoes + logs, pitfall #86) —
   // for user-initiated actions inside an Experience, e.g. clicking a creature to
@@ -1440,6 +1439,9 @@ export interface ExperienceProps {
    *  can't read directly), else the Guild set in Edit Profile. Null when
    *  unknown. The Tableau offers guild verbs from it (an empath's Touch). */
   guild?: string | null
+  /** v1.3.2: offer "Profile <name>" on a player (DragonRealms' PROFILE verb;
+   *  GemStone's not yet verified, so off there). */
+  canProfile?: boolean
   // v0.14.7: content layers the user toggled OFF via the window's ⚙ popover
   // (option-id → true; see ExperienceDef.options). Absent = show everything.
   hidden?: Record<string, boolean>

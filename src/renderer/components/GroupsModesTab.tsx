@@ -200,7 +200,7 @@ export default function GroupsModesTab() {
       {/* ── Groups panel ── */}
       <div className="gm-panel">
         <div className="gm-panel-header">
-          <span className="gm-panel-title">Groups</span>
+          <span className="ui-section-label gm-panel-title">Groups</span>
           <button type="button" className="gm-new-btn" onClick={() => confirmDiscard(groupDirty, createGroup)}>+ New group</button>
         </div>
         <div className="gm-list" role="listbox" aria-label="Groups" onKeyDown={ruleListKeyDown}>
@@ -228,7 +228,7 @@ export default function GroupsModesTab() {
         {groupDraft ? (
           <div className="gm-detail">
             <div className="gm-field">
-              <label className="gm-label">Name</label>
+              <label className="ui-section-label gm-label">Name</label>
               <input
                 ref={groupNameRef}
                 className="gm-input"
@@ -238,7 +238,7 @@ export default function GroupsModesTab() {
               />
             </div>
             <div className="gm-field">
-              <label className="gm-label">Color</label>
+              <label className="ui-section-label gm-label">Color</label>
               <ColorField
                 label="Group color"
                 value={groupDraft.color}
@@ -280,7 +280,7 @@ export default function GroupsModesTab() {
       {/* ── Modes panel ── */}
       <div className="gm-panel">
         <div className="gm-panel-header">
-          <span className="gm-panel-title">Modes</span>
+          <span className="ui-section-label gm-panel-title">Modes</span>
           <button type="button" className="gm-new-btn" onClick={() => confirmDiscard(modeDirty, createMode)}>+ New mode</button>
         </div>
         <div className="gm-list" role="listbox" aria-label="Modes" onKeyDown={ruleListKeyDown}>
@@ -313,7 +313,7 @@ export default function GroupsModesTab() {
         {modeDraft ? (
           <div className="gm-detail">
             <div className="gm-field">
-              <label className="gm-label">Name</label>
+              <label className="ui-section-label gm-label">Name</label>
               <input
                 ref={modeNameRef}
                 className="gm-input"
@@ -323,7 +323,7 @@ export default function GroupsModesTab() {
               />
             </div>
             <div className="gm-field">
-              <label className="gm-label">Hotkey</label>
+              <label className="ui-section-label gm-label">Hotkey</label>
               <KeyBindingField
                 value={modeDraft.hotkey ?? ''}
                 onChange={v => setModeDraft({ ...modeDraft, hotkey: v || undefined })}
@@ -331,7 +331,7 @@ export default function GroupsModesTab() {
             </div>
             {groups.length > 0 && (
               <div className="gm-field">
-                <label className="gm-label">Active groups</label>
+                <label className="ui-section-label gm-label">Active groups</label>
                 <div className="gm-group-toggles">
                   {groups.map(g => (
                     <label key={g.id} className="gm-group-toggle-row">

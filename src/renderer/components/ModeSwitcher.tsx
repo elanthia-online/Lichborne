@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useFocusMenuOnOpen, menuArrowKeys, returnFocus } from '../utils/menuFocus'
 import { useGroups } from './GroupsContext'
 import '../styles/mode-switcher.css'
 
@@ -45,11 +46,12 @@ export default function ModeSwitcher({ onManage }: Props) {
     function onKey(e: KeyboardEvent) {
       // preventDefault: a consumed Esc must not also reach useEscapeClose and
       // close a dialog underneath (B341).
-      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setOpen(false) }
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setOpen(false); returnFocus(btnRef) }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
+  useFocusMenuOnOpen(open, menuRef)   // B455
 
   function handleOpen() {
     const rect = btnRef.current?.getBoundingClientRect()
@@ -81,11 +83,13 @@ export default function ModeSwitcher({ onManage }: Props) {
       applyMode(modeId)
     }
     setOpen(false)
+    returnFocus(btnRef)
   }
 
   function handleClear() {
     clearMode()
     setOpen(false)
+    returnFocus(btnRef)
   }
 
   function handleManage() {
@@ -113,6 +117,7 @@ export default function ModeSwitcher({ onManage }: Props) {
         <div
           ref={menuRef}
           className="ms-menu"
+          onKeyDown={menuArrowKeys}
           style={{ top: pos.top, bottom: pos.bottom, left: pos.left, maxHeight: pos.maxHeight }}
         >
           {modes.length === 0 && (

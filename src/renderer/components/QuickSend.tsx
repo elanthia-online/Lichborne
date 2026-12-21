@@ -150,7 +150,7 @@ export default function QuickSend({ onClose, initialCommand = '' }: Props) {
 
         <div className="quick-send-body">
           <div className="quick-send-targets">
-            <div className="quick-send-targets-label">Send to</div>
+            <div className="ui-section-label quick-send-targets-label">Send to</div>
             {noConnected && <div className="quick-send-empty">No connected characters</div>}
 
             {/* Single connected character — it IS the target; no picker. */}

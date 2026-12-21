@@ -330,7 +330,7 @@ function ScriptsTab({ lichPath, session, onSendCommand }: { lichPath: string; se
         {showDiff && (
           <div className="ld-diff-overlay">
             <div className="ld-diff-header">
-              <span className="ld-diff-title">Overwrite script:</span>
+              <span className="ui-section-label ld-diff-title">Overwrite script:</span>
               <code className="ld-confirm-path">{selected ? scriptPath(selected) : ''}</code>
             </div>
             <div className="ld-diff-body">
@@ -774,7 +774,7 @@ function SettingsTab({ lichPath }: { lichPath: string }) {
       <div className="lp-body">
         {flags.length > 0 && (
           <>
-            <div className="ld-section-label">Feature flags</div>
+            <div className="ui-section-label ld-section-label">Feature flags</div>
             {flags.map(r => {
               const bare = r.name.replace('feature_flag:', '')
               const info = LICH_FLAG_INFO[bare]
@@ -795,7 +795,7 @@ function SettingsTab({ lichPath }: { lichPath: string }) {
         )}
         {other.length > 0 && (
           <>
-            <div className="ld-section-label">System settings</div>
+            <div className="ui-section-label ld-section-label">System settings</div>
             {other.map(r => (
               <div key={r.name} className="ld-setting-row">
                 <span className="ld-setting-name">{r.name}</span>
@@ -1477,7 +1477,7 @@ function ProfilesTab({ lichPath, session }: { lichPath: string; session: Session
         {showDiff && (
           <div className="ld-diff-overlay">
             <div className="ld-diff-header">
-              <span className="ld-diff-title">Overwrite file:</span>
+              <span className="ui-section-label ld-diff-title">Overwrite file:</span>
               <code className="ld-confirm-path">{fullFilePath}</code>
             </div>
             <div className="ld-diff-body">

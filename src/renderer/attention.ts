@@ -48,7 +48,7 @@ export const ATTENTION_DEFS: Record<AttentionFlag, AttentionDef> = {
   'health-low': { severity:  50, label: 'Hurt',        cls: 'low',         desc: 'Health is below the low threshold.' },
   webbed:       { severity:  45, label: 'Webbed',      cls: 'webbed',      desc: 'Webbed — movement is blocked.' },
   'spoken-to':  { severity:  40, label: 'Spoken to',   cls: 'spoken',      desc: 'Somebody addressed this character recently.' },
-  idle:         { severity:  30, label: 'Idle',        cls: 'idle',        desc: 'No game text has arrived for a while.' },
+  idle:         { severity:  30, label: 'Idle',        cls: 'idle',        desc: 'The game hasn\'t sent main-window text for a while (chat channels don\'t count).' },
   'mind-lock':  { severity:  20, label: 'Mind locked', cls: 'lock',        desc: 'One or more skills are saturated and can learn no more.' },
 }
 

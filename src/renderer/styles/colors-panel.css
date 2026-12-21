@@ -10,11 +10,6 @@
    structure, not headers (UX #5). */
 .clr-group-label {
   padding: 10px 12px 3px;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: var(--text-muted);
 }
 .clr-group-label:first-child { padding-top: 4px; }
 

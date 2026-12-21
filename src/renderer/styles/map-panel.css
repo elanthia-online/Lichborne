@@ -828,7 +828,7 @@
   border-top: 1px solid var(--map-border-subtle);
   border-bottom: 1px solid var(--map-border-subtle);
   color: var(--map-text-muted);
-  font-size: 11px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.917);
   line-height: 1.35;
 }
 
@@ -1174,13 +1174,13 @@
 }
 
 .map-location-unknown--needs-mapping .map-location-unknown-icon {
-  font-size: 13px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 1.083);
   color: var(--color-danger);
   font-weight: 700;
 }
 
 .map-location-unknown--needs-mapping .map-location-unknown-text {
-  font-size: 11px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.917);
   /* B325: toward the theme's text, not white — mixing toward white LIGHTENED
      the text on light themes (~2.5:1). */
   color: color-mix(in srgb, var(--color-danger) 70%, var(--text-primary));
@@ -1198,7 +1198,7 @@
 .map-location-unknown-tag {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   font-weight: 700;
   letter-spacing: 1.5px;
   padding: 2px 7px;
@@ -1214,20 +1214,20 @@
    toward the theme's text self-corrects contrast on dark and light alike
    (pitfall #63). */
 .map-location-unknown-icon {
-  font-size: 11px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.917);
   color: var(--color-danger);
   flex-shrink: 0;
 }
 
 .map-location-unknown-text {
-  font-size: 11px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.917);
   color: color-mix(in srgb, var(--color-danger) 70%, var(--text-primary));
   font-style: italic;
   flex-shrink: 0;
 }
 
 .map-location-unknown-room {
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   color: color-mix(in srgb, var(--color-danger) 35%, var(--text-secondary));
   min-width: 0;
   overflow: hidden;
@@ -1247,7 +1247,7 @@
 }
 
 .map-location-unknown-candidates-label {
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text-muted);
@@ -1258,7 +1258,7 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   padding: 1px 0;
   flex-wrap: wrap;
 }
@@ -1276,12 +1276,12 @@
 
 .map-location-unknown-candidate-zone {
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
 }
 
 .map-location-unknown-candidate-reason {
   color: var(--text-faint);
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   font-style: italic;
   margin-left: auto;
 }
@@ -1328,11 +1328,11 @@
 /* B326: was a baked near-black veil + #e06060 — the same dark-only literal the
    .map-overlay comment above describes. Tinted from the theme instead. */
 .map-overlay--error { background: color-mix(in srgb, var(--map-bg) 85%, var(--color-danger)); }
-.map-overlay--error span { color: var(--color-danger); font-size: 12px; }
+.map-overlay--error span { color: var(--color-danger); font-size: calc(var(--panel-font-size, var(--game-font-size)) * 1); }
 
 .map-loading {
   color: var(--map-select-color);
-  font-size: 12px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 1);
   animation: map-blink 1.2s ease-in-out infinite;
 }
 
@@ -1753,12 +1753,13 @@
   border-radius: var(--radius-sm);
   padding: 6px 9px;
   box-shadow: var(--popover-shadow);
-  min-width: 130px;
-  max-width: 240px;
+  /* In em, so the box grows with the text (B457): 130px / 240px at 12px. */
+  min-width: 10.8em;
+  max-width: 20em;
 }
 
 .map-tooltip-id {
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   color: var(--map-text-muted);
   font-family: var(--code-font-family);
   margin-bottom: 2px;
@@ -1834,7 +1835,7 @@
 }
 
 .map-tooltip-reach-label {
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text-muted);
@@ -1849,13 +1850,13 @@
 }
 
 .map-tooltip-reach-anchor-name {
-  font-size: 11px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.917);
   font-weight: 600;
   color: var(--accent);
 }
 
 .map-tooltip-reach-anchor-id {
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   font-family: var(--code-font-family);
   color: var(--map-text-muted);
 }
@@ -1864,7 +1865,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
 }
 
 .map-tooltip-reach-moves-label {
@@ -1888,7 +1889,7 @@
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.75);
   letter-spacing: 0.5px;
   text-transform: uppercase;
   padding: 1px 6px;
@@ -1902,20 +1903,20 @@
 }
 
 .map-tooltip-reach--none {
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   font-style: italic;
   color: var(--text-faint);
 }
 
 .map-tooltip-name {
-  font-size: 12px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 1);
   font-weight: bold;
   color: var(--map-text);
   margin-bottom: 1px;
 }
 
 .map-tooltip-zone {
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   color: var(--map-text-muted);
   font-style: italic;
   margin-bottom: 4px;
@@ -1925,7 +1926,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   color: var(--map-select-color);
   margin-bottom: 2px;
 }
@@ -1939,7 +1940,7 @@
 }
 
 .map-tooltip-note {
-  font-size: 10px;
+  font-size: calc(var(--panel-font-size, var(--game-font-size)) * 0.833);
   color: var(--map-text-muted);
   font-style: italic;
   border-top: 1px solid var(--map-border-subtle);

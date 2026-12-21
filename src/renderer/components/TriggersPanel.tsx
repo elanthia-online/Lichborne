@@ -239,7 +239,7 @@ function VarInputRow({ label, value, onChange, placeholder }: VarInputProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   return (
     <div className="trg-action-row">
-      <label className="trg-label">{label}</label>
+      <label className="ui-section-label trg-label">{label}</label>
       <input
         ref={inputRef}
         className="trg-input"
@@ -296,7 +296,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               placeholder="e.g. get herb"
             />
             <div className="trg-action-row" title="Wait this long before sending. 1000 ms = 1 second. 0 = right away.">
-              <label className="trg-label">Delay</label>
+              <label className="ui-section-label trg-label">Delay</label>
               <NumberField
                 className="trg-input trg-cooldown-input" live
                 min={0} max={30000} step={100}
@@ -306,7 +306,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               <span className="trg-delay-unit">ms</span>
             </div>
             <div className="trg-action-row">
-              <label className="trg-label">Roundtime</label>
+              <label className="ui-section-label trg-label">Roundtime</label>
               <label
                 className="trg-checkbox-label"
                 title={
@@ -337,7 +337,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               placeholder="Message to echo…"
             />
             <div className="trg-action-row">
-              <label className="trg-label">Show in</label>
+              <label className="ui-section-label trg-label">Show in</label>
               <select
                 className="trg-select"
                 value={action.echoStream || 'log'}
@@ -355,7 +355,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
                 It is painted as the echoed line's LINE LAYER, which is why
                 there is no second painter — see `lineLayerFromHint`. */}
             <div className="trg-action-row">
-              <label className="trg-label">Color</label>
+              <label className="ui-section-label trg-label">Color</label>
               {/* F115: ColorField. The text box still takes a $variable (the
                   engine resolves it when the trigger fires). */}
               <ColorField
@@ -368,7 +368,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               />
             </div>
             <div className="trg-action-row">
-              <label className="trg-label">Background</label>
+              <label className="ui-section-label trg-label">Background</label>
               <ColorField
                 label="Echo background"
                 value={action.echoBgColor ?? 'transparent'}
@@ -378,7 +378,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               />
             </div>
             <div className="trg-action-row">
-              <label className="trg-label">Bold</label>
+              <label className="ui-section-label trg-label">Bold</label>
               <label className="trg-checkbox-label">
                 <input
                   type="checkbox"
@@ -390,7 +390,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               </label>
             </div>
             <div className="trg-action-row">
-              <label className="trg-label">Effect</label>
+              <label className="ui-section-label trg-label">Effect</label>
               <select
                 className="trg-select"
                 value={action.echoEffect ?? 'none'}
@@ -408,13 +408,13 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
                 {/* A spacer, not a label: it reserves the label column so the
                     note lines up under the controls. An empty <label> would be
                     a label associated with nothing. */}
-                <span className="trg-label" aria-hidden="true" />
+                <span className="ui-section-label trg-label" aria-hidden="true" />
                 <div className="ui-hint">{effectColorNote(action.echoEffect)}</div>
               </div>
             )}
             {FX_USES_COLOR.has(action.echoEffect ?? 'none') && (
               <div className="trg-action-row">
-                <label className="trg-label">Effect color</label>
+                <label className="ui-section-label trg-label">Effect color</label>
                 <ColorField
                   label="Echo effect color"
                   value={action.echoGlowColor ?? ''}
@@ -425,7 +425,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               </div>
             )}
             <div className="trg-action-row">
-              <label className="trg-label">Preview</label>
+              <label className="ui-section-label trg-label">Preview</label>
               <EchoPreview action={action} />
             </div>
           </>
@@ -490,7 +490,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               placeholder="$line"
             />
             <div className="trg-action-row">
-              <label className="trg-label">Style</label>
+              <label className="ui-section-label trg-label">Style</label>
               <select
                 className="trg-select"
                 value={action.toastKind ?? 'info'}
@@ -513,7 +513,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
         {action.type === 'sound' && (
           <>
             <div className="trg-action-row">
-              <label className="trg-label">Preset</label>
+              <label className="ui-section-label trg-label">Preset</label>
               <div className="trg-sound-pills">
                 {(['chime', 'alert', 'alarm', 'ping'] as const).map(s => (
                   <button
@@ -529,7 +529,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
               </div>
             </div>
             <div className="trg-action-row">
-              <label className="trg-label">WAV file</label>
+              <label className="ui-section-label trg-label">WAV file</label>
               <div className="trg-sound-file-row">
                 <input
                   className="trg-input trg-input--sound"
@@ -571,7 +571,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
         {action.type === 'webhook' && (
           <>
             <div className="trg-action-row">
-              <label className="trg-label">URL</label>
+              <label className="ui-section-label trg-label">URL</label>
               <input
                 className="trg-input"
                 value={action.webhookUrl ?? ''}
@@ -594,7 +594,7 @@ function ActionCard({ action, canRemove, onChange, onRemove }: ActionCardProps) 
         {action.type === 'variable' && (
           <>
             <div className="trg-action-row">
-              <label className="trg-label">Name</label>
+              <label className="ui-section-label trg-label">Name</label>
               <input
                 className="trg-input"
                 value={action.varName ?? ''}
@@ -971,7 +971,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
             </div>
             <div className="trg-list" role="listbox" aria-label="Triggers" onKeyDown={ruleListKeyDown}>
               {rules.length === 0 && !isPendingNew && (
-                <div className="trg-empty">No triggers yet.<br />Right-click game text, or use + New trigger.</div>
+                <div className="ui-empty">No triggers yet.<br />Right-click game text, or use + New trigger.</div>
               )}
               {(search ? rules.filter(r => (r.name + ' ' + r.pattern).toLowerCase().includes(search.toLowerCase())) : rules).map(r => {
                 const label = r.name || r.pattern || r.watchVariable
@@ -1032,12 +1032,12 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                   {/* ── WHEN ── */}
                   <div className="trg-section">
                     <div className="trg-section-header">
-                      <span className="trg-section-title">When</span>
+                      <span className="ui-section-label trg-section-title">When</span>
                       <div className="trg-section-line" />
                     </div>
 
                     <div className="trg-field">
-                      <label className="trg-label">Label</label>
+                      <label className="ui-section-label trg-label">Label</label>
                       <input
                         ref={nameInputRef}
                         className="trg-input"
@@ -1049,7 +1049,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
 
                     {!hideGroups && (
                     <div className="trg-field">
-                      <label className="trg-label">Groups</label>
+                      <label className="ui-section-label trg-label">Groups</label>
                       <div className="grp-row">
                         <button
                           type="button"
@@ -1070,7 +1070,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                         to the other store (incl. any unsaved draft edits). */}
                     {onMoveScope && (
                     <div className="trg-field">
-                      <label className="trg-label">Applies to</label>
+                      <label className="ui-section-label trg-label">Applies to</label>
                       <div className="rule-scope-row">
                         {/* A move SAVES the draft into the other list, so it
                             must pass the same checks Save does — otherwise a
@@ -1100,7 +1100,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                     )}
 
                     <div className="trg-field">
-                      <label className="trg-label">Fires on</label>
+                      <label className="ui-section-label trg-label">Fires on</label>
                       <div className="trg-mode-toggle">
                         {(['text', 'variable'] as const).map(tt => (
                           <button
@@ -1118,7 +1118,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
 
                     {(draft.triggerType ?? 'text') === 'text' ? (
                     <div className="trg-field">
-                      <label className="trg-label">Pattern</label>
+                      <label className="ui-section-label trg-label">Pattern</label>
                       <div className="trg-pattern-row">
                         <input
                           className={`trg-input trg-input--pattern${draft.mode === 'regex' && draft.pattern && !isValidTriggerRegex(draft.pattern) ? ' trg-input--error' : ''}`}
@@ -1161,7 +1161,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                     </div>
                     ) : (
                     <div className="trg-field">
-                      <label className="trg-label">Watch variable</label>
+                      <label className="ui-section-label trg-label">Watch variable</label>
                       <input
                         className="trg-input"
                         list={watchListId}
@@ -1183,7 +1183,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
 
                     <div className="trg-meta-row">
                       <div className="trg-field">
-                        <label className="trg-label">Watch stream</label>
+                        <label className="ui-section-label trg-label">Watch stream</label>
                         <select
                           className="trg-select"
                           value={draft.watchStream}
@@ -1200,7 +1200,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                       </div>
 
                       <div className="trg-field">
-                        <label className="trg-label">Cooldown</label>
+                        <label className="ui-section-label trg-label">Cooldown</label>
                         <div className="trg-cooldown-row">
                           <NumberField
                             title="After firing, ignore further matches for this many seconds. 0 = no cooldown."
@@ -1225,7 +1225,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
 
                     {/* State gates */}
                     <div className="trg-field">
-                      <label className="trg-label">Conditions</label>
+                      <label className="ui-section-label trg-label">Conditions</label>
                       <div className="trg-gates-list">
                         {draft.gates.map((g, idx) => (
                           <Fragment key={g.id}>
@@ -1268,7 +1268,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                   {/* ── THEN ── */}
                   <div className="trg-section">
                     <div className="trg-section-header">
-                      <span className="trg-section-title">Then</span>
+                      <span className="ui-section-label trg-section-title">Then</span>
                       <div className="trg-section-line" />
                     </div>
                     <div className="trg-section-hint">
@@ -1295,7 +1295,7 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
                   {/* ── TEST ── */}
                   <div className="trg-section">
                     <div className="trg-section-header">
-                      <span className="trg-section-title">Test</span>
+                      <span className="ui-section-label trg-section-title">Test</span>
                       <div className="trg-section-line" />
                     </div>
 

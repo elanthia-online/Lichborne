@@ -216,7 +216,7 @@ export default function LichSetupFields({ adv, setAdv, disabled = false, alwaysS
     }
     statusEl = (
       <div className={`lich-discovery-status lich-discovery-status--${type}`}>
-        <span className="lich-discovery-icon">{type === 'ok' ? '✓' : type === 'warn' ? '⚠' : '✕'}</span>
+        <span className="lich-discovery-icon">{type === 'ok' ? '✓' : type === 'warn' ? '⚠' : '✗'}</span>
         <span>
           {msg}
           {type !== 'ok' && (
@@ -291,7 +291,7 @@ export default function LichSetupFields({ adv, setAdv, disabled = false, alwaysS
             }}
           >Browse…</button>
           {rubyOk === true  && <span className="path-status-icon path-status-icon--valid">✓</span>}
-          {rubyOk === false && <span className="path-status-icon path-status-icon--invalid">✕</span>}
+          {rubyOk === false && <span className="path-status-icon path-status-icon--invalid">✗</span>}
         </div>
       </label>
       <label>
@@ -313,7 +313,7 @@ export default function LichSetupFields({ adv, setAdv, disabled = false, alwaysS
             }}
           >Browse…</button>
           {lichOk === true  && <span className="path-status-icon path-status-icon--valid">✓</span>}
-          {lichOk === false && <span className="path-status-icon path-status-icon--invalid">✕</span>}
+          {lichOk === false && <span className="path-status-icon path-status-icon--invalid">✗</span>}
         </div>
       </label>
       {kindProblem && (

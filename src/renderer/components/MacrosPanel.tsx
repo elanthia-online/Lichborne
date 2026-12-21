@@ -510,7 +510,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                   <div className="ma-form" onKeyDown={enterToSave(saveAlias)}>
 
                     <div className="ma-section">
-                      <label className="ma-section-label">Label</label>
+                      <label className="ui-section-label ma-section-label">Label</label>
                       <input
                         ref={nameInputRef}
                         className="ma-input"
@@ -522,7 +522,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
 
                     {!hideGroups && (
                     <div className="ma-section">
-                      <label className="ma-section-label">Groups</label>
+                      <label className="ui-section-label ma-section-label">Groups</label>
                       <div className="grp-row">
                         <button
                           type="button"
@@ -543,7 +543,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                         to the other store (incl. any unsaved draft edits). */}
                     {onMoveScope && (
                     <div className="ma-section">
-                      <label className="ma-section-label">Applies to</label>
+                      <label className="ui-section-label ma-section-label">Applies to</label>
                       <div className="rule-scope-row">
                         <button
                           type="button"
@@ -570,7 +570,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     )}
 
                     <div className="ma-section">
-                      <label className="ma-section-label">When I type</label>
+                      <label className="ui-section-label ma-section-label">When I type</label>
                       <div className="ma-input-row">
                         <input
                           className="ma-input ma-input--flex ma-input--code"
@@ -594,7 +594,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     </div>
 
                     <div className="ma-section ma-section--grow">
-                      <label className="ma-section-label">Send these commands</label>
+                      <label className="ui-section-label ma-section-label">Send these commands</label>
                       <CommandList
                         commands={aliasDraft.commands}
                         onChange={commands => setAliasDraft({ ...aliasDraft, commands })}
@@ -603,7 +603,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     </div>
 
                     <div className="ma-section">
-                      <label className="ma-section-label">Settings</label>
+                      <label className="ui-section-label ma-section-label">Settings</label>
                       <div className="ma-settings-row">
                         <div className="ma-delay-row">
                           <span className="ma-settings-label">Delay between commands</span>
@@ -732,7 +732,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                   <div className="ma-form" onKeyDown={enterToSave(saveMacro)}>
 
                     <div className="ma-section">
-                      <label className="ma-section-label">Label</label>
+                      <label className="ui-section-label ma-section-label">Label</label>
                       <input
                         ref={nameInputRef}
                         className="ma-input"
@@ -744,7 +744,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
 
                     {!hideGroups && (
                     <div className="ma-section">
-                      <label className="ma-section-label">Groups</label>
+                      <label className="ui-section-label ma-section-label">Groups</label>
                       <div className="grp-row">
                         <button
                           type="button"
@@ -765,7 +765,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                         to the other store (incl. any unsaved draft edits). */}
                     {onMoveScope && (
                     <div className="ma-section">
-                      <label className="ma-section-label">Applies to</label>
+                      <label className="ui-section-label ma-section-label">Applies to</label>
                       <div className="rule-scope-row">
                         <button
                           type="button"
@@ -792,7 +792,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     )}
 
                     <div className="ma-section">
-                      <label className="ma-section-label">Key binding</label>
+                      <label className="ui-section-label ma-section-label">Key binding</label>
                       <KeyBindingField
                         value={macroDraft.key}
                         onChange={key => setMacroDraft({ ...macroDraft, key })}
@@ -803,7 +803,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     </div>
 
                     <div className="ma-section ma-section--grow">
-                      <label className="ma-section-label">Send these commands</label>
+                      <label className="ui-section-label ma-section-label">Send these commands</label>
                       <CommandList
                         commands={macroDraft.commands}
                         onChange={commands => setMacroDraft({ ...macroDraft, commands })}
@@ -813,7 +813,7 @@ export default function MacrosPanel({ onSaved, initialTab, openAliasId, openMacr
                     </div>
 
                     <div className="ma-section">
-                      <label className="ma-section-label">Settings</label>
+                      <label className="ui-section-label ma-section-label">Settings</label>
                       <div className="ma-delay-row">
                         <span className="ma-settings-label">Delay between commands</span>
                         <NumberField

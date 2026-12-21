@@ -467,3 +467,267 @@ export function withAliases(atlas: Atlas, entries: readonly { name: string; lich
   // and the room card (which reads inRoom) has its own Genie aliases row.
   return { things: [...atlas.things, ...added], byId, inRoom: atlas.inRoom, fromFiles: atlas.fromFiles }
 }
+
+// ── Find, grouped and forgiving (v1.3.2) ──────────────────────────────────────
+// What the Find box lists. Measured on Sekmeht's maps (tmp-graph-map/findperf*):
+// "gemshop" filled all 14 rows with one name (18 towns have one), 104 names
+// covered 932 of the 1,640 dr-scripts entries, 417 of the 1,267 Lich tags shared
+// a name with an entry (339 of them marking only rooms that entry already
+// lists), "jadise" found nothing, and every keystroke re-normalised every name
+// (~1.5 ms, two thirds of the search).
+//
+// So: ONE index per atlas object (`findIndex`, a WeakMap), shared by every
+// character's Find box, since the atlas itself is shared world data. In it:
+//   - one row per NAME for dr-scripts entries ("Gemshop · 18 towns"), keyed
+//     `name:<key>` so picking it lights what the room card's links light
+//     (resolveFind). Typing a town as well ("gemshop crossing") narrows it back
+//     to that town's own row;
+//   - a Lich tag that shares a name with such a row AND marks only rooms the
+//     row already has is left out: picking the row lights the same rooms. A tag
+//     that marks anything more stays, labelled Lich tag, as before;
+//   - Genie aliases stay their own rows;
+//   - names folded to singular ("wolves" finds "wolf", "rat" finds "rats"),
+//     a short list of other words players use (FIND_SYNONYMS), and, only when
+//     nothing matches, one near spelling ("jadise" → "jadice").
+// Rooms on the map you are on rank first ("your map first"): worked out only
+// for the best candidates, never with a route search, so it costs the same
+// with one character or ten.
+
+/** Other words players search with, per word typed (Sekmeht approves each). */
+export const FIND_SYNONYMS: Record<string, string[]> = {
+  bank:   ['deposit'],
+  healer: ['empath'],
+}
+
+/** A word folded to its singular, roughly ("wolves" → "wolf", "berries" →
+ *  "berry", "rats" → "rat"). Both sides are folded the same way, so a rough
+ *  rule is enough; short words are left alone. */
+export function foldWord(w: string): string {
+  if (w.length < 4) return w
+  if (w.endsWith('ies')) return w.slice(0, -3) + 'y'
+  if (w.endsWith('ves')) return w.slice(0, -3) + 'f'
+  if (/(?:s|x|z|ch|sh)es$/.test(w)) return w.slice(0, -2)
+  if (w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1)
+  return w
+}
+const foldAll = (s: string) => s.split(' ').map(foldWord).join(' ')
+
+export interface FindRow {
+  /** What to store as the find: an entry's id, or `name:<key>` for a group. */
+  key:      string
+  name:     string
+  category: ThingCategory
+  /** "Crossing · appraiser", or "18 towns" for a group. */
+  detail:   string
+  rooms:    number
+  /** A group's entries, for opening it to pick one town. One entry: empty. */
+  members:  Thing[]
+}
+
+interface IndexEntry {
+  row:      FindRow
+  nameKey:  string
+  hay:      string
+  foldHay:  string
+  rank:     number
+  /** Every Lich room the row lights, for "your map first". */
+  roomList: number[]
+  /** A group's entries' own haystacks (name, town, note, kind), for narrowing. */
+  memberHay?: { hay: string; foldHay: string }[]
+}
+
+interface FindIndex { entries: IndexEntry[]; vocab: string[] }
+const indexCache = new WeakMap<Atlas, FindIndex>()
+
+const placeWord = (n: number, towns: number) => towns === n ? `${n} towns` : `${n} places`
+
+/** The shared index for an atlas (built once per atlas object). */
+export function findIndex(atlas: Atlas): FindIndex {
+  const hit = indexCache.get(atlas)
+  if (hit) return hit
+  const byName = new Map<string, Thing[]>()
+  for (const t of atlas.things) {
+    if (t.category === 'tag' || t.category === 'alias') continue
+    const k = thingKey(t.name)
+    const l = byName.get(k)
+    if (l) l.push(t); else byName.set(k, [t])
+  }
+  const groupRooms = new Map<string, Set<number>>()
+  for (const [k, l] of byName) {
+    const s = new Set<number>()
+    for (const t of l) for (const r of t.rooms) s.add(r)
+    groupRooms.set(k, s)
+  }
+  const entries: IndexEntry[] = []
+  const vocab = new Set<string>()
+  const add = (row: FindRow, hayParts: string[], rank: number, roomList: number[]) => {
+    const nameKey = thingKey(row.name)
+    const hay = hayParts.map(thingKey).filter(Boolean).join(' ')
+    for (const w of nameKey.split(' ')) if (w.length >= 4) vocab.add(w)
+    entries.push({ row, nameKey, hay, foldHay: foldAll(hay), rank, roomList })
+  }
+  const one = (t: Thing): FindRow => ({ key: t.id, name: t.name, category: t.category, detail: [t.town, t.note].filter(Boolean).join(' · '), rooms: t.rooms.length, members: [] })
+  for (const [k, l] of byName) {
+    const label = (t: Thing) => CATEGORY_LABEL[t.category]
+    if (l.length === 1) {
+      const t = l[0]
+      add(one(t), [t.name, t.town ?? '', label(t)], CATEGORY_RANK[t.category], t.rooms)
+      continue
+    }
+    const towns = new Set(l.map(t => t.town).filter(Boolean)).size
+    const rooms = groupRooms.get(k)!
+    const best = l[0] // atlas.things is in category order, so the first ranks best
+    add({ key: `name:${k}`, name: best.name, category: best.category, detail: placeWord(l.length, towns), rooms: rooms.size, members: l },
+      [best.name, ...l.map(t => t.town ?? ''), ...new Set(l.map(label))], CATEGORY_RANK[best.category], [...rooms])
+    entries[entries.length - 1].memberHay = l.map(t => {
+      const hay = [t.name, t.town ?? '', t.note ?? '', label(t)].map(thingKey).filter(Boolean).join(' ')
+      return { hay, foldHay: foldAll(hay) }
+    })
+  }
+  for (const t of atlas.things) {
+    if (t.category !== 'tag' && t.category !== 'alias') continue
+    if (t.category === 'tag') {
+      const g = groupRooms.get(thingKey(t.name))
+      if (g && t.rooms.every(r => g.has(r))) continue // the entry's row lights the same rooms
+    }
+    add(one(t), [t.name, CATEGORY_LABEL[t.category]], CATEGORY_RANK[t.category], t.rooms)
+  }
+  const idx = { entries, vocab: [...vocab] }
+  indexCache.set(atlas, idx)
+  return idx
+}
+
+/** A typed word, worked out once per search: as typed, folded, other words for it. */
+interface QWord { w: string; f: string; syn?: string[] }
+const qword = (w: string): QWord => { const f = foldWord(w); return { w, f, syn: FIND_SYNONYMS[f] ?? FIND_SYNONYMS[w] } }
+
+/** Whether one typed word is in a haystack: as typed, folded, or as another word for it. */
+function wordIn(q: QWord, hay: string, foldHay: string): boolean {
+  return hay.includes(q.w) || foldHay.includes(q.f) || !!q.syn?.some(s => hay.includes(s))
+}
+
+/** Edit distance at most one (one letter changed, added, dropped, or two swapped). */
+function nearOne(a: string, b: string): boolean {
+  if (a === b) return true
+  const la = a.length, lb = b.length
+  if (Math.abs(la - lb) > 1) return false
+  let i = 0
+  while (i < la && i < lb && a[i] === b[i]) i++
+  if (la === lb) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1)
+}
+
+export interface FindResult {
+  rows: FindRow[]
+  /** Set when nothing matched as typed and a near spelling did: what was searched. */
+  didYouMean?: string
+}
+
+/** How far down the text ranking "your map first" is checked: enough for a
+ *  full list and its ties, few enough that a forage group's thousands of rooms
+ *  are never walked for every match. */
+const MY_MAP_POOL = 40
+const MY_MAP_BONUS = 15
+
+/** Find's list. `onMyMap(rooms)` says whether a row has a room on the map you
+ *  are on; it is asked only of the best few candidates. */
+export function findRows(atlas: Atlas, query: string, opts: { limit?: number; onMyMap?: (rooms: number[]) => boolean } = {}): FindResult {
+  const q = thingKey(query)
+  if (!q) return { rows: [] }
+  const rows = rankRows(findIndex(atlas), q, opts)
+  if (rows.length) return { rows }
+  // Nothing as typed: try each long word's nearest spelling in the names.
+  const idx = findIndex(atlas)
+  let changed = false
+  const fixed = q.split(' ').map(w => {
+    if (w.length < 4 || idx.vocab.some(v => v.includes(w))) return w
+    const near = idx.vocab.find(v => nearOne(w, v))
+    if (near) { changed = true; return near }
+    return w
+  }).join(' ')
+  if (!changed) return { rows: [] }
+  const again = rankRows(idx, fixed, opts)
+  return again.length ? { rows: again, didYouMean: fixed } : { rows: [] }
+}
+
+function rankRows(idx: FindIndex, q: string, opts: { limit?: number; onMyMap?: (rooms: number[]) => boolean }): FindRow[] {
+  const limit = opts.limit ?? 14
+  const words = q.split(' ')
+  const qs = words.map(qword)
+  const first = qs[0]
+  const scored: { s: number; e: IndexEntry; row: FindRow; k: string }[] = []
+  for (const e of idx.entries) {
+    if (!qs.every(x => wordIn(x, e.hay, e.foldHay))) continue
+    const name = e.nameKey
+    let s: number
+    if (name === q) s = 100
+    else if (name.startsWith(q)) s = 80
+    else if (name.split(' ').some(w => w.startsWith(first.w) || foldWord(w).startsWith(first.f))) s = 60
+    else if (name.includes(q)) s = 40
+    else s = 20
+    s -= e.rank
+    s += Math.min(4, Math.log10(e.row.rooms + 1))
+    let row = e.row
+    // A town typed as well narrows a group to the entries that match it.
+    // Only worth checking when some typed word isn't in the group's NAME
+    // (typing just "gemshop" can't narrow it).
+    if (e.memberHay && !qs.every(x => e.nameKey.includes(x.w))) {
+      const fit = row.members.filter((_, i) => qs.every(x => wordIn(x, e.memberHay![i].hay, e.memberHay![i].foldHay)))
+      if (fit.length === 1) {
+        const t = fit[0]
+        row = { key: t.id, name: t.name, category: t.category, detail: [t.town, t.note].filter(Boolean).join(' · '), rooms: t.rooms.length, members: [] }
+      }
+    }
+    scored.push({ s, e, row, k: row === e.row ? e.nameKey : thingKey(row.name) })
+  }
+  // Names compared by their keys, worked out once: a one-letter search sorts
+  // hundreds of rows, and normalising both names per comparison cost ~3 ms.
+  const byText = (a: { s: number; row: FindRow; k: string }, b: { s: number; row: FindRow; k: string }) =>
+    b.s - a.s || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) || (a.row.detail < b.row.detail ? -1 : a.row.detail > b.row.detail ? 1 : 0)
+  scored.sort(byText)
+  if (opts.onMyMap) {
+    const pool = scored.slice(0, MY_MAP_POOL)
+    for (const x of pool) {
+      // A group narrowed to one town's entry checks that entry's rooms only.
+      const rooms = x.row === x.e.row ? x.e.roomList : x.e.row.members.find(t => t.id === x.row.key)?.rooms ?? x.e.roomList
+      if (opts.onMyMap(rooms)) x.s += MY_MAP_BONUS
+    }
+    pool.sort(byText)
+    scored.splice(0, pool.length, ...pool)
+  }
+  return scored.slice(0, limit).map(x => x.row)
+}
+
+/** A group's entries for its open list: the ones on your map first, then by town. */
+export function groupMembersOrdered(members: readonly Thing[], onMyMap?: (rooms: number[]) => boolean): Thing[] {
+  const mine = (t: Thing) => (onMyMap?.(t.rooms) ? 0 : 1)
+  return [...members].sort((a, b) => mine(a) - mine(b) || (a.town ?? '').localeCompare(b.town ?? '') || (a.note ?? '').localeCompare(b.note ?? ''))
+}
+
+/** Where the typed words fall in a name, for bolding them: [start, end) pairs. */
+export function matchSpans(name: string, query: string): [number, number][] {
+  const lower = name.toLowerCase().replace(/_/g, ' ')
+  const out: [number, number][] = []
+  for (const w of thingKey(query).split(' ')) {
+    if (!w) continue
+    const i = lower.indexOf(w)
+    if (i >= 0) { out.push([i, i + w.length]); continue }
+    // Matched only once folded ("wolf" typed, "wolves" shown, or the other way
+    // round): bold the whole word of the name that matched.
+    const f = foldWord(w)
+    const re = /[^ ]+/g
+    for (let m; (m = re.exec(lower));) {
+      if (foldWord(m[0]).startsWith(f) || m[0].startsWith(f)) { out.push([m.index, m.index + m[0].length]); break }
+    }
+  }
+  out.sort((a, b) => a[0] - b[0])
+  const merged: [number, number][] = []
+  for (const s of out) {
+    const last = merged[merged.length - 1]
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]); else merged.push([s[0], s[1]])
+  }
+  return merged
+}

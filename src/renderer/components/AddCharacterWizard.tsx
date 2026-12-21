@@ -634,13 +634,13 @@ export default function AddCharacterWizard({ onCompleted, onCancel, onOpenLichSe
                 </p>
               )}
 
-              <div className="wiz-section-label">Game</div>
+              <div className="ui-section-label wiz-section-label">Game</div>
               {/* Grouped by game (DESIGN §56.7.2); within a group the shard
                   is named without the game's name, which the group carries. */}
               <div className="wiz-game-groups">
                 {GAME_GROUPS.map(grp => (
                   <div key={grp.family} className="wiz-game-group" role="radiogroup" aria-label={grp.label}>
-                    <div className="wiz-game-group-label">{grp.label}</div>
+                    <div className="ui-section-label wiz-game-group-label">{grp.label}</div>
                     <div className="wiz-game-list">
                       {GAMES.filter(g => g.family === grp.family && !(g.code in TEST_SHARDS)).map(g => (
                         <label key={g.code} className={`wiz-game${game === g.code ? ' wiz-game--active' : ''}`} title={g.name}>
@@ -661,7 +661,7 @@ export default function AddCharacterWizard({ onCompleted, onCancel, onOpenLichSe
 
           {step === 2 && (
             <>
-              <div className="wiz-section-label">
+              <div className="ui-section-label wiz-section-label">
                 Found {discovered.length} character{discovered.length === 1 ? '' : 's'} on {account} ({game})
               </div>
               {newCount > 0 && (
@@ -710,7 +710,7 @@ export default function AddCharacterWizard({ onCompleted, onCancel, onOpenLichSe
               )}
               {leftBehind.length > 0 && (
                 <>
-                  <div className="wiz-section-label wiz-section-label--gap">
+                  <div className="ui-section-label wiz-section-label wiz-section-label--gap">
                     No longer on {account} ({game})
                   </div>
                   <p className="wiz-hint">
@@ -817,11 +817,11 @@ export default function AddCharacterWizard({ onCompleted, onCancel, onOpenLichSe
                 </div>
               </div>
               <div className="launcher-dialog-foot">
-                <button className="launcher-connecting-cancel" onClick={cancelConflict} disabled={conflictBusy}>
+                <button className="ui-btn" onClick={cancelConflict} disabled={conflictBusy}>
                   Cancel
                 </button>
                 <button
-                  className="launcher-connecting-cancel launcher-connecting-cancel--primary"
+                  className="ui-btn ui-btn--primary"
                   onClick={continueWithDisconnect}
                   disabled={conflictBusy}
                 >

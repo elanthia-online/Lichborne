@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useFocusMenuOnOpen, menuArrowKeys, returnFocus } from '../utils/menuFocus'
 import { useGroups } from './GroupsContext'
 
 interface Props {
@@ -38,7 +39,7 @@ export default function GroupPicker({ groupIds, onChange }: Props) {
     // Esc closes the menu and stops there. preventDefault tells the dialog's
     // Esc handler (useEscapeClose) the key was used, so the dialog stays open.
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { e.preventDefault(); setOpen(false) }
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); returnFocus(btnRef) }
     }
     document.addEventListener('mousedown', onOutside)
     document.addEventListener('keydown', onKey)
@@ -47,6 +48,7 @@ export default function GroupPicker({ groupIds, onChange }: Props) {
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+  useFocusMenuOnOpen(open, menuRef)   // B455
 
   // B331 (pitfall #109): the menu's length is the user's group count, and it
   // used to open DOWN with no clamp, so a low button or a long list ran off the
@@ -99,6 +101,7 @@ export default function GroupPicker({ groupIds, onChange }: Props) {
         <div
           ref={menuRef}
           className="ui-menu gp-menu"
+          onKeyDown={menuArrowKeys}
           style={{ top: pos.top, bottom: pos.bottom, left: pos.left, maxHeight: pos.maxHeight }}
         >
           {groups.length === 0 && (
@@ -107,7 +110,7 @@ export default function GroupPicker({ groupIds, onChange }: Props) {
           {assigned.length > 0 && (
             <>
               {assigned.map(g => (
-                <button key={g.id} className="ui-menu-item gp-menu-item gp-menu-item--assigned" type="button" onClick={() => { toggle(g.id); setOpen(false) }}>
+                <button key={g.id} className="ui-menu-item gp-menu-item gp-menu-item--assigned" type="button" onClick={() => { toggle(g.id); setOpen(false); returnFocus(btnRef) }}>
                   <span className="gp-menu-dot" style={{ background: g.color }} />
                   {g.name}
                   <span className="gp-menu-check">✓</span>
@@ -117,7 +120,7 @@ export default function GroupPicker({ groupIds, onChange }: Props) {
             </>
           )}
           {available.map(g => (
-            <button key={g.id} className="ui-menu-item gp-menu-item" type="button" onClick={() => { toggle(g.id); setOpen(false) }}>
+            <button key={g.id} className="ui-menu-item gp-menu-item" type="button" onClick={() => { toggle(g.id); setOpen(false); returnFocus(btnRef) }}>
               <span className="gp-menu-dot" style={{ background: g.color }} />
               {g.name}
             </button>

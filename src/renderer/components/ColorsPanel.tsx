@@ -178,7 +178,7 @@ export default function ColorsPanel() {
     const list = uses.get(id) ?? []
     return (
       <div className="hp-field">
-        <label className="hp-label">Used by</label>
+        <label className="ui-section-label hp-label">Used by</label>
         {list.length === 0 ? (
           <div className="ui-hint">
             Nothing here uses {what} yet. Pick it in any color field: highlights, trigger echoes, contact templates or groups.
@@ -205,7 +205,7 @@ export default function ColorsPanel() {
     const lowContrast = !!shown && !!contrastBackingFor(shown, '--bg-app')
     return (
       <div className="hp-field">
-        <label className="hp-label">Preview</label>
+        <label className="ui-section-label hp-label">Preview</label>
         <div className="hp-preview-box clr-preview">
           {shown ? (
             <>
@@ -234,9 +234,9 @@ export default function ColorsPanel() {
       <div className="hp-sidebar">
         <button type="button" className="hp-new-btn" onClick={() => request(() => startNew())}>+ New color</button>
         <div className="hp-list" role="listbox" aria-label="Colors" onKeyDown={ruleListKeyDown}>
-          <div className="clr-group-label" role="presentation">Your colors</div>
+          <div className="ui-section-label clr-group-label" role="presentation">Your colors</div>
           {active.length === 0 && !pending && (
-            <div className="hp-empty">No colors yet. Use + New color, or “Save as a color…” in any color field.</div>
+            <div className="ui-empty">No colors yet. Use + New color, or “Save as a color…” in any color field.</div>
           )}
           {active.map(c => {
             const count = uses.get(c.id)?.length ?? 0
@@ -262,7 +262,7 @@ export default function ColorsPanel() {
             </div>
           )}
 
-          <div className="clr-group-label" role="presentation">Built-in</div>
+          <div className="ui-section-label clr-group-label" role="presentation">Built-in</div>
           {BUILT_INS.map(([name, hex]) => {
             const on = selection?.kind === 'builtin' && selection.name === name
             return (
@@ -279,7 +279,7 @@ export default function ColorsPanel() {
 
           {retired.length > 0 && (
             <>
-              <div className="clr-group-label" role="presentation"
+              <div className="ui-section-label clr-group-label" role="presentation"
                 title="Removed colors are out of every color list, but anything already using one keeps its color">Removed</div>
               {retired.map(c => {
                 const on = selection?.kind === 'color' && selection.id === c.id
@@ -305,7 +305,7 @@ export default function ColorsPanel() {
           <>
             <div className="hp-form">
               <div className="hp-field">
-                <label className="hp-label" htmlFor="clr-name">Name</label>
+                <label className="ui-section-label hp-label" htmlFor="clr-name">Name</label>
                 <input
                   id="clr-name"
                   ref={nameRef}
@@ -318,7 +318,7 @@ export default function ColorsPanel() {
                 />
               </div>
               <div className="hp-field">
-                <label className="hp-label">Color</label>
+                <label className="ui-section-label hp-label">Color</label>
                 <div className="clr-color-row">
                   <input
                     type="color"
@@ -383,7 +383,7 @@ export default function ColorsPanel() {
           <>
             <div className="hp-form">
               <div className="hp-field">
-                <label className="hp-label">Removed color</label>
+                <label className="ui-section-label hp-label">Removed color</label>
                 <div className="clr-readonly"><span className="clr-readonly-swatch" style={{ background: selectedColor.hex }} />{selectedColor.name} · {selectedColor.hex}</div>
                 <div className="ui-hint">It’s out of every color list. Anything that already uses it keeps this color.</div>
               </div>
@@ -406,7 +406,7 @@ export default function ColorsPanel() {
           <>
             <div className="hp-form">
               <div className="hp-field">
-                <label className="hp-label">Built-in color</label>
+                <label className="ui-section-label hp-label">Built-in color</label>
                 <div className="clr-readonly"><span className="clr-readonly-swatch" style={{ background: builtinSel[1] }} />{builtinSel[0]} · {builtinSel[1]}</div>
                 <div className="ui-hint">
                   Built-in colors never change, so picking one copies its value. Make an editable copy to get a color you can tune and link to.

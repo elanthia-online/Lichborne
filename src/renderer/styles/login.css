@@ -70,10 +70,12 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  /* The ui-section-label tokens (B456). Not the class itself: this label
+     wraps its field, so it keeps a normal weight (checkbox text stays plain). */
+  font-size: var(--modal-label-size);
+  color: var(--ui-label-color);
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: var(--ui-label-spacing);
 }
 
 .login-form input[type="text"],

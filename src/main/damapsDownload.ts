@@ -27,7 +27,7 @@ import * as fsp from 'fs/promises'
 import * as path from 'path'
 import type { DaMapsStatus, DaMapsProgress, DaMapsResult, DaMapsFiles } from '../shared/types'
 import {
-  download, readZip, readZipEntry, relativeParts, renameRetrying, removeDir, FOLDER_IN_USE, type FetchLike,
+  download, readZip, readZipEntry, relativeParts, renameRetrying, removeDir, prepareSwap, FOLDER_IN_USE, type FetchLike,
 } from './genieMapsDownload'
 
 export const DAMAPS_ZIP_URL = 'https://github.com/Kaesken/Da-Maps/archive/refs/heads/main.zip'
@@ -153,14 +153,13 @@ async function runInstall({ userData, fetchImpl, url = DAMAPS_ZIP_URL, onProgres
   onProgress?: (p: DaMapsProgress) => void
 }): Promise<DaMapsResult> {
   const dir = damapsDir(userData)
-  const staging = dir + '.new'
-  const old = dir + '.old'
+  let staging = dir + '.new'
   try {
-    // Leftovers from a run killed part-way: `.old` is the last good copy only
-    // when DaMaps itself is missing.
-    if (!fs.existsSync(dir) && fs.existsSync(old)) await renameRetrying(old, dir)
-    await removeDir(staging)
-    await removeDir(old)
+    // Leftovers from earlier runs (prepareSwap, genieMapsDownload.ts): `.old`
+    // is the last good copy only when DaMaps itself is missing.
+    const paths = await prepareSwap(dir)
+    staging = paths.staging
+    const old = paths.old
 
     const zip = await download(fetchImpl, url, (received, total) =>
       onProgress?.({ phase: 'download', received, total }), MAX_DOWNLOAD_BYTES)

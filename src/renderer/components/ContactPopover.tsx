@@ -1,7 +1,8 @@
 // ContactPopover — the card that opens when you click a contact's name in the
-// game text: tag + name in the template's colours, guild · circle, last seen
-// (+ room), the F34 Encounters / Time Encountered counters, notes, and an
-// "Edit contact" button.
+// game text: tag + name in the template's colours, one identity line (race from
+// the wiki page, guild once, circle), labelled rows for last seen (+ room) and
+// the F34 Encounters / Time encountered counters, notes, and a footer with the
+// wiki link and "Edit contact".
 //
 // Pure display over one `Contact` + its `ContactTemplate`. GameWindow mounts it
 // from `contactPopover` state, resolving the contact from the LIVE `contacts`
@@ -17,6 +18,9 @@ import { ContactRun } from '../utils/contactStyle'
 import { createPortal } from 'react-dom'
 import type { Contact, ContactTemplate } from '../contacts'
 import { formatLastSeen, formatDuration } from '../contacts'
+import { contactIdentity, contactStatusNote, wikiDate } from '../contactWiki'
+import { wikiInstance } from '../../shared/wikis'
+import { gameFamilyFromCode } from '../../shared/types'
 import '../styles/contact-popover.css'
 
 interface Props {
@@ -26,9 +30,13 @@ interface Props {
   y: number
   onClose: () => void
   onEdit: () => void
+  /** The character's game: a GemStone contact's circle reads as Level (v1.3.2). */
+  gameCode?: string
+  /** Send PROFILE for them (v1.3.2, DragonRealms); the reply fills the card. */
+  onProfile?: () => void
 }
 
-export default function ContactPopover({ contact, template, x, y, onClose, onEdit }: Props) {
+export default function ContactPopover({ contact, template, x, y, onClose, onEdit, gameCode, onProfile }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
 
@@ -67,9 +75,21 @@ export default function ContactPopover({ contact, template, x, y, onClose, onEdi
     }
   }, [onClose])
 
-  const guild  = contact.guild && contact.guild !== 'Unknown' ? contact.guild : null
-  const circle = contact.circle ? `Circle ${contact.circle}` : null
-  const subtitle = [guild, circle].filter(Boolean).join(' · ')
+  const circleWord = gameFamilyFromCode(gameCode ?? 'DR') === 'GS4' ? 'Level' : 'Circle'
+  // ONE identity line (Sekmeht, v1.3.2: the card said "Barbarian", then
+  // "Gor'Tog Barbarian · Prime · Active" under it, cut off), from the contact's
+  // own fields, which a wiki check and PROFILE fill: race and guild once, the
+  // circle, the instance only when it isn't yours. Active is the normal state;
+  // only Dead / Retired is news. Every page field is in the tooltip.
+  const page = contact.wiki?.person
+  const identity = contactIdentity(contact, circleWord, wikiInstance(gameCode ?? 'DR'))
+  const status = contactStatusNote(contact)
+  // PROFILE's stances, one row: "Roleplay Medium · PvP Guarded".
+  const stance = [contact.roleplay && `Roleplay ${contact.roleplay}`, contact.pvp && `PvP ${contact.pvp}`].filter(Boolean).join(' · ')
+  const profileTip = contact.profileAt ? `From PROFILE, ${wikiDate(contact.profileAt)}` : undefined
+  const pageTip = page && contact.wiki
+    ? `${page.fields.map(f => `${f.label}: ${f.value}`).join('\n')}\n\nFrom ${contact.wiki.wiki}, checked ${wikiDate(contact.wiki.checkedAt)}`
+    : undefined
 
   const popover = (
     <div ref={ref} className="cpop" style={{ left: pos.left, top: pos.top }}>
@@ -103,25 +123,31 @@ export default function ContactPopover({ contact, template, x, y, onClose, onEdi
         <button className="cpop-close" onClick={onClose} title="Close" aria-label="Close">✕</button>
       </div>
 
-      {subtitle && <div className="cpop-subtitle">{subtitle}</div>}
+      {(identity || status) && (
+        <div className="cpop-who" title={pageTip}>
+          {identity}
+          {status && <span className="cpop-status">{identity ? ' · ' : ''}{status}</span>}
+        </div>
+      )}
 
-      <div className="cpop-lastseen">
-        {'Last seen: '}
-        {contact.lastSeen
-          ? <>{formatLastSeen(contact.lastSeen)}{contact.lastRoom && <span className="cpop-room"> — {contact.lastRoom}</span>}</>
-          : 'never'}
-      </div>
-
-      {/* F34 (v0.8.6): mirror the ContactsPanel stats here so a glance
-          at the in-game popover surfaces the same Encounters / Time
-          Encountered counters without the user having to open the full
-          Contacts panel. Always shown — even at zero — so the feature is
-          discoverable for fresh contacts. formatDuration renders 0ms as
-          a dash for visual quiet. */}
-      <div className="cpop-stats">
-        <span>Encounters: <strong>{contact.encounterCount ?? 0}</strong></span>
-        <span>Time Encountered: <strong>{formatDuration(contact.timeSpentMs ?? 0)}</strong></span>
-      </div>
+      {/* Labelled rows, the Contacts panel's own labels. F34 (v0.8.6): the
+          counters are always shown, even at zero, so the feature is
+          discoverable for a fresh contact; formatDuration renders 0 as a dash. */}
+      <dl className="cpop-facts">
+        {/* From the game's PROFILE (v1.3.2); shown once read. */}
+        {contact.spouse && <><dt title={profileTip}>Spouse</dt><dd>{contact.spouse}</dd></>}
+        {stance && <><dt title={profileTip}>Stance</dt><dd>{stance}</dd></>}
+        <dt>Last seen</dt>
+        <dd>
+          {contact.lastSeen
+            ? <>{formatLastSeen(contact.lastSeen)}{contact.lastRoom && <span className="cpop-room"> — {contact.lastRoom}</span>}</>
+            : 'never'}
+        </dd>
+        <dt>Encounters</dt>
+        <dd>{contact.encounterCount ?? 0}</dd>
+        <dt>Time encountered</dt>
+        <dd>{formatDuration(contact.timeSpentMs ?? 0)}</dd>
+      </dl>
 
       {contact.notes && (
         <>
@@ -131,7 +157,19 @@ export default function ContactPopover({ contact, template, x, y, onClose, onEdi
       )}
 
       <div className="cpop-actions">
-        <button className="cpop-edit-btn" onClick={onEdit}>Edit contact</button>
+        {/* Their character page, in the footer so it never cuts a line short.
+            "Wiki" (the tooltip names it) keeps the footer one line beside two buttons. */}
+        {page && contact.wiki && (
+          <button type="button" className="cpop-wiki-link" onClick={() => window.api.openUrl(page.url)}
+            title={`Open ${page.title} on ${contact.wiki.wiki} (checked ${wikiDate(contact.wiki.checkedAt)})`}>Wiki ↗</button>
+        )}
+        <span className="cpop-actions-end">
+          {onProfile && (
+            <button type="button" className="cpop-profile-btn" onClick={onProfile}
+              title={`Send PROFILE ${contact.name.trim()}: the game's reply fills their spouse and stances here`}>Profile</button>
+          )}
+          <button className="cpop-edit-btn" onClick={onEdit}>Edit contact</button>
+        </span>
       </div>
     </div>
   )

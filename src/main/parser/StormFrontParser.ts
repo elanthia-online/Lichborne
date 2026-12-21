@@ -581,6 +581,11 @@ export class StormFrontParser {
   // look exactly like a view, so nothing is called remote (Profanity #248's
   // guard; the stitched Frostbite fixture, with no nav at all, needs it).
   private navSeen = false
+  // B645 (Lich's nav_uid_pending, xmlparser_spec "keeps the nav room_id when a
+  // ShowRoomID-off subtitle (no uid) arrives afterward"): the id the last <nav>
+  // gave, until a subtitle consumes it. undefined = no <nav> since the last
+  // subtitle; null = a bare <nav/> (a room with no number).
+  private navPendingId: number | null | undefined = undefined
   // Set when this line wrote text under the roomName style (see parse()).
   private roomNameOnLine = false
 
@@ -728,6 +733,7 @@ export class StormFrontParser {
     this.movedSincePrompt  = false
     this.ownRoomName       = ''
     this.navSeen           = false
+    this.navPendingId      = undefined
     this.crtrSeen          = false
     this.lastRoster        = []
     this.gsTargetId        = undefined
@@ -861,11 +867,25 @@ export class StormFrontParser {
     // 2026-10-31), handing the map a Lich id to try first in the uid index
     // (the B282 overlap).
     const parenMatch = innerUid ? null : fragment.match(/\]\s*\(u?(\d+)\)/)
-    const roomId = innerUid
+    let roomId = innerUid
       ? (innerUid[1] ? parseInt(innerUid[1], 10) : undefined)
       : parenMatch
         ? parseInt(parenMatch[1], 10)
         : trailNum
+    // B645: a subtitle with NO number marker says nothing about the id (the
+    // game's room-number flag is off), so it must not clear the one <nav rm>
+    // just gave. Lich's rule: <nav> is authoritative within an arrival, a
+    // marker-less subtitle never touches the id, and only "(**)" (a room with
+    // no number) clears it. So: take the same arrival's <nav> id; a repaint of
+    // the room we're already in keeps the id (keepId); a different room with
+    // no <nav> and no number still clears it, as before.
+    const noIdMarker = innerUid ? !innerUid[1] : /\]\s*\(\*\*\)/.test(fragment)
+    let keepId = false
+    if (roomId == null && !noIdMarker) {
+      if (this.navPendingId != null) roomId = this.navPendingId
+      else if (this.navPendingId === undefined && cleanTitle.toLowerCase() === this.ownRoomName.toLowerCase()) keepId = true
+    }
+    if (!inline) this.navPendingId = undefined
     // B121 (Rakkor, v0.8.7): emit clear-streams for room
     // sub-components BEFORE the room-title event whenever the
     // subtitle CHANGES (new room). DR sends streamWindow
@@ -912,6 +932,7 @@ export class StormFrontParser {
       type: 'room-title',
       title: cleanTitle,
       roomId,
+      ...(keepId ? { keepId: true } : {}),
     })
   }
 
@@ -1587,10 +1608,12 @@ export class StormFrontParser {
         this.remoteView = false
         this.movedSincePrompt = true
         this.navSeen = true
+        this.navPendingId = null
         if (attrs.rm) {
           const rm = parseInt(attrs.rm, 10)
           if (!isNaN(rm)) {
             this.lastNavId = rm
+            this.navPendingId = rm
             this.emit({ type: 'room-id', roomId: rm })
           }
         }

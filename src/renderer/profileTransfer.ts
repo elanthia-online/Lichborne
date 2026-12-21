@@ -361,7 +361,10 @@ export function presentCategories(file: ProfileExportFile): { id: TransferCatego
   for (const cat of TRANSFER_CATEGORIES) {
     const bag = categories[cat.id]
     if (!bag || typeof bag !== 'object') continue
-    out.push({ id: cat.id, count: countCategory(cat.id, bag) })
+    // A category that carries nothing (deleting your last mute stores `[]`) is
+    // not offered: "Mutes 0" is not a choice (B458).
+    const count = countCategory(cat.id, bag)
+    if (count > 0) out.push({ id: cat.id, count })
   }
   return out
 }

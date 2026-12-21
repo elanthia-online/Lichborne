@@ -37,6 +37,15 @@ export interface CharacterMenuEnv {
    * so the entry would be noise there.
    */
   onGotoSession?: (characterId: string) => void
+  /**
+   * Move this character's TAB one place left (-1) or right (+1) (Qij, v1.3.2).
+   * OPTIONAL because only the tab offers it; `canMoveLeft`/`canMoveRight` say
+   * which way it can go, so an end tab lists only the direction it has.
+   * Keyboard users reach tab reordering through this; mouse users can drag.
+   */
+  onMove?: (dir: -1 | 1) => void
+  canMoveLeft?: boolean
+  canMoveRight?: boolean
 }
 
 /**
@@ -51,6 +60,10 @@ export interface CharacterMenuEnv {
 export function buildCharacterMenu(t: CharacterMenuTarget, env: CharacterMenuEnv): CtxItem[] {
   const items: CtxItem[] = []
 
+  if (env.onMove && env.canMoveLeft) items.push({ label: 'Move tab left', onClick: () => env.onMove?.(-1) })
+  if (env.onMove && env.canMoveRight) items.push({ label: 'Move tab right', onClick: () => env.onMove?.(1) })
+  if (items.length > 0) items.push({ label: null })
+
   if (env.sessionCount > 1) {
     items.push({
       label: `Open ${t.character} in new window`,
@@ -64,7 +77,7 @@ export function buildCharacterMenu(t: CharacterMenuTarget, env: CharacterMenuEnv
     })
   }
 
-  if (items.length > 0) items.push({ label: null })
+  if (items.length > 0 && items[items.length - 1].label !== null) items.push({ label: null })
 
   if (t.connected) {
     // Direct IPC, not the `lichborne:session-action` bridge — that only reaches

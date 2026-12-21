@@ -177,7 +177,8 @@ export function moonskinParams(b: BodyParams): BodyParams {
   return {
     ...b, texture: 'fur', beastFace: 'wolf', claws: true, ears: 'tall', tail: 'thick', eyeW: 2, barefoot: true,
     shoulderW: b.shoulderW * 1.1, armR: b.armR * 1.12, forearmR: b.forearmR * 1.12, handR: b.handR * 1.08,
-    thighR: b.thighR * 1.06, calfR: b.calfR * 1.06, palette: { ...b.palette },
+    // A dark mouth: the fangs are set inside it, and on a pale snout they show only against the dark.
+    thighR: b.thighR * 1.06, calfR: b.calfR * 1.06, palette: { ...b.palette, mouth: '#3a1418' },
   }
 }
 

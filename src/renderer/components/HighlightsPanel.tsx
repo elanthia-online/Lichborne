@@ -282,7 +282,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
             </div>
             <div className="hp-list" role="listbox" aria-label="Highlights" onKeyDown={ruleListKeyDown}>
               {rules.length === 0 && !isPendingNew && (
-                <div className="hp-empty">No highlights yet.<br />Right-click game text, or use + New highlight.</div>
+                <div className="ui-empty">No highlights yet.<br />Right-click game text, or use + New highlight.</div>
               )}
               {(search ? rules.filter(r => (r.name + ' ' + r.pattern).toLowerCase().includes(search.toLowerCase())) : rules).map(r => {
                 const label = r.name || r.pattern
@@ -335,7 +335,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
               <div className="hp-form">
 
                 <div className="hp-field">
-                  <label className="hp-label">Label</label>
+                  <label className="ui-section-label hp-label">Label</label>
                   <input
                     ref={nameInputRef}
                     className="hp-input"
@@ -347,7 +347,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
 
                 {!hideGroups && (
                 <div className="hp-field">
-                  <label className="hp-label">Groups</label>
+                  <label className="ui-section-label hp-label">Groups</label>
                   <div className="grp-row">
                     <button
                       type="button"
@@ -368,7 +368,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                     other store (incl. any unsaved edits in the draft). */}
                 {onMoveScope && (
                 <div className="hp-field">
-                  <label className="hp-label">Applies to</label>
+                  <label className="ui-section-label hp-label">Applies to</label>
                   <div className="rule-scope-row">
                     <button
                       type="button"
@@ -395,7 +395,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                 )}
 
                 <div className="hp-field">
-                  <label className="hp-label">Pattern</label>
+                  <label className="ui-section-label hp-label">Pattern</label>
                   <div className="hp-pattern-row">
                     <input
                       className={`hp-input hp-input--pattern${draft.mode === 'regex' && draft.pattern && !isValidRegex(draft.pattern) ? ' hp-input--error' : ''}`}
@@ -436,7 +436,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                 </div>
 
                 <div className="hp-field">
-                  <label className="hp-label">Scope</label>
+                  <label className="ui-section-label hp-label">Scope</label>
                   <div className="hp-scope-row">
                     {(['line', 'match'] as const).map(s => (
                       <label key={s} className="hp-radio-label">
@@ -454,14 +454,14 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                 </div>
 
                 <div className="hp-field">
-                  <label className="hp-label">Style</label>
+                  <label className="ui-section-label hp-label">Style</label>
                   <div className="hp-style-grid">
 
                     {/* F115: ColorField — pick one of your colors and the rule
                         stays linked to it. Functional updates, because the
                         popover's native picker fires onChange in a stream. */}
                     <div className="hp-style-col">
-                      <span className="hp-style-sublabel">Text</span>
+                      <span className="ui-section-label hp-style-sublabel">Text</span>
                       <ColorField
                         label="Text color"
                         value={draft.style.textColor}
@@ -472,7 +472,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                     </div>
 
                     <div className="hp-style-col">
-                      <span className="hp-style-sublabel">Background</span>
+                      <span className="ui-section-label hp-style-sublabel">Background</span>
                       <ColorField
                         label="Background color"
                         value={draft.style.bgColor}
@@ -483,7 +483,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                     </div>
 
                     <div className="hp-style-col">
-                      <label className="hp-style-sublabel">Text effect</label>
+                      <label className="ui-section-label hp-style-sublabel">Text effect</label>
                       <select
                         className="hp-input"
                         value={effectiveEffect(draft.style)}
@@ -524,7 +524,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                 </div>
 
                 <div className="hp-field">
-                  <label className="hp-label">Sound</label>
+                  <label className="ui-section-label hp-label">Sound</label>
                   <div className="hp-sound-row">
                     <input
                       className="hp-input hp-input--sound"
@@ -562,7 +562,7 @@ export default function HighlightsPanel({ onSaved, prefill, initialTestText, ope
                 </div>
 
                 <div className="hp-field hp-field--preview">
-                  <label className="hp-label">Preview</label>
+                  <label className="ui-section-label hp-label">Preview</label>
                   <div className="hp-preview-box">
                     {previewNodes}
                   </div>
