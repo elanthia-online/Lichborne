@@ -14,6 +14,7 @@
 
 import { newHighlight, type HighlightRule, HIGHLIGHT_EFFECTS, effectiveEffect } from './highlights'
 import { CMD_HISTORY_MIN_MAX } from './commandHistorySettings'
+import { CMD_QUEUE_MAX } from './commandQueue'
 import { richStreamSettingText, type ResolvedLichInstall } from './lichSettings'
 import type { RichStreamMode } from '../shared/types'
 import type { CompassOptions, VitalsText } from './settings'
@@ -60,6 +61,12 @@ export interface SlashContext {
    *  the registry stays pure — it never touches storage itself. */
   getCommandHistoryMinLength: () => number
   setCommandHistoryMinLength: (n: number) => void
+  /** F147 — commands held during roundtime: the app-wide setting, and this
+   *  character's queue. */
+  getCommandQueue: () => { enabled: boolean; size: number; held: string[] }
+  setCommandQueue: (patch: { enabled?: boolean; size?: number }) => void
+  /** Empty this character's queue; returns how many lines were dropped. */
+  clearCommandQueue: () => number
   // v0.21.0 — DragonRealms' rich stream: the app-wide request (Lich Setup) and
   // what this session is receiving. A change applies from the next connect.
   // mode: the player's choice, or undefined for Lichborne's default (B544).
@@ -1341,6 +1348,67 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
         : `Command history: commands under ${n} characters are no longer remembered (slash commands still are). Existing history is unchanged.`)
     },
   },
+  // ── /queue (F147) ─────────────────────────────────────────────────────────
+  // BARE + VERBS: the bare form reports; no `status` verb (see /history).
+  {
+    noun: 'queue', nounAliases: [], verb: '',
+    args: [], options: [], flags: [],
+    description: 'Show whether commands typed during roundtime are held, and what is held now',
+    example: '/queue',
+    run: (ctx) => {
+      const q = ctx.getCommandQueue()
+      const lines = [q.enabled
+        ? `Roundtime queue: on. Commands typed during roundtime are held (up to ${q.size}) and sent when it ends.`
+        : 'Roundtime queue: off. Commands typed during roundtime go straight to the game. /queue on to hold them.']
+      lines.push(q.held.length === 0 ? 'Nothing is held.' : `Held: ${q.held.join(' · ')}. Esc then Q, or /queue clear, drops them.`)
+      return ok(...lines)
+    },
+  },
+  {
+    noun: 'queue', nounAliases: [], verb: 'on',
+    args: [], options: [], flags: [],
+    description: 'Hold commands typed during roundtime and send them when it ends',
+    example: '/queue on',
+    run: (ctx) => {
+      ctx.setCommandQueue({ enabled: true })
+      const n = ctx.getCommandQueue().size
+      return ok(`Roundtime queue on (all characters): up to ${n} typed ${n === 1 ? 'command is' : 'commands are'} held during roundtime. Esc then Q clears it.`)
+    },
+  },
+  {
+    noun: 'queue', nounAliases: [], verb: 'off',
+    args: [], options: [], flags: [],
+    description: 'Send commands typed during roundtime straight away',
+    example: '/queue off',
+    run: (ctx) => {
+      ctx.setCommandQueue({ enabled: false })
+      return ok('Roundtime queue off (all characters). Anything already held is still sent when roundtime ends; /queue clear drops it.')
+    },
+  },
+  {
+    noun: 'queue', nounAliases: [], verb: 'clear',
+    args: [], options: [], flags: [],
+    description: "Drop this character's held commands without sending them",
+    example: '/queue clear',
+    run: (ctx) => {
+      const n = ctx.clearCommandQueue()
+      return ok(n === 0 ? 'Nothing was held.' : `Cleared ${n === 1 ? 'the held command' : `${n} held commands`}; nothing was sent.`)
+    },
+  },
+  {
+    noun: 'queue', nounAliases: [], verb: 'size',
+    args: [{ name: 'count', required: true, kind: 'word', hint: `1-${CMD_QUEUE_MAX}: how many typed commands can wait at once` }],
+    options: [], flags: [],
+    description: 'Set how many commands can be held during roundtime',
+    example: '/queue size 2',
+    run: (ctx, p) => {
+      const raw = p.args[0]
+      const n = Number(raw)
+      if (!/^\d+$/.test(raw) || n < 1 || n > CMD_QUEUE_MAX) return err(`/queue size takes a whole number 1-${CMD_QUEUE_MAX}, not "${raw}".`)
+      ctx.setCommandQueue({ size: n })
+      return ok(`Roundtime queue holds up to ${n} ${n === 1 ? 'command' : 'commands'} (all characters).`)
+    },
+  },
   {
     noun: 'timestamps', nounAliases: ['ts'], verb: '',
     args: [{ name: 'on|off', required: false, kind: 'word', hint: 'omit to toggle' }],
@@ -1859,6 +1927,7 @@ const NOUN_HELP: Record<string, string> = {
   sub:        'Rewrite matching text into something shorter or clearer',
   alias:      'Typed shortcuts — one word expands into full commands',
   history:    'Control which commands the up-arrow remembers',
+  queue:      'Hold commands typed during roundtime and send them when it ends',
   view:       'Switch between one character (Session) and all of them at once (Overview)',
   wiki:       "Look something up on the game's wiki (Elanthipedia, or the GemStone IV Wiki)",
   trigger:    'React to game text automatically (text matches → command sends when roundtime clears)',

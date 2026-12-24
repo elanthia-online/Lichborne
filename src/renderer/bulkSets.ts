@@ -134,6 +134,31 @@ export function teamConnectOrder<C extends { profile: string; account: string; h
   return [...perAccount.values()]
 }
 
+/**
+ * What a team's button does, for the launcher's Teams rows and the Team Login
+ * picker's saved teams alike (B692), so the two can't say different things.
+ * `ready`: members who would log in; `on`: members already logged in.
+ * Everyone on → it puts their tabs in team order instead, when there are at
+ * least two to order.
+ */
+export function teamButton(ready: number, on: number): { label: string; title: string; disabled: boolean; order: boolean } {
+  if (ready > 0) {
+    return {
+      label: `Connect ${ready} →`,
+      title: `Log in ${ready} character${ready === 1 ? '' : 's'}, then put the team's tabs in team order`,
+      disabled: false, order: false,
+    }
+  }
+  if (on >= 2) {
+    return {
+      label: 'Order tabs',
+      title: "Everyone on this team is logged in. Put their tabs in this window in the team's order",
+      disabled: false, order: true,
+    }
+  }
+  return { label: 'Connect →', title: 'Everyone on this team is already logged in', disabled: true, order: false }
+}
+
 export function removeBulkSet(sets: BulkSet[], name: string): BulkSet[] {
   return sets.filter(s => s.name.toLowerCase() !== name.toLowerCase())
 }

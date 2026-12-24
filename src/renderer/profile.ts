@@ -42,6 +42,7 @@ import { scopedKey, normalizeCharacter, GLOBAL_RULES_SCOPE } from './characterSc
 import { sharedMigrations, characterMigrations, runMigrations } from './profile-migrations'
 import { loadBulkSets, saveBulkSets } from './bulkSets'
 import { loadCommandHistorySettings, saveCommandHistorySettings } from './commandHistorySettings'
+import { storedCommandQueueSettings, saveCommandQueueSettings, coerceCommandQueueSettings } from './commandQueue'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from './characterNotices'
 import { loadCharacterColors, storeCharacterColors, coerceCharacterColors } from './characterColors'
 import { loadRoomNotes, storeRoomNotes, coerceRoomNotes } from './roomNotes'
@@ -153,6 +154,8 @@ export function buildSharedProfile(): SharedProfile {
     bulkConnectSeparateWindows: localStorage.getItem('lichborne.bulkConnectSeparateWindows') === 'true',
     automationAnalytics: localStorage.getItem('lichborne.automationAnalytics') === 'true',
     commandHistory: loadCommandHistorySettings(),
+    // Only once chosen (B544): absent means "the default".
+    ...(storedCommandQueueSettings() ? { commandQueue: storedCommandQueueSettings() } : {}),
     characterNotices: loadCharacterNoticesEnabled(),
     characterColors: loadCharacterColors(),
     roomNotes:  loadRoomNotes(),
@@ -472,6 +475,9 @@ export async function importSharedProfile(): Promise<void> {
 
   if (data.commandHistory && typeof data.commandHistory === 'object') {
     saveCommandHistorySettings(data.commandHistory as { minLength: number })
+  }
+  if (data.commandQueue && typeof data.commandQueue === 'object') {
+    saveCommandQueueSettings(coerceCommandQueueSettings(data.commandQueue))
   }
 
   // Only a real boolean is taken; anything else leaves the default (on).

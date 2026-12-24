@@ -610,7 +610,10 @@ function cancelReattach(s: Session) {
 // we send, and it writes no line that reliably says so. But the game answers every
 // command with at least a prompt, so a command followed by total silence is the one
 // sign we can trust. Worded as a maybe, shown once until the next line arrives.
-const NO_REPLY_MS = 20_000
+// 15 s (was 20, B693): across 1,282 sends in 30 captures the first reply came in
+// a median 0.19 s and never later than 3.1 s, so 15 s of silence is a dead link
+// with room to spare for a slow connection.
+const NO_REPLY_MS = 15_000
 
 function clearNoReply(s: Session) {
   if (s.noReplyTimer) { clearTimeout(s.noReplyTimer); s.noReplyTimer = undefined }
@@ -625,7 +628,7 @@ function armNoReply(s: Session) {
     s.eventQueue.push({
       type: 'stream-text',
       stream: 'main',
-      segments: [{ text: `--- Lichborne: no reply from the game for ${NO_REPLY_MS / 1000} seconds. The connection may be lost; if it doesn't come back, Disconnect and Reconnect.`, preset: 'internal-system' }],
+      segments: [{ text: `--- Lichborne: no reply from the game for ${NO_REPLY_MS / 1000} seconds. The connection may be lost; if nothing comes back, right-click this character's tab and choose Reconnect.`, preset: 'internal-system' }],
       timestamp: Date.now(),
     })
     scheduleFlush(s)

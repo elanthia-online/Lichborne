@@ -89,6 +89,9 @@ export interface SharedProfile {
   // set-once preference, like the Session Log settings. Optional → older files
   // default to minLength 0, which is exactly the pre-F82 behaviour.
   commandHistory?: { minLength: number }
+  // Hold commands typed during roundtime (F147, v1.3.3). App-wide like the
+  // history setting; optional → older files read as off.
+  commandQueue?: { enabled: boolean; size: number }
   // Character status notifications (v0.20.0): toasts when a character is in
   // the game, drops, or reconnects. App-wide. Optional → an older file loads as
   // absent, which reads as ON (the default).

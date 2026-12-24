@@ -34,7 +34,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose'
 import { confirmAction, confirmDelete, confirmDiscard } from '../confirm'
 import type { CharacterProfile } from '../profile-types'
 import { loadLastSessionCharacters, exportSharedProfile, reportUnreadableProfiles } from '../profile'
-import { loadBulkSets, saveBulkSets, removeBulkSet, upsertBulkSet, teamConnectOrder, BULK_SET_NAME_MAX, BULK_SETS_KEY, BULK_SETS_CHANGED_EVENT } from '../bulkSets'
+import { loadBulkSets, saveBulkSets, removeBulkSet, upsertBulkSet, teamConnectOrder, teamButton, BULK_SET_NAME_MAX, BULK_SETS_KEY, BULK_SETS_CHANGED_EVENT } from '../bulkSets'
 import ContextMenu, { type CtxItem } from './ContextMenu'
 import CharacterNotesEditor, { guildLabel, type ProfilePatch } from './CharacterNotesEditor'
 import { type LichInstall, coerceLichInstall, announceCharacterLichChanged, gameOptionByCode } from '../lichSettings'
@@ -107,8 +107,9 @@ interface Props {
   onReconnectLast?: (characters: LauncherCharacter[]) => void
   /** F85 — launch a saved set by name from the launcher's top bar. Resolution
    *  (names → characters) happens HERE, where the character list lives; App
-   *  just receives the resolved list and runs the existing plan/connect path. */
-  onConnectSet?: (characters: LauncherCharacter[]) => void
+   *  just receives the resolved list and runs the existing plan/connect path,
+   *  then puts the team's tabs in team order (B692). */
+  onConnectSet?: (characters: LauncherCharacter[], teamName: string) => void
   /** Characters currently logged in ANYWHERE (all windows, from the roster).
    *  Lets a team row grey the members it will skip — `planReconnect` drops
    *  whoever is already on, so without this a Connect on a mostly-connected
@@ -311,6 +312,8 @@ export interface TeamRowView {
   name: string
   members: TeamMemberView[]
   readyCount: number
+  /** Members already logged in (any window). */
+  onCount: number
   favorite: boolean
   notes?: string
 }
@@ -354,15 +357,20 @@ function TeamRow({ team, onConnect, onToggleFavorite, onMenu }: {
       {/* The character card's own Connect button (Sekmeht: the teams one
           didn't match) — same class, so a restyle of one is a restyle of both
           (pitfall #113). `launcher-team-connect` only places it in the row. */}
-      <button
-        type="button"
-        className="launcher-card-connect launcher-team-connect"
-        disabled={team.readyCount === 0}
-        onClick={() => onConnect(team.name)}
-        title={team.readyCount === 0
-          ? 'Everyone on this team is already logged in'
-          : `Log in ${team.readyCount} character${team.readyCount === 1 ? '' : 's'}`}
-      >Connect{team.readyCount > 0 ? ` ${team.readyCount}` : ''} →</button>
+      {/* teamButton is shared with the Team Login picker's team rows (B692):
+          Connect while someone is missing, Order tabs once everyone is on. */}
+      {(() => {
+        const b = teamButton(team.readyCount, team.onCount)
+        return (
+          <button
+            type="button"
+            className="launcher-card-connect launcher-team-connect"
+            disabled={b.disabled}
+            onClick={() => onConnect(team.name)}
+            title={b.title}
+          >{b.label}</button>
+        )
+      })()}
       <button
         type="button"
         className="launcher-team-menu"
@@ -917,6 +925,7 @@ export default function Launcher({ onConnect, onAddNew, onAttach, onAttachCharac
     return {
       name: set.name, members,
       readyCount: members.filter(m => m.state === 'ready').length,
+      onCount: members.filter(m => m.state === 'on').length,
       favorite: !!set.favorite, notes: set.notes,
     }
   }), [bulkSets, characters, connectedSet])
@@ -949,7 +958,7 @@ export default function Launcher({ onConnect, onAddNew, onAttach, onAttachCharac
     // In the TEAM's order, never the card list's (B664, Qij); one per account,
     // since the set may predate a character moving.
     const picks = teamConnectOrder(set.characters, characters)
-    if (picks.length > 0) onConnectSet?.(picks)
+    if (picks.length > 0) onConnectSet?.(picks, set.name)
   }
 
   const [showHidden, setShowHidden] = useState(false)

@@ -129,6 +129,7 @@ import { THEMES, applyTheme, applyCustomTheme, registerThemeAppliedHook } from '
 import { exportCharacterProfile, scheduleProfileSave, scheduleProfileSaveIfIdle, scheduleSharedProfileSave, rememberCharacterTheme, rememberedCharacterTheme } from '../profile'
 import { scopedKey, GLOBAL_RULES_SCOPE, asGlobalRules } from '../characterScope'
 import { loadCommandHistory, saveCommandHistory, COMMAND_HISTORY_MAX } from '../commandHistory'
+import { loadCommandQueueSettings, saveCommandQueueSettings, shouldHold, nextRelease, queuedText, queueFullText, ESC_Q_MS, type HeldCommand } from '../commandQueue'
 import { loadCommandHistorySettings, saveCommandHistorySettings, shouldRememberCommand } from '../commandHistorySettings'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from '../characterNotices'
 import { useSessions, makeCharacterId } from '../SessionsContext'
@@ -778,6 +779,12 @@ export default function GameWindow({
       silentSyncRef.current = { time: 0, weather: 0, at: 0 }
       silentHealthRef.current = { at: 0, done: '', why: 'open', last: 0 }
       silentInfoRef.current = { at: 0, done: '', open: false, n: 0 }
+      // Held commands (F147) belong to the connection they were typed on, and
+      // so does the old connection's roundtime: left in place, a command typed
+      // just after reconnecting could be held against it (pitfall #69).
+      dropHeldRef.current()
+      triggerCtxRef.current.rtExpires = 0
+      triggerCtxRef.current.ctExpires = 0
       looksAskRef.current = 0
       awaitingWeatherRef.current = false
       // A HEALTH reply half-read on the old connection, and the old reply
@@ -1190,6 +1197,13 @@ export default function GameWindow({
   const healthPct = vitals.health && vitals.health.max > 0 ? Math.round((vitals.health.current / vitals.health.max) * 100) : null
   const [vitalLabels, setVitalLabels] = useState<Record<string, string>>({})
   const [rtExpires, setRtExpires]   = useState(0)
+  // F147: lines typed during roundtime, waiting to be sent (commandQueue.ts).
+  // The ref is the queue; `held` mirrors its text for the command bar's chip.
+  const heldRef = useRef<HeldCommand[]>([])
+  const [held, setHeld] = useState<string[]>([])
+  const heldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const heldPromptSeqRef = useRef(0)
+  const escAtRef = useRef(0)
   const [ctExpires, setCtExpires]   = useState(0)
   const [aimExpires, setAimExpires] = useState(0)
   const [indicators, setIndicators] = useState<Record<string, boolean>>({})
@@ -3699,7 +3713,14 @@ export default function GameWindow({
             // A prompt closes a server turn; the parser has already emitted that
             // turn's roundtime (it anchors RT on the <prompt> tag), so this is
             // when RT-waiting trigger commands can judge the RT correctly.
-            if (prompt) notePromptRef.current()
+            if (prompt) {
+              notePromptRef.current()
+              // F147: a held command waits for the prompt answering the one
+              // before it. Pumped after the batch (timer 0), like the trigger
+              // queue, so its echo can't land ahead of this turn's lines.
+              heldPromptSeqRef.current++
+              if (heldRef.current.length > 0) scheduleHeldRef.current(0)
+            }
             // A Genie map walk reads the game's reply to each step (genieWalk.ts).
             if (stream === 'main' && !prompt && !batch.replay && drMapsRef.current && walkerRef.current?.active) walkerRef.current.onLine(lineText)
             // Lich saying go2 finished: the route runner stops counting it as
@@ -5053,6 +5074,7 @@ export default function GameWindow({
         // fire into the dead tab — or, after a quick reconnect-in-place, into
         // the NEW connection via sessionIdRef.
         cancelPendingRef.current()
+        dropHeldRef.current()
         logToSession([{ ts: Date.now(), stream: 'sys', text: s.clean ? 'Disconnected' : 'Connection lost' }])
         // We deliberately do NOT auto-open the debug panel on dirty
         // disconnect. The previous behaviour opened it on any non-clean
@@ -5087,6 +5109,7 @@ export default function GameWindow({
 
     return () => {
       unsubEvents(); unsubStatus(); unsubRawXml(); cancelPendingRef.current()
+      if (heldTimerRef.current !== null) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null }
       if (roomPumpRafRef.current != null) {
         cancelAnimationFrame(roomPumpRafRef.current)
         roomPumpRafRef.current = null
@@ -6225,6 +6248,12 @@ export default function GameWindow({
         saveCommandHistorySettings({ minLength: n })
         scheduleSharedProfileSave()
       },
+      getCommandQueue: () => ({ ...loadCommandQueueSettings(), held: heldRef.current.map(h => h.text) }),
+      setCommandQueue: patch => {
+        saveCommandQueueSettings({ ...loadCommandQueueSettings(), ...patch })
+        scheduleSharedProfileSave()
+      },
+      clearCommandQueue: () => dropHeld(),
       toggleMainTimestamps: () => toggleStreamTimestamp('main'),
       // ── Views (v0.19.0, DESIGN §47) ─────────────────────────────────────
       // Thin delegations to the app-level store, so `/view` and the app-bar
@@ -6487,7 +6516,10 @@ export default function GameWindow({
   //   RepeatLast twice would otherwise re-pin the previous command and
   //   break the next RepeatSecondToLast).
   // `clearInput` — only true when the input is the source of the text.
-  function dispatchUserText(text: string, opts: { pushToHistory: boolean; clearInput: boolean }) {
+  // `typed`: the line came from a person (the command bar, or the Overview bar
+  //   / Quick Send aimed here), so it may be held for roundtime (F147). Macro
+  //   tokens and a released held line leave it off.
+  function dispatchUserText(text: string, opts: { pushToHistory: boolean; clearInput: boolean; typed?: boolean }) {
     if (!text.trim()) return
     if (opts.pushToHistory) {
       // F82 minimum length. Read FRESH rather than held in a ref: it is a tiny
@@ -6530,6 +6562,31 @@ export default function GameWindow({
       runGoto(gotoQuery)
       if (opts.clearInput) setCommand('')
       return
+    }
+    // F147: typed during roundtime, with the queue on → held as ONE entry and
+    // sent through this function when the roundtime ends (commandQueue.ts).
+    // A full queue refuses with a line and leaves the text in the bar.
+    if (opts.typed && !dropped) {
+      const qs = loadCommandQueueSettings()
+      const now = Date.now()
+      if (shouldHold(text, now, triggerCtxRef.current.rtExpires, qs.enabled)) {
+        if (heldRef.current.length >= qs.size) {
+          emitClientLines([queueFullText(qs.size, text)])
+          return
+        }
+        heldRef.current.push({ text, since: now, seq: -1 })
+        syncHeld()
+        scheduleHeld(0)
+        // Show it where you typed it (Sekmeht): the `>command` echo, then which
+        // queue slot it took. The echo isn't logged as a command, because it
+        // hasn't been sent yet; it is logged (and echoed again) when it goes.
+        // The slot line goes to the log as [sys].
+        setLines(prev => appendEcho(prev, text))
+        lastMainLineRef.current = null
+        emitClientLines([queuedText(heldRef.current.length, qs.size)])
+        if (opts.clearInput) setCommand('')
+        return
+      }
     }
     // F59 (v0.15.2): ';' command separator — `n;n;e` is three commands (the
     // Genie model every convert types reflexively). splitTypedCommands
@@ -6578,8 +6635,55 @@ export default function GameWindow({
 
   function handleCommand(e: React.FormEvent) {
     e.preventDefault()
-    dispatchUserText(command, { pushToHistory: true, clearInput: true })
+    dispatchUserText(command, { pushToHistory: true, clearInput: true, typed: true })
   }
+
+  // ── Commands held for roundtime (F147, DESIGN §38.8) ─────────────────────
+  // One queue per character. Release follows commandQueue.ts's nextRelease;
+  // a released line goes back through dispatchUserText (not typed, so it is
+  // never held twice). Emptied by a disconnect, a reconnect-in-place and
+  // unmount, like the trigger queue.
+  function syncHeld() { setHeld(heldRef.current.map(h => h.text)) }
+  function scheduleHeld(ms: number) {
+    if (heldTimerRef.current !== null) clearTimeout(heldTimerRef.current)
+    heldTimerRef.current = setTimeout(() => {
+      heldTimerRef.current = null
+      pumpHeldRef.current()
+    }, Math.max(0, ms))
+  }
+  function pumpHeld() {
+    const q = heldRef.current
+    const before = q.length
+    while (q.length > 0) {
+      const now = Date.now()
+      const step = nextRelease(q, now, triggerCtxRef.current.rtExpires, heldPromptSeqRef.current)
+      if (step.kind === 'wait') { scheduleHeld(step.ms); break }
+      if (step.kind !== 'release') break
+      const head = q.shift()!
+      // The next one waits for the prompt answering this one.
+      if (q.length > 0) { q[0].since = now; q[0].seq = heldPromptSeqRef.current }
+      dispatchUserTextRef.current(head.text, { pushToHistory: false, clearInput: false })
+    }
+    if (q.length !== before) syncHeld()
+  }
+  /** Empty the queue; returns how many lines were dropped. */
+  function dropHeld(): number {
+    const n = heldRef.current.length
+    heldRef.current = []
+    if (heldTimerRef.current !== null) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null }
+    if (n > 0) setHeld([])
+    return n
+  }
+  function clearHeldByUser() {
+    const n = dropHeld()
+    if (n > 0) emitClientLines([`Cleared ${n === 1 ? 'the held command' : `${n} held commands`}; nothing was sent.`])
+  }
+
+  // Latest-closure refs for the once-mounted listeners, effects and timers.
+  const scheduleHeldRef = useRef(scheduleHeld)
+  const dropHeldRef = useRef(dropHeld)
+  const pumpHeldRef = useRef(pumpHeld)
+  useEffect(() => { scheduleHeldRef.current = scheduleHeld; dropHeldRef.current = dropHeld; pumpHeldRef.current = pumpHeld })
 
   // Latest-version mirror of dispatchUserText so the global keydown
   // handler (mounted once with empty deps) can replay history through
@@ -6623,7 +6727,7 @@ export default function GameWindow({
   useEffect(() => {
     const off = window.api.onUserText(p => {
       if (p.sessionId !== sessionIdRef.current) return
-      dispatchUserTextRef.current?.(p.text, { pushToHistory: true, clearInput: false })
+      dispatchUserTextRef.current?.(p.text, { pushToHistory: true, clearInput: false, typed: true })
     })
     return () => off?.()
   }, [])
@@ -6638,6 +6742,18 @@ export default function GameWindow({
     // selection, Tab completes, Esc dismisses — consumed keys never reach the
     // history logic. Enter is deliberately NOT consumed (submits as typed).
     if (slashPaletteRef.current?.handleKey(e)) { e.preventDefault(); return }
+    // F147: Esc then Q clears held commands (Sekmeht: a little thanks to Qij,
+    // who asked for the queue). Only while something is held, so a Q typed any
+    // other time is just a Q; Esc still does its own job (clears the line).
+    if (heldRef.current.length > 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === 'Escape') escAtRef.current = Date.now()
+      else if ((e.key === 'q' || e.key === 'Q') && Date.now() - escAtRef.current < ESC_Q_MS) {
+        e.preventDefault()
+        escAtRef.current = 0
+        clearHeldByUser()
+        return
+      }
+    }
     const h = historyRef.current
     if (e.key === 'ArrowUp') {
       e.preventDefault()
@@ -6687,6 +6803,7 @@ export default function GameWindow({
     if (disconnecting || dropped) return
     setDisconnecting(true)
     cancelPendingRef.current()
+    dropHeldRef.current()
     for (const h of macroTimersRef.current) clearTimeout(h)
     macroTimersRef.current.clear()
     window.api.disconnect(session.sessionId)
@@ -7739,7 +7856,7 @@ export default function GameWindow({
       {/* B333: the timer strips take the pointer so their tooltips show on
           hover; a press on one still focuses the input, as it did when the
           strips were pointer-events: none. */}
-      <div className="cmd-input-wrap" onMouseDown={e => {
+      <div className={`cmd-input-wrap${held.length > 0 ? ' cmd-input-wrap--held' : ''}`} onMouseDown={e => {
         if (e.target !== inputRef.current) { e.preventDefault(); focusCommandInput() }
       }}>
         <TimerDisplay rtExpires={rtExpires} ctExpires={ctExpires} aimExpires={aimExpires} timerStyle={settings.timerStyle} />
@@ -7752,6 +7869,23 @@ export default function GameWindow({
           // the placeholder below only shows while history is empty (F58).
           aria-label="Command"
           placeholder={showCmdHint ? 'Type a game command — or / for Lichborne client commands' : undefined} />
+        {/* F147: what's held for roundtime. Absolute inside the wrap, so it
+            never changes the bar's height (pitfall #170); the wrap's --held
+            modifier gives the input right padding so text doesn't run under it.
+            Quiet until there is something held. */}
+        {held.length > 0 && (
+          <span className="cmd-held" title={`Sent when roundtime ends: ${held.join(' · ')}. Esc then Q, or ✕, drops ${held.length === 1 ? 'it' : 'them'}.`}>
+            <span className="cmd-held-label">{held.length > 1 ? `Queued (${held.length}):` : 'Queued:'}</span>
+            <span className="cmd-held-text">{held[0]}</span>
+            <button
+              type="button"
+              className="cmd-held-clear"
+              onClick={clearHeldByUser}
+              aria-label="Drop the held commands"
+              title="Drop the held commands (Esc then Q)"
+            >✕</button>
+          </span>
+        )}
         {/* Slash palette (DESIGN §37) — mounted only while the input holds a
             client command; portals itself above the input, so it works in the
             skeleton AND a floating command window. */}

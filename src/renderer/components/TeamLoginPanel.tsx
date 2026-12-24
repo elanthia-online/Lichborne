@@ -64,6 +64,10 @@ export interface TeamRun {
    *  window has to show someone), and must not read "Playing" before anyone
    *  was actually picked. */
   played?: CharacterId
+  /** A saved team's members as tab ids (CharacterId), in team order. When the
+   *  run ends, their tabs in this window are put in that order (B692). Absent
+   *  for a hand-picked Team Login or Reconnect Last. */
+  arrange?: CharacterId[]
 }
 
 export function teamCounts(run: TeamRun) {

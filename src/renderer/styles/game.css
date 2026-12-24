@@ -569,6 +569,54 @@
   box-shadow: inset 0 1px 3px var(--bg-deep);
 }
 
+/* F147: commands held for roundtime. Absolute on the right of the input, so
+   the bar's height never changes (pitfall #170), vertically centred between
+   the RT strip (top) and CT strip (bottom). Sized in em off the bar's
+   game-font anchor. The input reserves room for it while it shows. */
+.cmd-input-wrap--held .command-input { padding-right: 46%; }
+.cmd-held {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  max-width: 44%;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.15em 0.2em 0.15em 0.5em;
+  font-size: 0.85em;
+  line-height: 1;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-input));
+  /* 45%, not the house 60%: the label sits on an accent-tinted pill, and at
+     60% Barbarian's dark accent measured 3.75:1 there (below its own muted
+     text on the same field). 45% is ≥4.85:1 on every theme (tmp-v133-css). */
+  color: color-mix(in srgb, var(--accent) 45%, var(--text-primary));
+  cursor: default;
+}
+.cmd-held-label { flex: none; font-weight: 600; }
+.cmd-held-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.cmd-held-clear {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  padding: 0.1em 0.3em;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.cmd-held-clear:hover { background: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+
 /* RT / CT bar style (classic single strip) */
 .cmd-bar {
   position: absolute;

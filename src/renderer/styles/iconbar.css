@@ -95,8 +95,8 @@
      (0.84em ≈ 10px at default), not the parent: 72px / 10.08px ≈ 7.14.
      Scales with the game font, preserves the default 72px width.
      B178 (Morress/Sekmeht): flex-BASIS with shrink allowed, not a fixed
-     `width` + `flex-shrink: 0` — at narrow window widths the six rigid slots
-     overflowed the strip. All six chips share IDENTICAL flex factors, so they
+     `width` + `flex-shrink: 0` — at narrow window widths the rigid slots
+     overflowed the strip. All the chips share IDENTICAL flex factors, so they
      stay equal-width at any container width: state toggles still never shift
      the layout (the original design goal of the fixed slots), but narrow
      windows shrink every slot equally (labels ellipsize) instead of clipping. */
@@ -132,7 +132,7 @@
 /* B178: narrow tier — EMPTY status slots collapse entirely, giving their
    space to the hands/spell (the actual game state). The empty chips are
    placeholders whose only job is the no-layout-shift guarantee at full
-   width; in a cramped strip, six vacant boxes crowding out the held items
+   width; in a cramped strip, a row of vacant boxes crowding out the held items
    is the wrong trade (Sekmeht). ACTIVE states (Standing, Hidden, Bleeding…)
    always stay visible. Consequence, accepted: at narrow widths a state
    toggling on/off shifts the row — content beats slot stability here. */

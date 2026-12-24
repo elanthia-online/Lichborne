@@ -20,6 +20,13 @@
 // team follow it. It starts A→Z by account, and loading a saved team puts its
 // members first, in the team's order. Before this a team could only ever be
 // saved alphabetically, so it always logged in alphabetically.
+//
+// SAVED TEAMS (Qij, B692): listed at the top, each with the launcher's own
+// team button (`teamButton`): one click logs in whoever isn't on yet, through
+// the launcher's team path (`onConnectTeam` → App's handleReconnectLast, so
+// the skips and the Keep/Switch chooser are the same), and puts the team's
+// tabs in team order. Edit loads a team into the list below. v0.18.4 had moved
+// teams to the launcher and left this picker with nowhere to start one.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { backdropHandlers } from "../utils/backdropClose"
@@ -27,7 +34,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose'
 import { createPortal } from 'react-dom'
 import type { LauncherCharacter } from './Launcher'
 import { exportSharedProfile } from '../profile'
-import { loadBulkSets, saveBulkSets, upsertBulkSet, BULK_SET_NAME_MAX, type BulkSet } from '../bulkSets'
+import { loadBulkSets, saveBulkSets, upsertBulkSet, teamConnectOrder, teamButton, BULK_SET_NAME_MAX, BULK_SETS_KEY, BULK_SETS_CHANGED_EVENT, type BulkSet } from '../bulkSets'
 import '../styles/character-notes-editor.css'
 import { profileNameOf } from '../../shared/profileKey'
 
@@ -78,9 +85,13 @@ interface Props {
   initialSetName?: string | null
   onCancel: () => void
   onConfirm: (picks: LauncherCharacter[], separateWindows: boolean) => void
+  /** Profile keys of everyone logged in, in any window (App's roster). */
+  connectedKeys?: string[]
+  /** Log in a saved team (its members in team order) and order its tabs. */
+  onConnectTeam?: (picks: LauncherCharacter[], teamName: string) => void
 }
 
-export default function BulkConnectPicker({ groups, initialSetName = null, onCancel, onConfirm }: Props) {
+export default function BulkConnectPicker({ groups, initialSetName = null, onCancel, onConfirm, connectedKeys = [], onConnectTeam }: Props) {
   // Per-account selection. Default: first favorited if any, else first
   // alphabetical. Accounts that are already connected get null (skipped).
   const [picks, setPicks] = useState<Map<string, string>>(() => {
@@ -148,6 +159,19 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
 
   // ── Named sets (F85) ──────────────────────────────────────────────────────
   const [sets, setSets] = useState<BulkSet[]>(() => loadBulkSets())
+  // A team renamed, deleted or saved elsewhere shows here at once: this
+  // window's writers fire BULK_SETS_CHANGED_EVENT, another window's a `storage`
+  // event (the launcher's Teams section listens the same way).
+  useEffect(() => {
+    const reload = () => setSets(loadBulkSets())
+    const onStorage = (e: StorageEvent) => { if (e.key === BULK_SETS_KEY) reload() }
+    document.addEventListener(BULK_SETS_CHANGED_EVENT, reload)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      document.removeEventListener(BULK_SETS_CHANGED_EVENT, reload)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
   // Saving is OPT-IN (Sekmeht): unticked this modal is honestly just a
   // multi-character login and shows no team vocabulary at all. Pre-ticked when
   // editing an existing team, since that is the whole reason you opened it.
@@ -243,6 +267,37 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
   /** Would saving overwrite a team that already exists under this name? */
   const isReplacing = sets.some(x => x.name.trim().toLowerCase() === setName.trim().toLowerCase())
 
+  // ── Saved teams (B692) ────────────────────────────────────────────────────
+  // Members are profile keys; each is ON (logged in anywhere), READY (a tile
+  // we can log in) or MISSING (archived or removed), as on the launcher.
+  const connected = new Set(connectedKeys.map(k => k.toLowerCase()))
+  const allCandidates = groups.flatMap(g => g.candidates)
+  const known = new Set(allCandidates.map(c => c.profile.toLowerCase()))
+  const teamRows = sets.map(set => {
+    const members = set.characters.map(key => {
+      const k = key.toLowerCase()
+      // Same order as the launcher's rows: a member no longer here is MISSING
+      // even if logged in, since a team connect can't reach them either.
+      const state = !known.has(k) ? 'missing' as const : connected.has(k) ? 'on' as const : 'ready' as const
+      return { key, name: profileNameOf(key), state }
+    })
+    return {
+      set,
+      members,
+      button: teamButton(members.filter(m => m.state === 'ready').length, members.filter(m => m.state === 'on').length),
+    }
+  })
+  function connectTeam(set: BulkSet) {
+    const picks = teamConnectOrder(set.characters, allCandidates)
+    if (picks.length > 0) onConnectTeam?.(picks, set.name)
+  }
+  // Edit: the team in the list below, ready to change and re-save.
+  function editTeam(name: string) {
+    applySet(name)
+    setSaveAsTeam(true)
+    setSetName(name)
+  }
+
   // Deletion moved to the launcher's Teams row ⋯ along with the load
   // dropdown — one place to manage a team, one place to build one.
 
@@ -303,11 +358,51 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
           onDragOver={e => { if (dragAccount != null) e.preventDefault() }}
           onDrop={e => { if (dragAccount != null) { e.preventDefault(); dropRow() } }}
         >
-          <p className="ui-hint">
-            Pick one character from each account you want to bring. An account can have one
-            character on at a time, so anyone already logged in is skipped. They log in
-            from the top down: drag <span aria-hidden="true">⠿</span> or use ↑ ↓ to change the order.
-          </p>
+          {/* ── SAVED TEAMS (B692) ───────────────────────────────────────── */}
+          {onConnectTeam && teamRows.length > 0 && (
+            <>
+              <div className="tl-section">
+                <span
+                  className="ui-section-label"
+                  title="One click logs in everyone on the team who isn't on yet, in the team's order, then puts the team's tabs in that order."
+                >Saved teams</span>
+                <span className="tl-section-count">{teamRows.length}</span>
+              </div>
+              <div className="launcher-teams tl-teams">
+                {teamRows.map(({ set, members, button }) => (
+                  <div key={set.name} className="launcher-team">
+                    <div className="launcher-team-main">
+                      <div className="launcher-team-name">{set.name}</div>
+                      <div className="launcher-team-members">
+                        {members.map(m => (
+                          <span
+                            key={m.key}
+                            className={`launcher-team-member launcher-team-member--${m.state}`}
+                            title={m.state === 'on' ? `${m.name} is already logged in, so Connect skips them`
+                                 : m.state === 'missing' ? `${m.name} is no longer on this machine (archived or removed)`
+                                 : m.name}
+                          >{m.name}</span>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--sm ui-btn--ghost"
+                      onClick={() => editTeam(set.name)}
+                      title={`Load ${set.name} into the list below to change who's on it or its order`}
+                    >Edit</button>
+                    <button
+                      type="button"
+                      className="launcher-card-connect launcher-team-connect"
+                      disabled={button.disabled}
+                      onClick={() => connectTeam(set)}
+                      title={button.title}
+                    >{button.label}</button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
 
           {/* ── ACCOUNTS ─────────────────────────────────────────────────── */}
           <div className="tl-section">
@@ -316,6 +411,13 @@ export default function BulkConnectPicker({ groups, initialSetName = null, onCan
               {pickableCount} of {groups.length} selected
             </span>
           </div>
+          {/* Under its own heading since the saved teams moved in above (B692):
+              this explains the account list, not the dialog. */}
+          <p className="ui-hint">
+            Pick one character from each account you want to bring. An account can have one
+            character on at a time, so anyone already logged in is skipped. They log in
+            from the top down: drag <span aria-hidden="true">⠿</span> or use ↑ ↓ to change the order.
+          </p>
 
           {ordered.map((g, i) => {
             const on = isIncluded(g)

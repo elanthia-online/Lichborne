@@ -127,7 +127,7 @@ export default function CharacterTabBar({ onAdd, onClose, onReconnect, reconnect
   // character (v0.11.6 expansion — was decouple-only). We only list options
   // that are actually actionable for the tab (no greyed rows): Open-in-new-window
   // only when >1 char shares this window; Move-to-main-window only in a decoupled
-  // (secondary) window; then Reconnect XOR Disconnect by connection state. The
+  // (secondary) window; then Reconnect, plus Disconnect while connected (B693). The
   // connection toggle is LAST (below a divider) so the destructive Disconnect
   // isn't the first thing under the cursor and can't be fat-fingered (Binu kept
   // disconnecting by accident when it was the top item).

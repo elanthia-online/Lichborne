@@ -28,6 +28,7 @@
 import { profileNameOf } from '../../shared/profileKey'
 import { useState, useEffect, useRef, useId } from 'react'
 import { loadCommandHistorySettings, saveCommandHistorySettings, CMD_HISTORY_MIN_MAX } from '../commandHistorySettings'
+import { loadCommandQueueSettings, saveCommandQueueSettings, CMD_QUEUE_MAX, COMMAND_QUEUE_CHANGED_EVENT, COMMAND_QUEUE_KEY, type CommandQueueSettings } from '../commandQueue'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from '../characterNotices'
 import { useOverviewOptions, setOverviewOptions, MAX_FEED_LINES, type OverviewOptions } from '../overviewStore'
 import { backdropHandlers } from '../utils/backdropClose'
@@ -343,6 +344,25 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
   function setNotices(on: boolean) {
     setNoticesState(on)
     saveCharacterNoticesEnabled(on)
+    scheduleSharedProfileSave()
+  }
+  // F147 — also app-wide. Follows a /queue change made while Settings is open.
+  const [cmdQueue, setCmdQueueState] = useState(() => loadCommandQueueSettings())
+  useEffect(() => {
+    const reload = () => setCmdQueueState(loadCommandQueueSettings())
+    // Another window's change arrives as a storage event on its key.
+    const onStorage = (e: StorageEvent) => { if (e.key === COMMAND_QUEUE_KEY) reload() }
+    document.addEventListener(COMMAND_QUEUE_CHANGED_EVENT, reload)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      document.removeEventListener(COMMAND_QUEUE_CHANGED_EVENT, reload)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+  function setCmdQueue(patch: Partial<CommandQueueSettings>) {
+    const next = { ...cmdQueue, ...patch, size: Math.max(1, Math.min(CMD_QUEUE_MAX, patch.size ?? cmdQueue.size)) }
+    setCmdQueueState(next)
+    saveCommandQueueSettings(next)
     scheduleSharedProfileSave()
   }
   function setCmdHistMin(n: number) {
@@ -679,8 +699,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
   // The command-history row used to render whenever Behavior did, so a search
   // for "history" found nothing — and a search for "links" showed it anyway.
   const vCmdHist       = vis('Behavior', 'Remember commands of at least', 'command history', 'up-arrow', 'recall')
+  const vCmdQueue      = vis('Behavior', 'Hold commands typed during roundtime', 'queue', 'roundtime', 'type ahead')
   const vNotices       = vis('Behavior', 'Character status notifications', 'toast', 'notification', 'disconnected', 'reconnected', 'ready')
-  const secBehavior    = vAutoLink || vWebSafety || vMapAnim || vMapWalk || vCmdHist || vNotices
+  const secBehavior    = vAutoLink || vWebSafety || vMapAnim || vMapWalk || vCmdHist || vCmdQueue || vNotices
 
   const vAiEnable      = vis('AI', 'Enable AI features', 'artificial intelligence', 'byok')
   const vAiKey         = vis('AI', 'Anthropic API key', 'claude', 'byok')
@@ -1365,6 +1386,33 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               this section. The hint says so, because a Behavior section that
               silently mixes scopes is the kind of thing that surprises people
               later. */}
+          {/* F147 — app-wide too (Qij). */}
+          {vCmdQueue && (<>
+          <Toggle
+            label="Hold commands typed during roundtime"
+            description="A command you type while in roundtime waits and is sent when the roundtime ends, instead of the game answering &quot;...wait&quot;. A chip on the command bar shows what's waiting; Esc then Q, or its ✕, drops it. Macros and Lich ; commands are never held. Applies to all characters."
+            checked={cmdQueue.enabled}
+            onChange={v => setCmdQueue({ enabled: v })}
+          />
+          {cmdQueue.enabled && (
+            <div className="sp-field-row">
+              <label className="sp-field-label" htmlFor="sp-cmdqueue-size">
+                Commands that can wait at once
+              </label>
+              <div className="sp-number-row">
+                <button className="sp-num-btn" onClick={() => setCmdQueue({ size: cmdQueue.size - 1 })}>−</button>
+                <NumberField
+                  id="sp-cmdqueue-size"
+                  min={1} max={CMD_QUEUE_MAX}
+                  value={cmdQueue.size}
+                  onCommit={n => setCmdQueue({ size: n })}
+                  className="sp-number-input"
+                />
+                <button className="sp-num-btn" onClick={() => setCmdQueue({ size: cmdQueue.size + 1 })}>+</button>
+              </div>
+            </div>
+          )}
+          </>)}
           {vCmdHist && (<>
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-cmdhist-min">

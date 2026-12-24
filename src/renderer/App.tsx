@@ -86,6 +86,7 @@ import { TeamLoginPanel, SoloConnectPanel, TeamLoginPill, teamCounts, trackConne
 import { RosterProvider, useRoster } from './RosterContext'
 import { CharacterProvider } from './CharacterContext'
 import { profileKey } from '../shared/profileKey'
+import { reorderOwned } from '../shared/sessionOrder'
 import { forgetSavedSignature, flushPendingProfileSaves, exportCharacterProfile, importCharacterProfile, clearCharacterLocalStorage, importSharedProfile, applyProfileKeyRenames, seedPendingLegacyNames, findProfileKeysByName, exportSharedProfile, saveLastSessionCharacters, scheduleSharedProfileSave } from './profile'
 import { planReconnect } from './reconnectPlan'
 import { loadAdvanced, saveAdvanced, gameOptionByCode, IS_MAC, effectiveRichStream, resolveCharacterLichInstall, withInstallHint } from './lichSettings'
@@ -222,7 +223,7 @@ function EscToClose({ onClose }: { onClose: () => void }) {
 }
 
 function AppShell() {
-  const { sessions, activeId, addSession, removeSession, setActive, updateStatus } = useSessions()
+  const { sessions, activeId, addSession, removeSession, setActive, updateStatus, orderSessions } = useSessions()
   const { isPrimary, roster } = useRoster()
 
   // Tell main this window's TAB ORDER whenever it changes (a drag, a new tab, a
@@ -330,6 +331,11 @@ function AppShell() {
   // indicator on the tab (the launcher's connecting overlay isn't visible for a
   // tab reconnect). Added on reconnect start, removed when runConnect settles.
   const [reconnectingIds, setReconnectingIds] = useState<Set<CharacterId>>(() => new Set())
+  // One token per running Reconnect, read synchronously (B693): a second click
+  // lands before the state above re-renders, and closing the tab drops the
+  // token, which stops a Reconnect still waiting on the logout and cancels one
+  // already logging in (so a closed tab is never logged back in).
+  const reconnectingRef = useRef<Map<CharacterId, object>>(new Map())
 
   // ── Multi-window decouple sync (v0.11.0) ──────────────────────────────────────
   // Keep this window's tab set aligned with the sessions main has assigned to it.
@@ -464,7 +470,7 @@ function AppShell() {
   type ReconnectConflict = { saved: LauncherCharacter; connectedName: string; connectedSessionId: SessionId; account: string; choice: 'keep' | 'switch' }
   // `order` is the picks as asked for, so a SWITCHED character connects in its
   // place in the team rather than after everyone else (B664).
-  const [reconnectPrompt, setReconnectPrompt] = useState<{ todo: LauncherCharacter[]; conflicts: ReconnectConflict[]; order: LauncherCharacter[] } | null>(null)
+  const [reconnectPrompt, setReconnectPrompt] = useState<{ todo: LauncherCharacter[]; conflicts: ReconnectConflict[]; order: LauncherCharacter[]; arrange?: CharacterId[] } | null>(null)
   const [reconnectBusy, setReconnectBusy] = useState(false)
 
   // Everyone logged in across ALL windows. Feeds the launcher's Teams rows so
@@ -493,23 +499,53 @@ function AppShell() {
     return true
   }
 
-  function handleReconnectLast(picks: LauncherCharacter[]) {
+  // A saved team's tabs in TEAM order (Qij, B692): the team's members in this
+  // window are reordered within the slots they already hold, so any other tab
+  // keeps its place. Ids come from each pick's account, name and game, which is
+  // how a tab's id is made. Returns whether anything moved.
+  function arrangeTeamTabs(ids: CharacterId[]): boolean {
+    const wanted = new Set(ids)
+    const moved = reorderOwned(sessionsRef.current, s => wanted.has(s.characterId), s => s.characterId, ids) !== null
+    // Always asked: the ref can trail a tab added this same moment (the run's
+    // last member), and orderSessions reads the newest state and changes
+    // nothing when nothing would move. `moved` only words the toast.
+    orderSessions(ids)
+    return moved
+  }
+
+  // `team`: the picks are a saved team (a Teams row, or the Team Login
+  // picker's saved teams), so its tabs are put in team order afterwards. When
+  // everyone is already on, that is all a team click does.
+  function handleReconnectLast(picks: LauncherCharacter[], team?: string) {
     if (reconnectPrompt) return
     if (teamRunBusy()) return
+    const arrange = team ? picks.map(p => makeCharacterId(p.account, p.name, p.game)) : undefined
     // Eligibility lives in the PURE planReconnect (reconnectPlan.ts) so the
     // rules harness locks it: connected-only roster reads, already-on skips,
     // account conflicts → chooser rows, one-per-account batch dedup.
     const plan = planReconnect(picks, roster)
     if (plan.conflicts.length === 0) {
-      if (plan.todo.length === 0) return
+      if (plan.todo.length === 0) {
+        if (arrange) {
+          // Close the + window's launcher, as runBulkConnect does for a connect.
+          setShowAdd(false)
+          const moved = arrangeTeamTabs(arrange)
+          const here = sessionsRef.current.filter(s => arrange.includes(s.characterId)).length
+          showToast({ message: moved ? `${team}: tabs put in team order.`
+            : here >= 2 ? `Everyone on ${team} is already on, in team order.`
+            : `Everyone on ${team} is already logged in; their tabs are in other windows, so there's nothing to order here.` })
+        }
+        return
+      }
       const separate = localStorage.getItem('lichborne.bulkConnectSeparateWindows') === 'true'
-      void runBulkConnect(plan.todo, separate)
+      void runBulkConnect(plan.todo, separate, arrange)
       return
     }
     setReconnectPrompt({
       todo: plan.todo,
       conflicts: plan.conflicts.map(c => ({ ...c, choice: 'keep' as const })),
       order: picks,
+      arrange,
     })
   }
 
@@ -520,7 +556,7 @@ function AppShell() {
   async function confirmReconnectPrompt() {
     if (!reconnectPrompt || reconnectBusy) return
     if (teamRunBusy()) { setReconnectPrompt(null); return }
-    const { todo, conflicts, order } = reconnectPrompt
+    const { todo, conflicts, order, arrange } = reconnectPrompt
     setReconnectBusy(true)
     try {
       const switched = conflicts.filter(c => c.choice === 'switch')
@@ -540,7 +576,7 @@ function AppShell() {
       setReconnectBusy(false)
       if (finalPicks.length > 0) {
         const separate = localStorage.getItem('lichborne.bulkConnectSeparateWindows') === 'true'
-        await runBulkConnect(finalPicks, separate)
+        await runBulkConnect(finalPicks, separate, arrange)
       }
     } catch (err) {
       setConnectError(`Failed to disconnect: ${String(err)}`)
@@ -1723,7 +1759,8 @@ function AppShell() {
     // after the attach lands: the session is destroyed instead of becoming a
     // tab. Destroy = detach for attach mode, so the running Lich session is
     // untouched — unlike a cancelled LOGIN, nothing needs to run to
-    // completion first. Only the Connect-button path passes this; the modal
+    // completion first. The Connect-button path and the tab's Reconnect (closing
+    // the tab, B693) pass this; the modal
     // and menu paths have no Cancel racing them.
     cancelled?: { current: boolean },
     // Out-param filled with the new sessionId on success. An out-param rather
@@ -2070,7 +2107,7 @@ function AppShell() {
     }
   }
 
-  async function runBulkConnect(picks: LauncherCharacter[], separateWindows = false) {
+  async function runBulkConnect(picks: LauncherCharacter[], separateWindows = false, arrange?: CharacterId[]) {
     setBulkPickerSource(null)
     setBulkPickerSet(null)
     // Every team launch funnels through here — Team Login, a Teams row, Reconnect
@@ -2099,7 +2136,7 @@ function AppShell() {
     trackConnectSteps()
     setTeamRun({
       members: picks.map(p => ({ pick: p, status: 'waiting' })),
-      done: false, stopping: false, expanded: true,
+      done: false, stopping: false, expanded: true, arrange,
     })
     for (let i = 0; i < picks.length; i++) {
       if (bulkStopRef.current) {
@@ -2125,6 +2162,9 @@ function AppShell() {
     if (!r) return
     const next: TeamRun = { ...r, done: true, stopping: false }
     setTeamRun(next)
+    // A saved team: its tabs in team order now everyone who could is on. A
+    // Retry ends here too, so a late member is put in its place as well.
+    if (next.arrange) arrangeTeamTabs(next.arrange)
     if (next.expanded) return
     const c = teamCounts(next)
     const skipped = c.skipped ? `, ${c.skipped} skipped` : ''
@@ -2208,6 +2248,8 @@ function AppShell() {
   }
 
   function handleCloseTab(id: CharacterId) {
+    // A Reconnect under way for this tab stops (B693): see reconnectingRef.
+    reconnectingRef.current.delete(id)
     const target = sessions.find(s => s.characterId === id)
     if (target) {
       // Only fire the graceful-disconnect IPC if the session is actually still
@@ -2229,41 +2271,58 @@ function AppShell() {
     removeSession(id)
   }
 
-  // Tab right-click "Reconnect" (shown only on a disconnected tab): one-click
-  // re-login of that specific character, no picker. Tears down the dead session
-  // in main first (so it isn't orphaned) — same as the Login button's destroy —
+  // Tab right-click "Reconnect": one-click re-login of that specific character,
+  // no picker. Tears down the old session in main first (so it isn't orphaned)
   // then re-runs the connect flow. On success runConnect → handleConnected →
   // addSession REPLACES the existing record by characterId (its reconnect-in-tab
   // path: status resets to connected), so the tab un-greys and the still-mounted
   // GameWindow (keyed by characterId, not sessionId) picks up the new sessionId
-  // via its sessionIdRef. On failure, surface the error in the picker so the
-  // user can retry (the connecting/error UI lives in the Launcher).
-  function handleReconnectTab(id: CharacterId) {
-    const s = sessions.find(x => x.characterId === id)
-    if (!s || s.status.connected) return
-    window.api.destroySession(s.sessionId)
-    // Attach sessions re-ATTACH to their saved listener — running the normal
-    // login here would spawn a SECOND Lich against an account whose headless
-    // session is still logged in, and DR would bounce one of them. Identity
-    // is pinned from the session record (see runAttach's `fixed` note) so the
-    // revived tab keeps the same characterId and replaces this one.
-    if (s.attach) {
-      const { host, port } = s.attach
-      setReconnectingIds(prev => new Set(prev).add(id))
-      runAttach(s.character, host, port, { account: s.account, game: s.game }, undefined, undefined, true)
-        .then(err => { if (err) showToast({ title: `${s.character} could not re-attach`, message: err }) })
-        .catch(err => showToast({ title: `${s.character} could not re-attach`, message: String(err) }))
-        .finally(() => setReconnectingIds(prev => { const n = new Set(prev); n.delete(id); return n }))
-      return
-    }
-    const c: LauncherCharacter = {
-      name: s.character, profile: profileKey(s.character, s.game), account: s.account, game: s.game, useLich: s.useLich,
-      hidden: false, favorite: false,
-    }
+  // via its sessionIdRef. A failure is a toast.
+  //
+  // B693 (Qij): also offered on a tab that still LOOKS connected. A dropped
+  // hotspot can leave the socket open with nothing behind it, and the way out
+  // was Disconnect, wait, Reconnect. Now Reconnect logs that session out first
+  // (waiting for Lich to let go of the account, B571) and then logs back in.
+  // The tab shows its Reconnecting… spinner for the whole of it, and a second
+  // click while one runs does nothing. Closing the tab meanwhile ends it.
+  async function handleReconnectTab(id: CharacterId) {
+    const s = sessionsRef.current.find(x => x.characterId === id)
+    if (!s || reconnectingRef.current.has(id)) return
+    const token = {}
+    reconnectingRef.current.set(id, token)
+    const closed = { get current() { return reconnectingRef.current.get(id) !== token } }
     setReconnectingIds(prev => new Set(prev).add(id))
-    runConnect(c, { quiet: true })
-      .catch(err => showToast({ title: `${s.character} could not reconnect`, message: String(err) }))
-      .finally(() => setReconnectingIds(prev => { const n = new Set(prev); n.delete(id); return n }))
+    try {
+      if (s.status.connected) {
+        try { await window.api.disconnectAwait(s.sessionId, true) } catch (err) { console.error(err) }
+        // Up to 35 s through Lich: the tab may have been closed, or moved to
+        // another window (whose session we must not destroy), meanwhile.
+        if (closed.current || !sessionsRef.current.some(x => x.characterId === id && x.sessionId === s.sessionId)) return
+      }
+      window.api.destroySession(s.sessionId)
+      // Attach sessions re-ATTACH to their saved listener — running the normal
+      // login here would spawn a SECOND Lich against an account whose headless
+      // session is still logged in, and DR would bounce one of them. Identity
+      // is pinned from the session record (see runAttach's `fixed` note) so the
+      // revived tab keeps the same characterId and replaces this one.
+      if (s.attach) {
+        const { host, port } = s.attach
+        try {
+          const err = await runAttach(s.character, host, port, { account: s.account, game: s.game }, closed, undefined, true)
+          if (err) showToast({ title: `${s.character} could not re-attach`, message: err })
+        } catch (err) { showToast({ title: `${s.character} could not re-attach`, message: String(err) }) }
+        return
+      }
+      const c: LauncherCharacter = {
+        name: s.character, profile: profileKey(s.character, s.game), account: s.account, game: s.game, useLich: s.useLich,
+        hidden: false, favorite: false,
+      }
+      try { await runConnect(c, { quiet: true, cancelRef: closed }) }
+      catch (err) { showToast({ title: `${s.character} could not reconnect`, message: String(err) }) }
+    } finally {
+      if (reconnectingRef.current.get(id) === token) reconnectingRef.current.delete(id)
+      setReconnectingIds(prev => { const n = new Set(prev); n.delete(id); return n })
+    }
   }
 
   const isEmpty       = sessions.length === 0
@@ -2701,6 +2760,15 @@ function AppShell() {
           initialSetName={bulkPickerSet}
           onCancel={() => { setBulkPickerSource(null); setBulkPickerSet(null) }}
           onConfirm={runBulkConnect}
+          // Saved teams at the top (B692): the launcher's own team path, so
+          // the skips, the Keep/Switch chooser and the tab ordering match.
+          connectedKeys={connectedCharacterNames}
+          onConnectTeam={(picks, name) => {
+            if (teamRunBusy()) return
+            setBulkPickerSource(null)
+            setBulkPickerSet(null)
+            handleReconnectLast(picks, name)
+          }}
         />
       )}
 

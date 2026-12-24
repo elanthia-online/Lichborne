@@ -227,6 +227,12 @@
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
+/* The first zone needs no divider: the header band is right above it (the
+   Saved teams or the Accounts heading, B692). */
+.cne-body > .tl-section:first-child {
+  border-top: none;
+  padding-top: 0;
+}
 /* The label itself is the shared `.ui-section-label` (ui.css) since v0.19.7 —
    the private copy used --text-faint, ~2.4:1 on Classic Light's white. */
 /* "3 of 5" — the running answer to "what will Connect actually do". */
@@ -264,6 +270,19 @@
    row wrapper exists because buttons don't belong inside the <label>. The drop
    marker is a box-shadow so nothing shifts while dragging, and the accent is
    mixed toward the text colour so it shows on dark-accent themes (#150). */
+/* Saved teams (B692). The rows are the launcher's own Teams rows
+   (`.launcher-team*`, launcher.css), so the two look alike; this only frames the
+   list. Bounded and scrollable: it is as long as the teams the player saved
+   (pitfall #109). */
+.tl-teams {
+  border: 1px solid color-mix(in srgb, var(--modal-border) 70%, transparent);
+  border-radius: var(--radius-sm, 4px);
+  max-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tl-teams .launcher-team { padding: 6px 10px; }
+
 .tl-account-row {
   display: flex;
   align-items: flex-start;

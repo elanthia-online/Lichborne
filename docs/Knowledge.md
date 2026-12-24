@@ -1250,6 +1250,25 @@ No raw capture has one, so the XML around it (mono output, a stream) is NOT veri
 Lichborne use: the Profile item in the player menus and on the contact card, and
 filling a contact from any reply (`src/renderer/profileParse.ts`, DESIGN §57.5).
 
+## DR commands during roundtime, and how a dead link is noticed (verified 2026-12-23)
+
+**DR does not hold a command sent during roundtime.** It refuses it with `...wait N seconds.`
+(`N` whole seconds). Sekmeht's captures have 128 of these (84 × 1 s, 41 × 2 s), all from
+commands sent while roundtime ran. So any "type now, run when roundtime ends" behaviour is the
+client's: Genie's `#send` (waits for roundtime) and `#do` (also stun and webs), with
+`#queue clear` (`Genie4/Lists/CommandQueue.cs`, `Core/Command.cs`); Avalon did it for all
+typed input. Lichborne's version is F147 (DESIGN §38.8).
+
+**Lich's game socket is tuned for a dead link** (`lib/common/game_transport.rb`
+`configure_socket`, through `SocketConfigurator`): TCP keepalive on, first probe after 30 s idle,
+then every 30 s; linger 5 s; receive and send timeouts 30 s; `tcp_maxrt` 10 (Windows only).
+When that socket fails Lich ends, which closes the front end's connection, and Lichborne shows
+the drop. Lichborne's own socket to Lich is loopback and never drops by itself, so through
+Lich, noticing a lost network is entirely Lich's job. How long Windows takes to give up after
+the first unanswered probe is not measured here. **DR can be silent for a long time**: gaps of
+15 minutes to two hours between received lines appear in the captures with the connection
+fine, so silence is not a usable sign of a dead link.
+
 ## DR protocol — `<crtrStatus>`, the id-keyed creature feed (v0.20.2)
 
 Verified against Agan's and Sekmeht's raw captures (2026-10-02) and Lich's own

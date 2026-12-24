@@ -50,8 +50,8 @@ export interface CharacterMenuEnv {
 
 /**
  * Order is deliberate and matches the tab menu's established convention:
- * non-destructive window moves first, then a divider, then the connection
- * toggle, then Close. Disconnect must never be the first item under the cursor
+ * non-destructive window moves first, then a divider, then Reconnect (and
+ * Disconnect while connected), then Close. Disconnect must never be the first item under the cursor
  * (Binu kept fat-fingering it), and Close — which ends the session outright —
  * sits below even that.
  *
@@ -79,13 +79,16 @@ export function buildCharacterMenu(t: CharacterMenuTarget, env: CharacterMenuEnv
 
   if (items.length > 0 && items[items.length - 1].label !== null) items.push({ label: null })
 
+  // Reconnect is offered on a CONNECTED tab too (B693, Qij): a connection that
+  // died without the socket closing (a dropped hotspot) still reads as
+  // connected, and the fix used to be Disconnect, wait, then Reconnect. Here it
+  // logs out and back in as one step. Disconnect stays below it.
+  items.push({ label: `Reconnect ${t.character}`, onClick: () => env.onReconnect(t.characterId) })
   if (t.connected) {
     // Direct IPC, not the `lichborne:session-action` bridge — that only reaches
     // the ACTIVE GameWindow, and this menu must act on whichever character was
     // right-clicked. The tab/card greys via connection-status either way.
     items.push({ label: `Disconnect ${t.character}`, onClick: () => window.api.disconnect(t.sessionId) })
-  } else {
-    items.push({ label: `Reconnect ${t.character}`, onClick: () => env.onReconnect(t.characterId) })
   }
 
   // Leaving the Overview is DELIBERATE by design: a card click only selects it

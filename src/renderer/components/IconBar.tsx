@@ -1,11 +1,12 @@
 // IconBar — the per-session status strip: hands (L/R), prepared spell, and the
 // indicator chips (stance · invisible · webbed · joined · hidden · combat ·
-// affliction).
+// stun · affliction).
 //
-// Pure display over parser-fed state. Two chips are MULTIPLEXED by priority:
-// combat = bleeding > stunned > dead (bleeding wins on a dead-and-bleeding
-// character — that's the actionable signal), and affliction = poisoned >
-// diseased in its OWN slot so a poisoned-AND-bleeding character shows both.
+// Pure display over parser-fed state. Three chips are MULTIPLEXED by priority:
+// combat = bleeding > dead (bleeding wins on a dead-and-bleeding character —
+// that's the actionable signal), stun = unconscious > stunned, and affliction
+// = poisoned > diseased, each in its OWN slot so states that come together
+// (a stun nearly always draws blood, B691) all show.
 // "Joined" (not "Grouped"): DR's IconJOINED marks the FOLLOWER, never the
 // group leader — read the inline note before renaming it.
 //
@@ -40,27 +41,32 @@ export default function IconBar({ stance, indicators, rightHand, leftHand, spell
   const stanceKey = (stance || 'standing').toLowerCase()
   const stanceCls = STANCE_CLASS[stanceKey] ?? 'stance-standing'
 
-  // Combat slot — immediate states that put the character in obvious
-  // danger. Multiplexed priority: bleeding > unconscious > stunned > dead.
-  // Bleeding wins on a dead-and-bleeding character because that's the
-  // actionable signal (an empath needs to know there's still time before
-  // decay); by the same rule unconscious outranks stunned, since it takes
-  // away everything a stun takes away and more. "Unconscious" comes from the
-  // status prompt's `U`, not an indicator tag (see the parser) — so it only
-  // appears for a player who has `set statusprompt` on.
+  // Combat slot — bleeding > dead. Bleeding wins on a dead-and-bleeding
+  // character because that's the actionable signal (an empath needs to know
+  // there's still time before decay).
+  //
+  // B691 (Qij): Stunned used to share this slot, below Bleeding, so it was
+  // almost never seen: a trap or a beating that stuns you nearly always draws
+  // blood in the same line (29 of 31 stuns in Sekmeht's captures arrived while
+  // Bleeding was already on). It has its own slot now, like Poisoned.
   const combatText = indicators.bleeding ? 'Bleeding'
-    : indicators.unconscious ? 'Unconscious'
-    : indicators.stunned ? 'Stunned'
     : indicators.dead    ? 'Dead'
     : null
   const combatCls = indicators.bleeding ? 'ind-bleeding'
-    // Shares the stunned styling deliberately: the two can never occupy this
-    // slot at once, and the WORD carries the difference, so no new palette
-    // entry has to be reviewed against 21 themes (§34.7 — never colour alone).
-    : indicators.unconscious ? 'ind-stunned'
-    : indicators.stunned ? 'ind-stunned'
     : indicators.dead    ? 'ind-dead'
     : ''
+
+  // Stun slot — unconscious > stunned: unconscious takes away everything a
+  // stun takes away and more. "Unconscious" comes from the status prompt's
+  // `U`, not an indicator tag (see the parser), so it only appears for a
+  // player who has `set statusprompt` on.
+  const stunText = indicators.unconscious ? 'Unconscious'
+    : indicators.stunned ? 'Stunned'
+    : null
+  // Both use the stunned styling deliberately: the two can never occupy this
+  // slot at once, and the WORD carries the difference, so no new palette entry
+  // has to be reviewed against every theme (§34.7 — never colour alone).
+  const stunCls = stunText ? 'ind-stunned' : ''
 
   // Affliction slot — ongoing medical conditions that can ride alongside
   // bleeding/stunned (you can be bleeding AND poisoned simultaneously).
@@ -81,9 +87,10 @@ export default function IconBar({ stance, indicators, rightHand, leftHand, spell
   // (ATTENTION_DEFS) so the two surfaces can't drift; a multiplexed slot also
   // says which states share it.
   const combatDesc = indicators.bleeding ? ATTENTION_DEFS.bleeding.desc
-    : indicators.unconscious ? 'Unconscious — you are out cold and nothing you send will go through. Reported by the status prompt, so it needs `set statusprompt` on.'
-    : indicators.stunned ? ATTENTION_DEFS.stunned.desc
     : indicators.dead    ? ATTENTION_DEFS.dead.desc
+    : ''
+  const stunDesc = indicators.unconscious ? 'Unconscious — you are out cold and nothing you send will go through. Reported by the status prompt, so it needs `set statusprompt` on.'
+    : indicators.stunned ? ATTENTION_DEFS.stunned.desc
     : ''
   const afflictionDesc = indicators.poisoned
     ? CONDITION_TITLES.poisoned
@@ -108,7 +115,9 @@ export default function IconBar({ stance, indicators, rightHand, leftHand, spell
     { key: 'hidden',     text: 'Hidden',               cls: 'ind-hidden',    active: !!indicators.hidden,
       title: CONDITION_TITLES.hidden },
     { key: 'combat',     text: combatText ?? '',        cls: combatCls,       active: !!combatText,
-      title: `${combatDesc} (This slot shows the most urgent of Bleeding, Unconscious, Stunned and Dead.)` },
+      title: `${combatDesc} (This slot shows Bleeding before Dead.)` },
+    { key: 'stun',       text: stunText ?? '',          cls: stunCls,         active: !!stunText,
+      title: `${stunDesc} (This slot shows Unconscious before Stunned, and can show alongside Bleeding.)` },
     { key: 'affliction', text: afflictionText ?? '',    cls: afflictionCls,   active: !!afflictionText,
       title: `${afflictionDesc} (This slot shows Poisoned before Diseased, and can show alongside Bleeding or Stunned.)` },
   ]

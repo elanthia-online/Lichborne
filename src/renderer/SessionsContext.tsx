@@ -38,6 +38,7 @@ export type CharacterId = string
 // `export … from` would not bind the name for this file's own use below), and
 // re-exported because this is where renderer code has always imported it from.
 import { makeCharacterId } from '../shared/characterId'
+import { reorderOwned } from '../shared/sessionOrder'
 export { makeCharacterId }
 
 // Snapshot of game-state signals that the tab bar (and any other consumer)
@@ -122,6 +123,10 @@ interface SessionsContextValue {
   // Move a tab to `toIndex` in this window's strip (Qij, v1.3.2). The index is
   // where the tab ends up, counted after it has been taken out.
   moveSession: (id: CharacterId, toIndex: number) => void
+  // Put these tabs in this order, each within the slots the group already
+  // holds, so tabs not listed keep their places (a team's tabs in team order,
+  // B692). Ids this window doesn't have are ignored.
+  orderSessions: (ids: CharacterId[]) => void
   getSession: (id: CharacterId) => SessionRecord | undefined
   updateStatus: (id: CharacterId, partial: Partial<SessionStatus>) => void
   // Update the display name of a session to the server-canonical case (from
@@ -197,6 +202,11 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const orderSessions = useCallback((ids: CharacterId[]) => {
+    const wanted = new Set(ids)
+    setSessions(prev => reorderOwned(prev, s => wanted.has(s.characterId), s => s.characterId, ids) ?? prev)
+  }, [])
+
   const setActive = useCallback((id: CharacterId) => {
     setActiveId(id)
   }, [])
@@ -247,8 +257,8 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<SessionsContextValue>(() => ({
-    sessions, activeId, setActive, addSession, removeSession, moveSession, getSession, updateStatus, updateCharacterName,
-  }), [sessions, activeId, setActive, addSession, removeSession, moveSession, getSession, updateStatus, updateCharacterName])
+    sessions, activeId, setActive, addSession, removeSession, moveSession, orderSessions, getSession, updateStatus, updateCharacterName,
+  }), [sessions, activeId, setActive, addSession, removeSession, moveSession, orderSessions, getSession, updateStatus, updateCharacterName])
 
   return <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>
 }

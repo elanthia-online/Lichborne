@@ -586,8 +586,8 @@ Displayed alongside or below the vitals. All state comes from `<indicator>` XML 
 | Hidden | `<indicator id="hidden">` | Lock icon when hidden |
 | Bleeding | `<indicator id="bleeding">` | Red dot when bleeding |
 | Webbed | `<indicator id="webbed">` | Chain icon when webbed |
-| Stunned | `<indicator id="stunned">` | Shape/border change (respects Epilepsy Safe mode — never flashes) |
-| Unconscious | **no indicator tag** — the `U` in the status prompt (`SUP>`), decoded in StormFrontParser and re-emitted as a synthetic `unconscious` indicator | Shares the combat slot, ranked bleeding > unconscious > stunned > dead. Needs `set statusprompt` on, so it never appears for a player without it (B426) |
+| Stunned | `<indicator id="stunned">` | Shape/border change (respects Epilepsy Safe mode — never flashes). Its own "stun" slot since v1.3.3 (B691): it used to share the combat slot below Bleeding, and a stun nearly always arrives with blood, so it was rarely seen. The combat slot is now Bleeding > Dead |
+| Unconscious | **no indicator tag** — the `U` in the status prompt (`SUP>`), decoded in StormFrontParser and re-emitted as a synthetic `unconscious` indicator | Shares the stun slot with Stunned, ranked unconscious > stunned. Needs `set statusprompt` on, so it never appears for a player without it (B426) |
 | Dead | `<indicator id="dead">` | Skull — hard to miss |
 
 ### 5.3 Vital Bar Display
@@ -1899,7 +1899,7 @@ Two IPC channels for disconnect, differing only in wait semantics:
 | Channel | Wait shape | Caller |
 |---|---|---|
 | `disconnect` (fire-and-forget) | `gracefulDisconnect` with 5s ack-wait, fire-and-forget | In-tab Disconnect button |
-| `disconnect-await` (returns Promise) | Same `gracefulDisconnect` but awaitable | Conflict-modal auto-disconnect path (needs the slot release confirmed) |
+| `disconnect-await` (returns Promise) | Same `gracefulDisconnect` but awaitable | Conflict-modal auto-disconnect path (needs the slot release confirmed); Reconnect on a still-connected tab (§13.6.9) |
 
 App shutdown (`mainWindow.on('close')`) uses a third variant: `gracefulDisconnect({ quickClose: true })` — sends QUIT, calls `socket.end()` so the OS sends FIN after the send buffer drains (bytes guaranteed to leave), then force-closes. No server-ack wait. Shutdown drops from up-to-5s/session to ~300ms total. A "Closing — disconnecting N characters…" overlay (or "Closing — backing up profiles…" when no sessions are active) paints during the brief work via the new `shutdown-starting` IPC.
 
@@ -2208,6 +2208,71 @@ team.
   order shows nowhere.
 - **No slash command**, by decision: moving a tab is a drag or a menu item, and
   the order isn't a setting anyone types.
+
+### 13.6.8 Saved teams in Team Login, and a team's tabs in team order (B692, v1.3.3)
+
+Qij: File → Team Login showed every account and no saved teams, even one just
+saved there. v0.18.4 (F97) had moved teams onto the launcher and left the picker
+with "save a line-up" only, so the menu's Team Login had no way to start one.
+
+- **Saved teams at the top of the picker.** One row per team, drawn with the
+  launcher's own Teams-row classes (`.launcher-team*`), framed and bounded by
+  `.tl-teams` (it scrolls past ~14rem, pitfall #109). Members show ON (struck
+  through: logged in, in any window, from App's roster), READY or MISSING
+  (italic), as on the launcher. **Connect** goes through `onConnectTeam` →
+  App's `handleReconnectLast(picks, teamName)`, the launcher's team path, so
+  the already-on skips, the Keep/Switch chooser and `teamConnectOrder` are the
+  same. **Edit** loads the team into the account list below (`applySet`) with
+  "Save this line-up as a team" ticked under its name. The list follows
+  `BULK_SETS_CHANGED_EVENT` and `storage`, so a team saved in the picker
+  shows there at once.
+- **One button rule for both places:** `teamButton(ready, on)` in bulkSets.ts
+  (harnessed): "Connect N →" while anyone would log in; "Order tabs" when
+  everyone is on and at least two are; otherwise disabled. The launcher's
+  TeamRow uses it too.
+- **A team's tabs in team order.** A connect from a saved team (either place)
+  carries the team's tab ids (`makeCharacterId` from each pick) as
+  `TeamRun.arrange`; `finishTeamRun` (so a Retry too) calls
+  `arrangeTeamTabs`, which reorders those tabs within the slots they already
+  hold (`SessionsContext.orderSessions` → `reorderOwned`, the F146 function)
+  so other tabs keep their places, and App's tab-order message keeps main and
+  Reconnect Last in step. It is always applied rather than gated on the ref's
+  view, because the run's last tab can land in the same moment. Order tabs does
+  this alone, with a toast. Only this window's tabs move; Team Login's
+  hand-picked line-ups and Reconnect Last don't reorder anything. The Overview
+  follows the tab order in its tab-order sort, and for ties in attention order.
+- **No slash command**, as for Team Login itself.
+
+### 13.6.9 Reconnect on a tab that still looks connected (B693, v1.3.3)
+
+Qij's hotspot dropped and came back; Lichborne kept showing him connected, and the way
+out was Disconnect, wait, then Reconnect. Through Lich, our socket only reaches Lich on this
+machine, so it stays open until Lich notices its game link is gone (Lich's keepalive,
+Knowledge.md "DR commands during roundtime, and how a dead link is noticed").
+
+- **The menu.** The shared character menu (`buildCharacterMenu`, tab and Overview card)
+  lists **Reconnect** always, and **Disconnect** below it while connected. Disconnect stays
+  below so it is never the first connection item under the cursor.
+- **One step.** `handleReconnectTab` (App.tsx), for a connected tab, first awaits
+  `disconnect-await` with `waitForRelease` (B571: through Lich that can take up to 35 s while
+  Lich drains its scripts and lets go of the account), then destroys the old session and logs
+  in again exactly as for a dropped tab. An attached tab detaches and re-attaches. The tab's
+  Reconnecting… spinner covers both halves, and `reconnectingRef` makes a second click while
+  one runs do nothing (the state set re-renders too late to guard it).
+- **Closing the tab ends it.** Each Reconnect holds a token in `reconnectingRef`, and
+  `handleCloseTab` drops it. After the logout wait, a missing token (or a tab no longer in
+  this window, moved meanwhile) stops the Reconnect; during the login the same token is the
+  cancel flag `runConnect`/`runAttach` already take, so a login that lands anyway is closed
+  again rather than becoming a tab. Found in the bug check: without it, closing the tab
+  during the wait logged the character back in as a new tab. A dropped tab's Reconnect had
+  the same gap during its login, now closed too.
+- **The hint that leads here.** The no-reply notice (B572, `armNoReply` in main.ts) now fires
+  after **15 s** (was 20) and names this menu item. In 1,282 sends across 30 captures the first
+  reply came in a median 0.19 s and never later than 3.1 s.
+- **Direct connections** also got a TCP keepalive on the game socket
+  (`setKeepAlive(true, 30_000)`, ConnectionManager), so there a dead link becomes a real
+  disconnect.
+- **No slash command:** a menu action on a character, like Disconnect.
 
 ### 13.6.5 Per-Shard Tabs (CharacterId)
 
@@ -9934,6 +9999,44 @@ plus `anyDialogOpen()` for every APP-level dialog a per-session ref cannot see, 
 B459 after B449 found the same hole in the macro guard); never mid-IME (`e.isComposing`); never
 when something above already consumed the key (`e.defaultPrevented` — covers macro-bound printable
 keys). **Always on, no setting** — matches the siblings; add a toggle only on a real tester ask.
+
+### 38.8 Commands held during roundtime (F147, v1.3.3)
+
+Qij, after Avalon: type a command during roundtime and have it sent when the roundtime ends,
+for "popping in" on a running script to tend or appraise. DR doesn't hold commands itself: one
+sent during roundtime is refused with "...wait N seconds." (128 times in Sekmeht's captures).
+Genie does it per command (`#send` waits for roundtime, `#do` also for stun and webs, `#queue
+clear`). Avalon did it always, which Qij found a pain, so here it is a setting, **off by
+default**. Sekmeht's calls: typed commands only, roundtime only, cleared with Esc then Q (a
+thanks to Qij), the chip's ✕, or `/queue clear`.
+
+- **What is held:** a line typed in the command bar, or aimed at the character from the
+  Overview bar or Quick Send (`dispatchUserText`'s `typed` flag), while `rtExpires` is in the
+  future. The WHOLE line is one entry and is released through `dispatchUserText` as if typed
+  then, so `n;n;e` and aliases behave exactly as typing them would. Never held: slash commands
+  and `#goto` (handled earlier), Lich `;` lines, macros and macro tokens, a dropped tab.
+- **How many:** 1–5 per character (default 1). A line typed into a full queue is refused with
+  a line (`queueFullText`) and left in the bar; nothing is sent.
+- **Release:** the trigger queue's rules (§14.10c), pure in [commandQueue.ts](../src/renderer/commandQueue.ts)
+  (`shouldHold`, `nextRelease`, harnessed). The first entry goes when the roundtime is over;
+  each later one waits for the prompt answering the one before (or 1 s), then for any
+  roundtime that prompt reported, so two held commands land a turn apart. The expiry is
+  anchored on the server's clock and lands at or after the real end, so there is **no retry
+  on "...wait"**: with a script running, that line could be the script's, and a retry would
+  send yours twice.
+- **What you see:** a "Queued:" chip on the right of the command input (absolute, so the bar's
+  height never changes), its tooltip listing every held line; ✕ drops them. In the game window
+  (Sekmeht, after first use: holding showed nothing there) the line echoes `>command` as it is
+  held, followed by `queuedText`: "Added to the queue (N of SIZE)…". That echo is display only;
+  the command is logged as `>cmd` and echoed again when it is actually sent, so the session log
+  records sends, and the slot line goes to the log as [sys].
+- **Clearing:** Esc then Q within a second (`ESC_Q_MS`), only while something is held, so a Q
+  at any other time is just a Q; Esc still clears the line as before. Also the ✕ and
+  `/queue clear`. A disconnect, a reconnect-in-place and unmount empty the queue.
+- **Setting:** app-wide, `SharedProfile.commandQueue` `{ enabled, size }` (optional, so
+  older files read as off, and written only once the player has chosen, B544's rule),
+  Settings → Behavior, and `/queue` (bare status · `on` · `off` ·
+  `clear` · `size N`).
 
 ---
 

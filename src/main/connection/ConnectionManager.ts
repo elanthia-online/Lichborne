@@ -287,9 +287,18 @@ export class ConnectionManager extends EventEmitter {
     return new Promise((resolve, reject) => {
       this.gameSocket = new net.Socket()
       this.gameSocket.setEncoding('utf8')
+      // B693 (Qij): a link that drops without closing (a phone hotspot going
+      // away) left this socket looking live forever, so the tab stayed
+      // "connected" and only a manual Disconnect freed it. Keepalive probes
+      // turn a dead path into a real 'close' (→ 'disconnect'), the same
+      // setting AttachConnection uses and for the same reason. DR leaving a
+      // character silent for minutes is normal, so silence alone can't be the
+      // signal; the probes are a few bytes a minute. Set once connected, as
+      // AttachConnection does.
       let handshakeDone = false
 
       this.gameSocket.connect(port, host, () => {
+        this.gameSocket!.setKeepAlive(true, 30_000)
         this.gameSocket!.write(key + '\n')
         this.gameSocket!.write(CLIENT_ID + '\n')
         resolve()
