@@ -42,6 +42,8 @@ import { scopedKey, normalizeCharacter, GLOBAL_RULES_SCOPE } from './characterSc
 import { sharedMigrations, characterMigrations, runMigrations } from './profile-migrations'
 import { loadBulkSets, saveBulkSets } from './bulkSets'
 import { loadCommandHistorySettings, saveCommandHistorySettings } from './commandHistorySettings'
+import { storedGameMenuMode, saveGameMenuMode } from './gameMenus'
+import { coerceGameMenuMode } from '../shared/gameMenus'
 import { storedCommandQueueSettings, saveCommandQueueSettings, coerceCommandQueueSettings } from './commandQueue'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from './characterNotices'
 import { loadCharacterColors, storeCharacterColors, coerceCharacterColors } from './characterColors'
@@ -155,6 +157,7 @@ export function buildSharedProfile(): SharedProfile {
     automationAnalytics: localStorage.getItem('lichborne.automationAnalytics') === 'true',
     commandHistory: loadCommandHistorySettings(),
     // Only once chosen (B544): absent means "the default".
+    ...(storedGameMenuMode() ? { gameMenus: storedGameMenuMode() } : {}),
     ...(storedCommandQueueSettings() ? { commandQueue: storedCommandQueueSettings() } : {}),
     characterNotices: loadCharacterNoticesEnabled(),
     characterColors: loadCharacterColors(),
@@ -479,6 +482,8 @@ export async function importSharedProfile(): Promise<void> {
   if (data.commandQueue && typeof data.commandQueue === 'object') {
     saveCommandQueueSettings(coerceCommandQueueSettings(data.commandQueue))
   }
+
+  if (coerceGameMenuMode(data.gameMenus)) saveGameMenuMode(coerceGameMenuMode(data.gameMenus))
 
   // Only a real boolean is taken; anything else leaves the default (on).
   if (typeof data.characterNotices === 'boolean') saveCharacterNoticesEnabled(data.characterNotices)

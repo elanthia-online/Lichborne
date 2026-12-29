@@ -92,6 +92,9 @@ export interface SharedProfile {
   // Hold commands typed during roundtime (F147, v1.3.3). App-wide like the
   // history setting; optional → older files read as off.
   commandQueue?: { enabled: boolean; size: number }
+  // The game's own menus on clicked names (F148, v1.3.3). App-wide; absent = no
+  // choice made, which reads as 'auto'.
+  gameMenus?: 'auto' | 'on' | 'off'
   // Character status notifications (v0.20.0): toasts when a character is in
   // the game, drops, or reconnects. App-wide. Optional → an older file loads as
   // absent, which reads as ON (the default).

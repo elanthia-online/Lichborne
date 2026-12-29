@@ -151,6 +151,8 @@
 54. [Small fixes from a read-through, and lessons from ProfanityFE (v0.20.5)](#54-small-fixes-from-a-read-through-and-lessons-from-profanityfe-v0205)
 55. [The rich DragonRealms stream (v0.21.0)](#55-the-rich-dragonrealms-stream-v0210)
 56. [GemStone IV support — panels, login by game, Lich installs, profile keys (PRs 4–10, the gs4 stack)](#56-gemstone-iv-support--panels-login-by-game-lich-installs-profile-keys-prs-410-the-gs4-stack)
+57. [The game wikis: Look up, and contacts' character pages (v1.3.2)](#57-the-game-wikis-look-up-and-contacts-character-pages-v132)
+58. [The game's own link menus (v1.3.3)](#58-the-games-own-link-menus-v133)
 
 ---
 
@@ -13301,3 +13303,37 @@ Sekmeht, on the card: *"The Elanthipedia information does make the contact card 
 ### 57.6 Not built yet
 
 The creature card (a creature page's fields, e.g. DR `{{Critter}}` caps, GemStone `{{Creature start2}}` level and areas) and "good for my ranks / level". Elanthipedia also runs Semantic MediaWiki (`action=ask` works), which could answer those directly.
+
+## 58. The game's own link menus (v1.3.3)
+
+mrhoribu, 2026-12-29 (F148). GemStone IV has always offered a menu for a clicked name: the client asks, and the server answers with the verbs valid for that exact thing. Wrayth shows it. Lichborne had clickable names (§55.5) but built a small fixed menu from the id, and dropped the game's tags. The wire facts are in Knowledge.md, "Link menus".
+
+### 58.1 Shape
+- **Main owns the protocol** ([gameMenus.ts](../src/main/gameMenus.ts), one `GameMenus` per session). `takeLine` runs before `StormFrontParser` and removes the menu tags, handing back the rest of the line (null when nothing is left). The parser and everything after it are unchanged.
+- **The renderer asks by IPC** (`game-menu:request`, an invoke). It is not a GameEvent: those are buffered and replayed to a window that takes a session over, and an old menu must not come back.
+- **One new kind of menu row** (`CtxItem`'s `pending`, a promise of rows). `linkMenu` stays synchronous and adds it after Lichborne's rows, so the main window, stream panels, Room and Creatures panels all have it with no change of their own.
+- **ContextMenu waits up to 300 ms for a pending row before it appears**, then opens without it and adds the rows when they come. Answers in the logs took 0.16 s (median of 22). Opening first and growing after moves rows under the pointer when the menu has to shift up.
+
+### 58.2 The verb list
+`{userData}/verb-lists/<GAME CODE>.json`, a cache. One per game code because Prime, Test and Shattered report different timestamps; one shared list would be asked for with the wrong one and miss verbs. Written only when a sync finishes, so a cut-off fetch keeps the old timestamp and is repeated. Another client's sync on the same Lich never moves our timestamp: it started from its own, so entries between the two never reached us.
+
+The list is fetched at login when the game sends `<updateverbs>`, and otherwise (an attach, which misses the login) after the first menu answer. Never before it: two commands at once would use up a player's type-ahead.
+
+### 58.3 The rows
+- **Lichborne's rows are first and never change** (contacts, the wiki, Look / Get / Face). A game verb already among them is left out (`linkMenuCommands`), including the game's longer form for a container's item (`get #1 in #2`).
+- Up to 8 verbs are listed flat. More are grouped by the game's category number, with names of ours (`GROUP_NAMES`; the game never names them). Groups of one or two are listed, not hidden in a submenu.
+- **A scrolling menu can't hold submenus** (they'd be clipped), so a long group lists its named parts (`5_roleplay-swear` → Swear) beside it, not inside it.
+- A category that isn't a number becomes a group of its own, so another game's names work as they come.
+- Left out: a verb whose placeholder has no value, retired verbs (listed with an empty command), numbers not in the list, and `_` commands, which open one of the game's dialog windows. Lichborne doesn't draw those.
+- A chosen verb goes through the echoing `sendCommand`, like every other link action. Nothing is sent to the game except by the player's click (Principle #1); the `_menu` question itself is silent.
+
+### 58.4 The two games
+`auto` (the default) asks GemStone always. DragonRealms is asked only once its server has sent one of the menu tags in this session: before that nothing extra is sent, and a DR menu is Lichborne's alone. Eleven DR captures from 2026-11 (over 230,000 links) contain none of the tags, and what DR does with `_menu` is unknown. `on` asks in either game, which is how to find out; if DR turns out to answer but not to announce itself, `auto`'s rule is `GameMenus.enabled`.
+
+Two requests in a row with no answer (3 s each) stop `auto` for that connection until a menu tag is seen again.
+
+### 58.5 Setting and slash
+`SharedProfile.gameMenus` (`auto` / `on` / `off`), app-wide, stored only when the player chooses (B544). Settings → Behavior, and `/gamemenus`. GameWindow tells main the setting when it mounts and on every change; an `<updateverbs>` that arrived before that is answered then.
+
+### 58.6 Not built
+The game's dialog windows; drag and drop between containers (`_drag`); the `menuLink` buttons in GemStone's quick bar, which open menus the same way; asking while the pointer hovers.

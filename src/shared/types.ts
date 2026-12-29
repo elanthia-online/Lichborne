@@ -219,6 +219,10 @@ export const IPC = {
   // GameEvent: those are buffered for replay, and a replayed launch would
   // reopen the browser when a character moves to another window.
   LAUNCH_URL:        'launch-url',
+  // v1.3.3: the game's own menu for a clicked name (DESIGN §58). The setting,
+  // sent by the session's window; and one request, answered with its rows.
+  GAME_MENU_MODE:    'game-menu:mode',
+  GAME_MENU_REQUEST: 'game-menu:request',
   DISCONNECT:        'disconnect',
   GAME_EVENT:        'game-event',
   CONNECTION_STATUS: 'connection-status',

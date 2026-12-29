@@ -141,7 +141,7 @@ function gsExpFromBar(buf: Omit<GsExperienceEvent, 'type'>, id: string, attrs: R
   }
 }
 
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   return text
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -262,7 +262,7 @@ export function parseInlineRoomName(raw: string): { name: string; gameId?: numbe
   return { name, ...(id ? { gameId: parseInt(id, 10) } : {}) }
 }
 
-function parseTag(raw: string): ParsedTag {
+export function parseTag(raw: string): ParsedTag {
   const closing = raw.startsWith('</')
   const selfClosing = raw.endsWith('/>')
   const inner = raw.slice(closing ? 2 : 1, selfClosing ? -2 : -1).trim()

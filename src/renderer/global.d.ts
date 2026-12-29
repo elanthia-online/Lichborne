@@ -38,6 +38,9 @@ declare global {
       /** Run `text` as if typed in that character's own command bar (echo + log). */
       sendUserText: (sessionId: SessionId, text: string) => void
       onUserText: (cb: (p: import('../shared/types').UserTextPayload) => void) => () => void
+      /** The game's own link menus (DESIGN §58); null = not asked, or no answer. */
+      setGameMenuMode: (sessionId: SessionId, mode: import('../shared/gameMenus').GameMenuMode) => void
+      requestGameMenu: (sessionId: SessionId, exist: string, noun: string) => Promise<import('../shared/gameMenus').GameMenuEntry[] | null>
       onLaunchUrl: (cb: (p: import('../shared/types').LaunchUrlPayload) => void) => () => void
       disconnect: (sessionId: SessionId) => void
       disconnectAwait: (sessionId: SessionId, waitForRelease?: boolean) => Promise<void>

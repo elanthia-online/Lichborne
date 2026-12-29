@@ -135,6 +135,14 @@ export interface GameLinkActions {
   wikiName?: string
 }
 
+/** The game commands `buildLinkMenu` already offers for a link, so the game's
+ *  own menu (gameMenus.ts) doesn't list them twice. */
+export function linkMenuCommands(l: GameLink): Set<string> {
+  const kind = linkKind(l)
+  const verbs = ['look', ...(kind === 'creature' ? ['face'] : kind === 'object' ? ['get'] : [])]
+  return new Set(verbs.map(v => `${v} #${l.id}`))
+}
+
 /** The actions for one link. */
 export function buildLinkMenu(l: GameLink, a: GameLinkActions, at: { x: number; y: number }): CtxItem[] {
   const kind = linkKind(l)

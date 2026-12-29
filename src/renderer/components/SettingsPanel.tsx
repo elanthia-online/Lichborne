@@ -28,6 +28,8 @@
 import { profileNameOf } from '../../shared/profileKey'
 import { useState, useEffect, useRef, useId } from 'react'
 import { loadCommandHistorySettings, saveCommandHistorySettings, CMD_HISTORY_MIN_MAX } from '../commandHistorySettings'
+import { gameMenuMode, gameMenuModeText, onGameMenuModeChange, saveGameMenuMode } from '../gameMenus'
+import { coerceGameMenuMode } from '../../shared/gameMenus'
 import { loadCommandQueueSettings, saveCommandQueueSettings, CMD_QUEUE_MAX, COMMAND_QUEUE_CHANGED_EVENT, COMMAND_QUEUE_KEY, type CommandQueueSettings } from '../commandQueue'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from '../characterNotices'
 import { useOverviewOptions, setOverviewOptions, MAX_FEED_LINES, type OverviewOptions } from '../overviewStore'
@@ -365,6 +367,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
     saveCommandQueueSettings(next)
     scheduleSharedProfileSave()
   }
+  // F148 — app-wide too. Follows /gamemenus and other windows.
+  const [gameMenus, setGameMenus] = useState(gameMenuMode)
+  useEffect(() => onGameMenuModeChange(() => setGameMenus(gameMenuMode())), [])
   function setCmdHistMin(n: number) {
     const next = { minLength: Math.max(0, Math.min(CMD_HISTORY_MIN_MAX, n)) }
     setCmdHist(next)
@@ -700,8 +705,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
   // for "history" found nothing — and a search for "links" showed it anyway.
   const vCmdHist       = vis('Behavior', 'Remember commands of at least', 'command history', 'up-arrow', 'recall')
   const vCmdQueue      = vis('Behavior', 'Hold commands typed during roundtime', 'queue', 'roundtime', 'type ahead')
+  const vGameMenus     = vis('Behavior', 'Game menus on clicked names', 'link', 'menu', 'verbs', 'click')
   const vNotices       = vis('Behavior', 'Character status notifications', 'toast', 'notification', 'disconnected', 'reconnected', 'ready')
-  const secBehavior    = vAutoLink || vWebSafety || vMapAnim || vMapWalk || vCmdHist || vCmdQueue || vNotices
+  const secBehavior    = vAutoLink || vWebSafety || vMapAnim || vMapWalk || vCmdHist || vCmdQueue || vGameMenus || vNotices
 
   const vAiEnable      = vis('AI', 'Enable AI features', 'artificial intelligence', 'byok')
   const vAiKey         = vis('AI', 'Anthropic API key', 'claude', 'byok')
@@ -1412,6 +1418,23 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               </div>
             </div>
           )}
+          </>)}
+          {vGameMenus && (<>
+          <div className="sp-field-row">
+            <label className="sp-field-label" htmlFor="sp-game-menus">Game menus on clicked names</label>
+            <select
+              id="sp-game-menus"
+              className="sp-select"
+              value={gameMenus}
+              onChange={e => { saveGameMenuMode(coerceGameMenuMode(e.target.value)); scheduleSharedProfileSave() }}
+              title="Adds the game's own list of what you can do with a creature, item or person to the menu you get by clicking its name."
+            >
+              <option value="auto">Automatic</option>
+              <option value="on">Always ask</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div className="sp-field-desc">{gameMenuModeText(gameMenus)}</div>
           </>)}
           {vCmdHist && (<>
           <div className="sp-field-row">
