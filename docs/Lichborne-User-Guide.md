@@ -87,6 +87,8 @@ A few ideas shape everything:
 - **Catch Me Up works on a local model.** A long window is read in parts and then written up. See [Catch Me Up](#catch-me-up).
 - **Keep the model loaded** (optional, off by default) makes a local model answer sooner; Sage and Catch Me Up say when a model is loading. See [Setting AI up](#setting-ai-up).
 - **`/guide [topic]`** opens this guide in your browser at the section you name.
+- **The game's own menus on clicked names** (GemStone IV today): clicking a name also lists what the game lets you do with that exact thing. **Settings → Behavior**, or `/gamemenus`.
+- **Linux: a `.deb` and an `.rpm`** beside the AppImage. See [Install](#1-install).
 
 Earlier versions are on the [releases page](https://github.com/elanthia-online/Lichborne/releases).
 

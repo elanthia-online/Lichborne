@@ -85,10 +85,18 @@
 - **`/trigger new "text" action=webhook`** opens the trigger editor on a new trigger with the action you name already chosen. Nothing is saved until you click Save.
 - **Shorter options.** A value only one option has can be typed alone: `/highlight add "dove" regex` is the same as `mode=regex`.
 
+### Linux
+
+- **Install Lichborne like any other app.** Besides the AppImage there is now a `.deb` (Ubuntu, Debian, Mint) and an `.rpm` (Fedora). Either one puts Lichborne in your applications menu and updates from inside the app. Built by **Horibu**. These two are new and have not been through a full install, update and uninstall on a real system yet, so tell us how it goes.
+
 ### Fixes
 
 - **Epilepsy safe mode now stops the map's room effects.** With Map animations on, the glints, ripples and heartbeats on the Graph map kept moving. They hold still now.
 - **The roundtime queue only holds what the game refuses.** With **Hold commands refused during roundtime** on, Lichborne used to hold anything you typed during roundtime, so `exp` or `look` waited for nothing (and was turned away if a command was already waiting). Now every command is sent, and only one the game answers with "...wait N seconds." is held and sent again when your roundtime ends. If a script's command beats yours at the end of the roundtime, yours waits for the next opening. Thanks to Qij.
+
+### Saved passwords
+
+- **Saved passwords and AI keys moved to the newer system storage calls**, ahead of the Electron release that removes the old ones. Nothing to do: what you already saved still works, and it is still encrypted by your operating system. On Linux with no keyring, a password is still not saved (and the wizard still says so) instead of being stored where anyone could read it. Built by **Horibu**.
 
 ### Privacy
 
