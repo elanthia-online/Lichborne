@@ -216,6 +216,14 @@
   font-size: var(--game-font-size);
 }
 
+/* A menu with no submenus scrolls when it is taller than the window (the game's
+   longer verb lists, DESIGN §58). One WITH submenus must not: they are absolutely
+   positioned inside it and would be clipped. */
+.ctx-menu--scroll {
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+}
+
 .ctx-menu-item {
   display: block;
   width: 100%;
@@ -285,6 +293,14 @@
   top: -4px;            /* align the first child row with the parent row */
   z-index: 501;
 }
+
+/* Beside a wide parent there is no room to shrink into, and rows would wrap at
+   the minimum width. The row's own right padding is where a scrollbar lands. */
+.ctx-submenu.ctx-menu--scroll {
+  width: max-content;
+  overflow-x: hidden;
+}
+.ctx-submenu.ctx-menu--scroll > .ctx-menu-item { white-space: nowrap; }
 
 .ctx-submenu--left {
   left: auto;

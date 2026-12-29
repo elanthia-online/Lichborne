@@ -474,6 +474,14 @@ In the "You also see" line, a **dead** creature is greyed and not bold, a **slee
 
 The **compass** in the corner of the game window lights up the exits from your room. In **Settings → Layout** you can hide it, resize it, move it to another corner, give it a backing so it reads over busy text, set how faint the unavailable exits are, and turn on **click to walk** (click an arrow to go that way — unlit ones too, for exits a spell has hidden). `/compass` does the same from the command bar.
 
+### The game's own menus on clicked names
+
+In **GemStone IV**, clicking a creature, item or person also lists what the game itself lets you do with that exact thing, under Lichborne's own items: inspect, read, wave, give, combat maneuvers, roleplay verbs and more. Long lists are grouped (Look, Use, Roleplay, Combat…). If the game has nothing to offer, or doesn't answer, you get Lichborne's items alone. Verbs that open one of the game's own dialog windows aren't listed, because Lichborne doesn't draw those windows.
+
+**DragonRealms** will join in by itself when its server starts offering menus; until then its menus are unchanged and nothing extra is sent. To try it early, type `/gamemenus on` and click a name (if the game doesn't know the request, it may answer with an error line; `/gamemenus default` puts it back).
+
+**Settings → Behavior → Game menus on clicked names**, or `/gamemenus auto|on|off|default`. It applies to all characters.
+
 ### The game stream: rich or legacy
 
 DragonRealms has two versions of its game stream: the **legacy** one every client has always read, and a newer **rich** one, made for the Saga client. Lich 5.23.0 takes the rich one from the game. Lichborne reads both, and with Lich 5.23.0 or later it asks Lich to pass the rich one through.
@@ -844,6 +852,7 @@ Type `/` for the live palette; type `/help` in-game for the always-current list,
 - `/view` (switch Session / Overview) · `/view status` · `/view sort` · `/view set` · `/view stream` (see [Views](#views-session-and-overview))
 - `/lich install` (which Lich install this character uses, and where that choice comes from)
 - `/richstream` (which game stream you're getting) · `/richstream auto|on|off|default` (from your next connect)
+- `/gamemenus` (are the game's own verbs in clicked-name menus) · `/gamemenus auto|on|off|default`
 - `/log xml on|off` (write everything the game sends, time-stamped, to `Logs/raw` for a bug report; stops at logout) · `/log xml` (status)
 - `/colors` (shows every named color) · `/colors add "Buff drop" #ff9040` · `/colors rename "Buff drop" "Buffs"` · `/colors remove "Buffs"` · `/colors manage` (opens the Colors tab)
 

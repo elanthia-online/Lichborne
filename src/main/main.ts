@@ -94,6 +94,9 @@ import { registerAIHandlers } from './ai'
 import { registerSimuCoinHandlers } from './simucoin'
 import { restoredBoundsFor, trackWindowState, flushWindowState } from './windowState'
 import { IPC, gameFamilyFromCode } from '../shared/types'
+import { coerceGameMenuMode } from '../shared/gameMenus'
+import { GameMenus } from './gameMenus'
+import { verbListFor } from './verbList'
 import { makeCharacterId } from '../shared/characterId'
 import type {
   AttachCredentials, GameEvent, GameEventBatch, LoginCredentials, LoginResult,
@@ -122,6 +125,8 @@ interface Session {
   // components StormFrontParser emits. Per-session state (Principle #6).
   sceneParser: SceneParser
   lichBridge: LichBridge
+  // The game's own link menus (DESIGN §58): reads their tags ahead of the parser.
+  gameMenus: GameMenus
   eventQueue: GameEvent[]
   flushScheduled: boolean
   // B172: timestamp of the last event-batch flush, for the leading-edge
@@ -283,8 +288,16 @@ function createSession(): Session {
   const parser = new StormFrontParser()
   const sceneParser = new SceneParser()
   const lichBridge = new LichBridge((cmd: string) => connection.send(cmd))
+  const gameMenus = new GameMenus({
+    send: cmd => {
+      recordRawLine(rawKey(s), `<!-- sent: ${cmd} -->`)   // Capture XML; a no-op unless on
+      connection.send(cmd)
+    },
+    family: () => gameFamilyFromCode(s.meta?.game ?? ''),
+    verbs: () => verbListFor(path.join(app.getPath('userData'), 'verb-lists'), s.meta?.game ?? ''),
+  })
   const s: Session = {
-    id, connection, parser, sceneParser, lichBridge,
+    id, connection, parser, sceneParser, lichBridge, gameMenus,
     eventQueue: [], flushScheduled: false, lastFlushAt: 0,
     cleanDisconnect: false, connected: false, debugPanelOpen: false,
     ownerWindowId: 0, meta: null, stateSnapshot: new Map(), historyBuffer: [],
@@ -409,7 +422,11 @@ function wireSession(s: Session) {
     if (s.debugPanelOpen) queueRawXml(s, line)
     if (!s.lichBridge.interceptLine(line, s.id, ownerWindow(s) ?? null)) return
 
-    const events = s.parser.parse(line)
+    // The game's link-menu tags never reach the parser (DESIGN §58).
+    const text = s.gameMenus.takeLine(line)
+    if (text === null) return
+
+    const events = s.parser.parse(text)
     for (const evt of events) {
       // v0.20.5: forwarded to the owning window instead of opened here, so the
       // character's link-safety setting (the play.net bounce page, on by
@@ -458,6 +475,7 @@ function wireSession(s: Session) {
 
   s.connection.on('disconnect', () => {
     clearNoReply(s)
+    s.gameMenus.reset()
     const wasClean = s.cleanDisconnect
     const wasConnected = s.connected
     s.cleanDisconnect = false
@@ -645,6 +663,7 @@ function destroySession(id: SessionId) {
   cancelReattach(s)
   // Detach listeners before forceDisconnect so any final event from the socket
   // teardown doesn't fire into a session that's mid-removal.
+  s.gameMenus.reset()
   s.connection.removeAllListeners()
   s.connection.forceDisconnect()
   sessions.delete(id)
@@ -1606,6 +1625,16 @@ ipcMain.on(CH.SEND_COMMAND, (_event, sessionId: SessionId, command: string) => {
   // A `;` command is Lich's own and may answer nothing; a logout is meant to.
   if (s.connected && trimmed && !trimmed.startsWith(';') && !s.cleanDisconnect) armNoReply(s)
   s.connection.send(command)
+})
+
+// The game's own link menus (DESIGN §58): the setting, and one clicked name.
+ipcMain.on(CH.GAME_MENU_MODE, (_event, sessionId: SessionId, mode: unknown) => {
+  const m = coerceGameMenuMode(mode)
+  if (m) getSession(sessionId)?.gameMenus.setMode(m)
+})
+ipcMain.handle(CH.GAME_MENU_REQUEST, (_event, sessionId: SessionId, exist: string, noun: string) => {
+  const s = getSession(sessionId)
+  return s?.connected ? s.gameMenus.request(String(exist), String(noun ?? '')) : null
 })
 
 // v0.19.0: text typed AT a character from somewhere else — the Overview's input
