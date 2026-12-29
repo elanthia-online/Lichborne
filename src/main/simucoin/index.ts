@@ -55,26 +55,29 @@ function run(account: string, claim: boolean): Promise<SimuCoinStatus> {
   const existing = inFlight.get(account)
   if (existing) return existing
 
-  const password = loadPassword(account)
+  // Nothing is awaited before `inFlight.set` below: reading the password takes a
+  // moment, and a second ask in that gap would start its own run (and claim).
+  const p = checkAccount(account, claim)
+    .then(status => { lastStatus.set(account, status); return status })
+    .finally(() => { inFlight.delete(account) })
+  inFlight.set(account, p)
+  return p
+}
+
+async function checkAccount(account: string, claim: boolean): Promise<SimuCoinStatus> {
+  const password = await loadPassword(account)
   if (!password) {
-    const status: SimuCoinStatus = {
+    return {
       account, state: 'auth-failed', balance: null, amount: null,
       message: 'no saved password for this account', nextAt: null, checkedAt: Date.now(),
     }
-    lastStatus.set(account, status)
-    return Promise.resolve(status)
   }
-
-  const p = simucoinChain
-    .then(() => runSimuCoin(account, password, claim))
-    .then(status => { lastStatus.set(account, status); return status })
-    .finally(() => { inFlight.delete(account) })
+  const result = simucoinChain.then(() => runSimuCoin(account, password, claim))
   // Keep the chain alive regardless of outcome, so one failure can't wedge
   // every later run (runSimuCoin is contracted never to reject, but a throw
   // from the partition lookup would otherwise poison the chain forever).
-  simucoinChain = p.catch(() => undefined)
-  inFlight.set(account, p)
-  return p
+  simucoinChain = result.catch(() => undefined)
+  return result
 }
 
 export function registerSimuCoinHandlers(): void {
@@ -87,6 +90,6 @@ export function registerSimuCoinHandlers(): void {
 
   // Whether an account has a saved password — the renderer uses this to decide
   // if the feature is even offerable, without ever seeing the credential.
-  ipcMain.handle('simucoin:has-password', (_e, account: string): boolean =>
-    loadPassword(String(account ?? '')) !== null)
+  ipcMain.handle('simucoin:has-password', async (_e, account: string): Promise<boolean> =>
+    (await loadPassword(String(account ?? ''))) !== null)
 }
