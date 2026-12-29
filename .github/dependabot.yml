@@ -1,0 +1,46 @@
+# Routine dependency PRs. The rules behind these settings are in CLAUDE.md
+# ("Check for platform updates periodically").
+#
+# Security alerts and their fix PRs are separate: they are switched on in the
+# repository settings and don't depend on this schedule, the cooldown or the
+# ignore rules below.
+version: 2
+updates:
+  # The workflows pin actions to commit SHAs, so nothing else updates them.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # "Stable" here means out for about a week.
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    # Majors are planned by hand: an Electron major is its own checklist,
+    # @types/node follows the Node inside Electron (not npm's latest), and each
+    # library major needs its own testing. `npm outdated` still lists them.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # esbuild is 0.x and makes its breaking changes in minors, which Dependabot
+      # counts as routine. Remove this once esbuild is on 1.x, or it will hide
+      # ordinary minors.
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-minor"]
+    commit-message:
+      prefix: chore
+      include: scope
