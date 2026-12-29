@@ -1733,7 +1733,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // ── /gamemenus (F150, DESIGN §58) — the /richstream shape: three states, so
   // bare = status and an argument sets it.
   {
-    noun: 'gamemenus', nounAliases: ['gamemenu'], verb: '',
+    noun: 'gamemenus', nounAliases: ['gamemenu'], verb: '', shows: 'bare',
     args: [{ name: 'auto|on|off|default', required: false, kind: 'word', hint: 'omit for status; "auto" = GemStone, and DragonRealms once its server has menus; "on" = always ask' }],
     options: [], flags: [],
     description: "Add the game's own verbs to the menu on a clicked name, or show the setting",

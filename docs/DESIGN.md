@@ -11490,7 +11490,7 @@ Probe lists mirror the official install docs (elanthia-online wiki; verified 202
 ### 41.5 Packaging & release pipeline
 
 - package.json: `build.mac` (dmg+zip, **arm64 only** — add x64 if an Intel-Mac tester appears) and `build.linux` (AppImage, deb and rpm, x64), each with an explicit `artifactName` template pinned to `PLATFORM_ARTIFACTS` in `.github/scripts/release-verify.mjs`. `build/icon.png` (512, upscaled from the ico's 256 frame) feeds mac/linux icons — a crisp ≥512 source is an open polish item.
-- `.github/workflows/release.yml`: manual-only (workflow_dispatch); prepare (validate notes + pre-create ONE draft) → 3-OS build matrix (`CSC_IDENTITY_AUTO_DISCOVERY=false` — electron-builder signs nothing; afterPack signs the Mac app, §41.8) → verify (all seven artifacts in one draft + notes refresh). Same draft/Publish/tag semantics as publish.mjs, which remains the untouched local Windows-only fallback. `ci.yml` = Check zero on every push/PR.
+- `.github/workflows/release.yml`: manual-only (workflow_dispatch); test (unit tests) → prepare (validate notes + pre-create ONE draft) → 3-OS build matrix (`CSC_IDENTITY_AUTO_DISCOVERY=false` — electron-builder signs nothing; afterPack signs the Mac app, §41.8) → verify (all seven artifacts in one draft + notes refresh). Same draft/Publish/tag semantics as publish.mjs, which remains the untouched local Windows-only fallback. `ci.yml` = Check zero on every push/PR.
 - **Lockstep rules**: a matrix entry ↔ its `EXPECTED_PLATFORMS` token; artifact names ↔ `PLATFORM_ARTIFACTS` + publish.mjs's `expected` list. (Also recorded in CLAUDE.md's release section.)
 
 ### 41.6 What stays platform-agnostic (verified in the v0.18.0 sweep)

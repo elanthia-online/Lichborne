@@ -62,7 +62,9 @@ export class VerbList {
     if (!this.file) return
     try {
       const d = JSON.parse(fs.readFileSync(this.file, 'utf8'))
-      if (d?.formatVersion !== FORMAT_VERSION || typeof d.timestamp !== 'string' || !d.verbs) return
+      // The timestamp is sent to the game as part of a command, so a file that
+      // holds anything but the shape the game gives is treated as no list.
+      if (d?.formatVersion !== FORMAT_VERSION || typeof d.timestamp !== 'string' || !/^[\w.]{1,100}$/.test(d.timestamp) || !d.verbs) return
       for (const [coord, v] of Object.entries(d.verbs as Record<string, Partial<Verb>>)) {
         if (typeof v?.menu !== 'string' || typeof v.command !== 'string') continue
         this.verbs.set(coord, { menu: v.menu, command: v.command, cat: typeof v.cat === 'string' ? v.cat : '' })

@@ -94,6 +94,11 @@
 - **Epilepsy safe mode now stops the map's room effects.** With Map animations on, the glints, ripples and heartbeats on the Graph map kept moving. They hold still now.
 - **The roundtime queue only holds what the game refuses.** With **Hold commands refused during roundtime** on, Lichborne used to hold anything you typed during roundtime, so `exp` or `look` waited for nothing (and was turned away if a command was already waiting). Now every command is sent, and only one the game answers with "...wait N seconds." is held and sent again when your roundtime ends. If a script's command beats yours at the end of the roundtime, yours waits for the next opening. Thanks to Qij.
 
+### Under the hood
+
+- **Electron 45.8.2** (Chromium 156.0.8078.159), with its upstream browser fixes, and routine updates to the build tools.
+- **Lichborne has its first automated unit tests**, run on every change and before every release. Built by **Horibu**.
+
 ### Saved passwords
 
 - **Saved passwords and AI keys moved to the newer system storage calls**, ahead of the Electron release that removes the old ones. Nothing to do: what you already saved still works, and it is still encrypted by your operating system. On Linux with no keyring, a password is still not saved (and the wizard still says so) instead of being stored where anyone could read it. Built by **Horibu**.

@@ -2732,8 +2732,10 @@ ipcMain.on('install-update',     () => {
   if (process.platform === 'linux') relaunchAfterInstall = appImageFile ?? process.execPath
   // A deb/rpm installs INSIDE this call and blocks on the system's password
   // prompt, so the timer below starts only once it returns. Started first, a slow
-  // password would let it expire before the quit it has to cover.
-  autoUpdater.quitAndInstall()
+  // password would let it expire before the quit it has to cover. The `finally`
+  // keeps the self-healing below armed even if this call throws: without it a
+  // throw here would leave the close confirmation off for the rest of the session.
+  try { autoUpdater.quitAndInstall() } finally {
   // SELF-HEALING, because this flag disables a safety feature. quitAndInstall()
   // normally tears the app down within a second — so if we are still alive well
   // after it, the install did NOT take (nothing staged, or the OS refused it),
@@ -2746,6 +2748,7 @@ ipcMain.on('install-update',     () => {
     installRequested = false
     if (!appClosing) relaunchAfterInstall = null
   }, 10_000)
+  }
 })
 ipcMain.on('check-for-updates',  () => {
   if (FAKE_UPDATE) { sendFakeUpdateAvailable(); return }

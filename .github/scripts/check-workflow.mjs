@@ -86,6 +86,13 @@ ok(readFileSync('build/afterPack.cjs', 'utf-8').includes('checkLinuxLibraries(co
 // 5. Never build on a plain push.
 ok(!/^\s*push:/m.test(yml.split('jobs:')[0]), 'release is manual-only (no push trigger)')
 
+// 5b. The unit tests gate the release: every other job waits on prepare, and
+// prepare waits on them, so a failure stops before a draft exists.
+const jobOf = (name) => (yml.split(new RegExp(`^  ${name}:\\s*$`, 'm'))[1] ?? '').split(/^  \w[\w-]*:\s*$/m)[0]
+ok(/^\s+- run: npm test\s*$/m.test(jobOf('test')) && !/continue-on-error|^    if:/m.test(jobOf('test')), 'release runs the unit tests')
+ok(/^    needs: test\s*$/m.test(jobOf('prepare')) && !/^    if:/m.test(jobOf('prepare')), 'prepare waits for the unit tests')
+ok(/^    needs: prepare\s*$/m.test(jobOf('build')) && !/^    if:/m.test(jobOf('build')), 'build waits for prepare')
+
 // 6. Artifact-name contract: package.json templates → what verify demands.
 const pkg = JSON.parse(readFileSync('package.json', 'utf-8'))
 const v = pkg.version, name = pkg.build.productName
