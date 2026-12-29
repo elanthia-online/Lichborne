@@ -1,6 +1,6 @@
-# "Check zero" in CI (see CLAUDE.md Pre-merge checks): both builds + tsc on
-# every push/PR to main. Free on the public repo; a red X here means the commit
-# doesn't compile — the same three commands run locally before any merge.
+# "Check zero" in CI (see CLAUDE.md Pre-merge checks): both builds, tsc and the
+# unit tests on every push/PR to main. Free on the public repo; a red X here means the commit
+# doesn't compile — the same commands run locally before any merge.
 # Deliberately NO packaging, NO release interaction — the Release workflow
 # (release.yml) is manual-only and separate.
 name: CI
@@ -39,6 +39,9 @@ jobs:
       # src/main (CLAUDE.md Check zero). Added v0.19.7 (B365) once its one
       # long-standing baseline error was fixed, so this runs clean.
       - run: npx tsc --noEmit -p tsconfig.main.json
+      # The unit tests, and their own type check (Vitest runs them without one).
+      - run: npx tsc --noEmit -p tsconfig.test.json
+      - run: npm test
       # Semantic check of release.yml + the artifact-name contract. Not a YAML
       # lint — see the script's header for the incident that motivated it.
       # Runs here (not only in the release workflow) so a broken release

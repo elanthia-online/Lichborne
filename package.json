@@ -14,6 +14,7 @@
     "build:renderer": "vite build",
     "start": "npm run build:main && npm run build:renderer && electron .",
     "dist": "npm run build && electron-builder --win nsis",
+    "test": "vitest run",
     "check:lock": "npx -y npm@11 ci --dry-run --ignore-scripts --no-audit --no-fund"
   },
   "build": {
@@ -145,7 +146,8 @@
     "react-dom": "^19.3.1",
     "react-virtuoso": "^4.18.27",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0"
