@@ -3607,7 +3607,7 @@ Sekmeht asked for Electron and every module on its current stable version (2026-
 
 | Piece | Version | What changed for us |
 |---|---|---|
-| Electron | 45.2.2 (Node 24.22.2, Chrome 156) | `clipboard.writeText` is async since 44: main's `write-clipboard` catches it, the Session Log clipboard export awaits it. Sync `safeStorage` deprecated (F138). |
+| Electron | 45.2.2 (Node 24.22.2, Chrome 156) | `clipboard.writeText` is async since 44: main's `write-clipboard` catches it, the Session Log clipboard export awaits it. Sync `safeStorage` deprecated; replaced since (F138). |
 | `@types/node` | 24.19.2 | Tracks the Node INSIDE Electron, so it stays 24 although npm has 26. The esbuild `target` stays `node24`. |
 | better-sqlite3 | 13.0.3 | N-API (ABI-stable) with prebuilt binaries in the package. `npmRebuild: false`; `@electron/rebuild` removed. `build.files` excludes `deps`, `src`, `binding.gyp` and every prebuild except `prebuilds/${platform}-${arch}.node`. |
 | React | 19.3 | One ref type (`RefObject<T \| null>`). |
@@ -3618,7 +3618,13 @@ Sekmeht asked for Electron and every module on its current stable version (2026-
 
 **How it was verified:** both tsc configs, every harness, a golden replay of the 24 fixture captures, and a packaged Windows build driven over the DevTools protocol with an isolated `--user-data-dir`: the launcher and its dialogs, the Lich database readers, a real Transfer import, and an Attach session to a stand-in Lich serving 4,083 captured lines with every app-bar surface opened. Tracker v0.21.1 has the counts. Not covered: a real game login, Mac and Linux packages (CI), and the Validate button clicked by hand.
 
-**Before Electron 46:** F138 (async safeStorage) must land first, or saved passwords stop working.
+**Saved secrets use the async `safeStorage` calls (F138).** Electron 46 removes the sync ones. `passwords.ts` and `ai/aiKeys.ts` are both a `createSecureStore()` from [secureStore.ts](../src/main/secureStore.ts), which reads what the sync calls wrote. Three things it takes care of:
+
+- **No keyring on Linux.** `isAsyncEncryptionAvailable()` resolves true even then, and `encryptStringAsync` succeeds with Chromium's hardcoded key (`v10` prefix), which protects nothing. A `v10` result on Linux is refused, so nothing is written and the wizard shows its notice. `getSelectedStorageBackend()` can't tell: it said `gnome_libsecret` with no keyring running.
+- **Order.** Each store runs one operation at a time, so a delete right after a save can't be undone by the save finishing late.
+- **`shouldReEncrypt`.** The value is saved again under the system's new key, inside the same queue, so it can't overwrite a newer save.
+
+The callers changed with it: a SimuCoin run is registered before its password is read (or two asks could both claim), and an AI chat before its key is read (or an early Stop would be missed).
 
 ---
 
@@ -10307,7 +10313,7 @@ Probe lists mirror the official install docs (elanthia-online wiki; verified 202
 - **Meta chords are never macro-bindable**: `formatKeyCombo` bails on `metaKey` (macros.ts). Pre-fix, Cmd+C formatted as bare `C`, so a macro bound to `C` would swallow the OS copy chord. No stored combo can contain Meta (the same function records combos), so nothing legitimate is lost.
 - Menu: darwin gets `{ role: 'appMenu' }` first (About/Hide/Quit under the app name); other platforms unchanged.
 - Fonts: Menlo (mac) / DejaVu + Liberation (linux) appended to the FONT_FAMILIES stacks AFTER the Windows names — Windows rendering byte-identical.
-- Linux keyring: `secure-storage-available` IPC (safeStorage.isEncryptionAvailable — deprecated in Electron 45, removed in 46; F138, §18.8) → AddCharacterWizard disables "Remember password" with an explanation when no secret service exists (GNOME Keyring/KWallet). Windows/mac are always true.
+- Linux keyring: `secure-storage-available` IPC (`secureStorageAvailable` in secureStore.ts, a trial encryption; F138, §18.8) → AddCharacterWizard disables "Remember password" with an explanation when no secret service exists (GNOME Keyring/KWallet). Windows/mac are always true.
 
 ### 41.5 Packaging & release pipeline
 

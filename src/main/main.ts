@@ -58,7 +58,7 @@
 //    but `password:load` DOES return the saved account password to the
 //    renderer — the renderer builds LoginCredentials (with the password) for
 //    the LOGIN handler. Don't describe the boundary as stricter than it is.
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell, session, clipboard, safeStorage, powerMonitor, net } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, session, clipboard, powerMonitor, net } from 'electron'
 import { installGenieMaps, readGenieMapsStatus, type GenieMapsStatus, type GenieMapsResult } from './genieMapsDownload'
 import { installDaMaps, readDaMapsStatus, readDaMapsFiles, readDaMapsArt, type DaMapsStatus, type DaMapsResult, type DaMapsFiles } from './damapsDownload'
 import { readLichMapData, lichMapDataStamp } from './lichMapData'
@@ -90,6 +90,7 @@ import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import { migrateProfileKeys, pendingProfileKeyRenames, ackProfileKeyRenames } from './profileKeyMigration'
 import { readSharedProfile, writeSharedProfile, readCharacterProfile, writeCharacterProfile, characterProfileExists, takeProfileNotices, listCharacterProfiles, deleteCharacterProfile, archiveCharacterProfile, restoreCharacterProfile, listArchivedProfiles, backupAllProfiles, ensureProfilesDir, ensureExportsDir, getExportsDir } from './profiles'
 import { savePassword, loadPassword, deletePassword } from './passwords'
+import { secureStorageAvailable } from './secureStore'
 import { registerAIHandlers } from './ai'
 import { registerSimuCoinHandlers } from './simucoin'
 import { restoredBoundsFor, trackWindowState, flushWindowState } from './windowState'
@@ -1958,11 +1959,12 @@ ipcMain.handle('discover-lich-paths', async (_event, currentRuby: string, curren
 })
 
 // Cross-platform (v0.18.0): whether OS-encrypted password storage is usable.
-// Windows (DPAPI) and macOS (Keychain) are always true; Linux needs a secret
-// service (GNOME Keyring / KWallet) — false on bare window-manager setups,
-// where savePassword silently no-ops. The wizard shows a notice so "remember
-// password didn't remember" reads as a missing keyring, not a broken app.
-ipcMain.handle('secure-storage-available', () => safeStorage.isEncryptionAvailable())
+// Windows (DPAPI) is always true, and macOS unless the player refuses Keychain
+// access; Linux needs a secret service (GNOME Keyring / KWallet) — false on bare
+// window-manager setups, where savePassword saves nothing. The wizard shows a
+// notice so "remember password didn't remember" reads as a missing keyring, not
+// a broken app.
+ipcMain.handle('secure-storage-available', () => secureStorageAvailable())
 
 // `startIn` opens the picker at the folder in use (the Genie map's 📁). It is
 // used only when it still exists, else the OS picks as before. The check is

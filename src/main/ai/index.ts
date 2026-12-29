@@ -32,14 +32,14 @@ const inFlight = new Map<string, AbortController>()
 
 export function registerAIHandlers(): void {
   // ── Key management (secret never crosses back — only booleans do) ──────────
-  ipcMain.handle('ai:set-key',    (_e, cap: AICapability, key: string) => { setAIKey(cap, key) })
-  ipcMain.handle('ai:clear-key',  (_e, cap: AICapability)              => { clearAIKey(cap) })
+  ipcMain.handle('ai:set-key',    (_e, cap: AICapability, key: string) => setAIKey(cap, key))
+  ipcMain.handle('ai:clear-key',  (_e, cap: AICapability)              => clearAIKey(cap))
   ipcMain.handle('ai:key-status', ()                                   => aiKeyStatus())
 
   // ── Test a stored key with a tiny real call ────────────────────────────────
   ipcMain.handle('ai:test-key', async (_e, cap: AICapability, model?: string): Promise<AITestResult> => {
     if (cap !== 'text') return { ok: false, error: 'Only the text capability is available in this version.' }
-    const key = getAIKey('text')
+    const key = await getAIKey('text')
     if (!key) return { ok: false, error: 'No key stored — save a key first.' }
     try {
       await claudeChatStream({
@@ -64,15 +64,16 @@ export function registerAIHandlers(): void {
       if (!e.sender.isDestroyed()) e.sender.send(channel, payload)
     }
 
-    const key = getAIKey('text')
-    if (!key) {
-      send('ai:chat-error', { requestId: req.requestId, message: 'No AI text key configured.' })
-      return
-    }
-
+    // Registered before the key is read, so an abort that arrives meanwhile
+    // finds this request (the signal then stops the call below).
     const controller = new AbortController()
     inFlight.set(req.requestId, controller)
     try {
+      const key = await getAIKey('text')
+      if (!key) {
+        send('ai:chat-error', { requestId: req.requestId, message: 'No AI text key configured.' })
+        return
+      }
       const usage = await claudeChatStream({
         apiKey: key,
         model: req.model || DEFAULT_TEXT_MODEL,
