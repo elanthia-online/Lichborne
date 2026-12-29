@@ -9,7 +9,8 @@
 #      Publish on GitHub — identical to the publish.mjs flow. The git tag is
 #      only created when Publish is clicked; never tag manually.
 #
-# Shape: prepare (validate notes + pre-create ONE draft) → build (per-OS
+# Shape: test (the unit tests; a failure stops here, before any draft exists)
+# → prepare (validate notes + pre-create ONE draft) → build (per-OS
 # matrix, each job publishes its artifacts into that draft) → verify (assert
 # the full artifact set + refresh notes). The pre-created draft is what stops
 # parallel OS jobs from minting duplicate drafts on the same tag — the same
@@ -44,7 +45,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Same as ci.yml's test job. A release can be run from a commit whose CI failed
+  # or hasn't finished, so it doesn't rely on that result.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    # Only runs tests, so it doesn't get this file's write access to releases.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
   prepare:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
