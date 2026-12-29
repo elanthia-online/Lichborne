@@ -3490,7 +3490,7 @@ Defined in `package.json` under the `"build"` key:
 |---|---|
 | `appId` | `com.lichborne.app` |
 | `productName` | `Lichborne` |
-| `win.target` | `nsis` (x64) — the table said `portable` until v0.19.2, stale since the NSIS switch; linux `AppImage` (x64) and mac `dmg`+`zip` (arm64) joined in v0.18.0 |
+| `win.target` | `nsis` (x64) — the table said `portable` until v0.19.2, stale since the NSIS switch; linux `AppImage` (x64; `deb` and `rpm` joined later) and mac `dmg`+`zip` (arm64) joined in v0.18.0 |
 | `publish.provider` | `github` |
 | `publish.owner` | `elanthia-online` (was `SekmehtDR` until the Phase-3 cut-over, §18.4.1) |
 | `publish.repo` | `Lichborne` |
@@ -3535,7 +3535,9 @@ Powered by `electron-updater`. Only runs when the app is packaged (`app.isPackag
 
 **A failed install is said on the pill (B499, v0.20.2).** Main sets `installRequested` in `install-update`; electron-updater does not quit when an install throws (it calls `dispatchError`), so an `error` while that flag is set goes out as `UPDATE_ERROR(message, 'install')`. The renderer keeps the phase at **ready** (the download is still staged) and the pill reads **Install failed** with the reason and a **Try again** button. The close confirmation is put back.
 
-**Linux relaunch waits for the old copy (B500, v0.20.2).** electron-updater's AppImage `doInstall` starts the new AppImage from inside `quitAndInstall()`, before the app has begun to quit, so it booted while our shutdown was still saving profiles on the same userData (Windows' NSIS installer waits for the old process; the AppImage path doesn't). On Linux `autoRunAppAfterInstall` is off, and `runAppShutdown` ends with `relaunchAppImage`: a detached `/bin/sh` that waits for our pid to exit (capped at 30s) and then execs `$APPIMAGE` (or the renamed file from `appimage-filename-updated`) with our own arguments. It runs from disk, not from our squashfs mount, which disappears when we exit. A `--no-sandbox` is not lost either way: electron-builder's AppRun adds it when user namespaces are unavailable.
+**Linux relaunch waits for the old copy (B500, v0.20.2).** electron-updater's AppImage `doInstall` starts the new AppImage from inside `quitAndInstall()`, before the app has begun to quit, so it booted while our shutdown was still saving profiles on the same userData (Windows' NSIS installer waits for the old process; the AppImage path doesn't). On Linux `autoRunAppAfterInstall` is off, and `runAppShutdown` ends with `relaunchUpdatedApp`: a detached `/bin/sh` that waits for our pid to exit (capped at 30s) and then execs `$APPIMAGE` (or the renamed file from `appimage-filename-updated`) with our own arguments. It runs from disk, not from our squashfs mount, which disappears when we exit. A `--no-sandbox` is not lost either way: electron-builder's AppRun adds it when user namespaces are unavailable.
+
+**deb and rpm installs.** electron-updater picks its updater from `resources/package-type`, which electron-builder writes into the deb and rpm only. AppImage must stay the FIRST Linux target: the file goes into the app folder all targets share, so an AppImage built later would carry it (`check-workflow.mjs` asserts the order). `quitAndInstall()` runs the package manager through pkexec synchronously, so the main process is blocked while the password prompt is open. A refused prompt reads as **Install failed** and Lichborne keeps running. For a deb, electron-updater answers any `dpkg` failure, a refused prompt included, with `apt-get install -f`, so cancelling asks a second time. The relaunch is the same one the AppImage uses, pointed at `process.execPath`. `autoInstallOnAppQuit` is off for these two, so quitting never raises a password prompt.
 
 **Later** hides the pill until the next launch; a finished download shows it again, and Help → Check for updates brings it back.
 
@@ -10311,7 +10313,7 @@ Probe lists mirror the official install docs (elanthia-online wiki; verified 202
 
 ### 41.5 Packaging & release pipeline
 
-- package.json: `build.mac` (dmg+zip, **arm64 only** — add x64 if an Intel-Mac tester appears) and `build.linux` (AppImage x64), each with an explicit `artifactName` template pinned to `PLATFORM_ARTIFACTS` in `.github/scripts/release-verify.mjs`. `build/icon.png` (512, upscaled from the ico's 256 frame) feeds mac/linux icons — a crisp ≥512 source is an open polish item.
+- package.json: `build.mac` (dmg+zip, **arm64 only** — add x64 if an Intel-Mac tester appears) and `build.linux` (AppImage, deb and rpm, x64), each with an explicit `artifactName` template pinned to `PLATFORM_ARTIFACTS` in `.github/scripts/release-verify.mjs`. `build/icon.png` (512, upscaled from the ico's 256 frame) feeds mac/linux icons — a crisp ≥512 source is an open polish item.
 - `.github/workflows/release.yml`: manual-only (workflow_dispatch); prepare (validate notes + pre-create ONE draft) → 3-OS build matrix (`CSC_IDENTITY_AUTO_DISCOVERY=false` — electron-builder signs nothing; afterPack signs the Mac app, §41.8) → verify (all seven artifacts in one draft + notes refresh). Same draft/Publish/tag semantics as publish.mjs, which remains the untouched local Windows-only fallback. `ci.yml` = Check zero on every push/PR.
 - **Lockstep rules**: a matrix entry ↔ its `EXPECTED_PLATFORMS` token; artifact names ↔ `PLATFORM_ARTIFACTS` + publish.mjs's `expected` list. (Also recorded in CLAUDE.md's release section.)
 
@@ -13296,5 +13298,6 @@ Sekmeht, on the card: *"The Elanthipedia information does make the contact card 
 - **DragonRealms only:** `canProfile` (GameLinkActions, ExperienceProps) and the card's and editor's `onProfile` are set for a DR character, while connected. GemStone may well have PROFILE too; it is unverified, so it is off there.
 - **Slash:** `/contact add` takes `race=`, `gender=`, `instance=` and `status=`, each matched by letters against the game's list. No command for PROFILE: typing `profile Name` IS the command, and its reply is captured the same way.
 
-### 57.6 Not built yet
+### 57.6 Not built yet
+
 The creature card (a creature page's fields, e.g. DR `{{Critter}}` caps, GemStone `{{Creature start2}}` level and areas) and "good for my ranks / level". Elanthipedia also runs Semantic MediaWiki (`action=ask` works), which could answer those directly.

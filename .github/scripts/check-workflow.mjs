@@ -94,10 +94,17 @@ const render = (tpl, ext, arch) => tpl
 const verify = readFileSync('.github/scripts/release-verify.mjs', 'utf-8')
 const demands = (p) => [...(verify.match(new RegExp(`^\\s+${p}: \\[(.*)\\],`, 'm'))?.[1] ?? '')
   .matchAll(/[`']([^`']+)[`']/g)].map(m => m[1].replace('${version}', v))
-for (const [plat, ext, arch] of [['win', 'exe', 'x64'], ['linux', 'AppImage', 'x64'], ['mac', 'dmg', 'arm64']]) {
+for (const [plat, ext, arch] of [['win', 'exe', 'x64'], ['linux', 'AppImage', 'x64'],
+  ['linux', 'deb', 'x64'], ['linux', 'rpm', 'x64'], ['mac', 'dmg', 'arm64']]) {
   const built = render(pkg.build[plat].artifactName, ext, arch)
   ok(demands(plat).includes(built), `${plat}: builder produces "${built}" and verify expects it`)
 }
+
+// 6b. The deb and rpm builds write a package-type file into the app folder all
+// Linux targets share, and electron-updater picks its updater from that file. An
+// AppImage built after them would carry it and try to update itself with dpkg.
+const linuxTargets = pkg.build.linux.target.map(t => t.target)
+ok(linuxTargets.join() === 'AppImage,deb,rpm', `Linux targets build AppImage first [${linuxTargets}]`)
 
 // 7. test-build.yml: the same build as the release, but it must never publish.
 const tb = readText('.github/workflows/test-build.yml')
@@ -145,6 +152,12 @@ for (const [box, env, plat] of [['windows', 'WINDOWS', 'win'], ['linux', 'LINUX'
      tbCode.includes(`BUILD_${env}: \${{ inputs.${box} }}`) &&
      new RegExp(`if \\[ "\\$BUILD_${env}" = true \\]; then\\s+targets\\+=\\('\\{"platform":"${plat}"`).test(tbCode),
      `test-build: "${box}" checkbox gates the ${plat} build`)
+}
+for (const [file, text] of [['release', yml], ['test-build', tbCode]]) {
+  ok(/apt-get install -y [^\n]*\brpm\b/.test(text), `${file}: Linux container installs rpm (rpmbuild)`)
+}
+for (const ext of ['AppImage', 'deb', 'rpm']) {
+  ok(tbCode.includes(`release/*.${ext}\n`), `test-build: uploads the .${ext}`)
 }
 for (const needle of ['container: ${{ matrix.container }}',
   'npm_config_build_from_source=true', 'CXXFLAGS=-UV8_DEPRECATION_WARNINGS', "if: matrix.os == 'macos-latest'"]) {
