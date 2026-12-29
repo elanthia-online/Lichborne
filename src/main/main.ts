@@ -921,22 +921,35 @@ let quitAlreadyConfirmed = false
 // to the pill instead of the console (B499: on Linux, a refused AppImage swap
 // used to leave the pill on "Ready to install" with nothing said).
 let installRequested = false
-// Linux only (B500): the AppImage to start once THIS process has exited. Set by
-// install-update; launched from the end of runAppShutdown. See relaunchAppImage.
+// Linux only (B500): the program to start once THIS process has exited: the
+// AppImage, or the installed binary for a deb/rpm. Set by install-update;
+// launched from the end of runAppShutdown. See relaunchUpdatedApp.
 let relaunchAfterInstall: string | null = null
 
-// B500: start the updated AppImage only after this process has gone. Left to
+// The .AppImage file this copy runs from, or null for anything else (deb, rpm,
+// Windows, macOS). $APPIMAGE alone can't tell: a deb/rpm Lichborne started from
+// inside some OTHER AppImage (an editor's terminal, say) inherits that app's
+// value. So ask the file electron-updater picks its updater by, which only the
+// deb and rpm have; when it's there, $APPIMAGE isn't about us.
+const appImageFile: string | null =
+  process.platform !== 'linux' || fs.existsSync(path.join(process.resourcesPath, 'package-type'))
+    ? null
+    : process.env.APPIMAGE || null
+
+// B500: start the updated app only after this process has gone. Left to
 // itself, electron-updater starts the new copy from inside quitAndInstall(),
 // before app.quit() is even scheduled, so it would boot while we are still
 // flushing profiles and closing sessions on the same userData (Windows'
 // installer waits for us; the AppImage path doesn't). A detached /bin/sh waits
-// for our pid to exit (capped at 30s), then execs the AppImage with our own
+// for our pid to exit (capped at 30s), then execs the program with our own
 // arguments, so a --no-sandbox the AppImage's launcher added is kept. It runs
-// from disk, never from our squashfs mount, which goes away when we exit.
-function relaunchAppImage(appImage: string) {
+// from disk, never from our squashfs mount, which goes away when we exit. A
+// deb/rpm needs the same wait, and by then the package manager has replaced the
+// binary at this path.
+function relaunchUpdatedApp(program: string) {
   try {
     const script = 'i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; shift; exec "$@"'
-    const child = cp.spawn('/bin/sh', ['-c', script, 'sh', String(process.pid), appImage, ...process.argv.slice(1)], {
+    const child = cp.spawn('/bin/sh', ['-c', script, 'sh', String(process.pid), program, ...process.argv.slice(1)], {
       detached: true, stdio: 'ignore', env: process.env,
     })
     child.unref()
@@ -1194,7 +1207,7 @@ function runAppShutdown() {
     // exit (Zithri, v0.18.2). Quitting here fixes every platform at the source
     // and makes the non-darwin branch a redundant safety net rather than the
     // mechanism.
-    if (relaunchAfterInstall) relaunchAppImage(relaunchAfterInstall)
+    if (relaunchAfterInstall) relaunchUpdatedApp(relaunchAfterInstall)
     app.quit()
   })
 }
@@ -2654,9 +2667,14 @@ ipcMain.on('install-update',     () => {
   }
   quitAlreadyConfirmed = true
   installRequested = true
-  // B500: an AppImage is restarted by us, after we exit (autoRunAppAfterInstall
-  // is off on Linux — see setupAutoUpdater).
-  if (process.platform === 'linux' && process.env.APPIMAGE) relaunchAfterInstall = process.env.APPIMAGE
+  // B500: on Linux we restart the app ourselves, after we exit
+  // (autoRunAppAfterInstall is off there — see setupAutoUpdater). execPath was
+  // read at startup, so it's still right once a deb/rpm has replaced the file.
+  if (process.platform === 'linux') relaunchAfterInstall = appImageFile ?? process.execPath
+  // A deb/rpm installs INSIDE this call and blocks on the system's password
+  // prompt, so the timer below starts only once it returns. Started first, a slow
+  // password would let it expire before the quit it has to cover.
+  autoUpdater.quitAndInstall()
   // SELF-HEALING, because this flag disables a safety feature. quitAndInstall()
   // normally tears the app down within a second — so if we are still alive well
   // after it, the install did NOT take (nothing staged, or the OS refused it),
@@ -2669,7 +2687,6 @@ ipcMain.on('install-update',     () => {
     installRequested = false
     if (!appClosing) relaunchAfterInstall = null
   }, 10_000)
-  autoUpdater.quitAndInstall()
 })
 ipcMain.on('check-for-updates',  () => {
   if (FAKE_UPDATE) { sendFakeUpdateAvailable(); return }
@@ -2777,10 +2794,14 @@ function checkForUpdatesDualFeed(opts?: { manual?: boolean }): Promise<void> {
 
 function setupAutoUpdater() {
   autoUpdater.autoDownload = false
-  // B500 (Linux): don't let electron-updater start the new AppImage itself — it
-  // does so before we have quit. relaunchAppImage starts it once we've exited.
+  // B500 (Linux): don't let electron-updater start the new copy itself — for an
+  // AppImage it does so before we have quit. relaunchUpdatedApp starts it once
+  // we've exited.
   if (process.platform === 'linux') {
     autoUpdater.autoRunAppAfterInstall = false
+    // Installing a deb/rpm asks for an administrator password. Only do that when
+    // the player clicks Install, never as a surprise while they're quitting.
+    if (!appImageFile) autoUpdater.autoInstallOnAppQuit = false
     // An AppImage whose name carries a version is moved to the new version's
     // name (B357 keeps ours version-less, but a user may have renamed theirs).
     autoUpdater.on('appimage-filename-updated', (p) => { if (relaunchAfterInstall) relaunchAfterInstall = p })
@@ -2924,7 +2945,7 @@ function setupMenu() {
         },
         {
           label: 'Open Installation Directory',
-          // APPIMAGE FIRST (Linux). An AppImage runs from a temporary
+          // APPIMAGE FIRST (Linux, appImageFile above). An AppImage runs from a temporary
           // squashfs mount, so `app.getPath('exe')` is something like
           // /tmp/.mount_LichbXXXXXX/usr/bin — a directory that does not
           // survive the app quitting and tells a user nothing about where
@@ -2934,9 +2955,8 @@ function setupMenu() {
           // platform and on a non-AppImage Linux build, which fall through to
           // the exe's own directory.
           click: () => {
-            const appImage = process.env.APPIMAGE
             shell.openPath(
-              appImage ? path.dirname(appImage)
+              appImageFile ? path.dirname(appImageFile)
               // B598: the Mac exe is inside Lichborne.app/Contents/MacOS, so go
               // up to the folder that holds the app.
               : app.isPackaged && process.platform === 'darwin' ? path.resolve(app.getPath('exe'), '../../../..')

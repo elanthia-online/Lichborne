@@ -66,8 +66,9 @@ jobs:
         include:
           - os: windows-latest
             args: --win nsis
-          # Linux (v0.18.0): AppImage, fully first-class — no signing exists on
-          # Linux, auto-update works out of the box via latest-linux.yml.
+          # Linux (v0.18.0): AppImage, plus deb and rpm (targets in package.json),
+          # fully first-class — nothing is signed on Linux, and all three
+          # auto-update via the one latest-linux.yml.
           # B590: built inside an Ubuntu 22.04 container, because a native module
           # needs the glibc of the system that compiled it, and the docs promise
           # 22.04. A container rather than runs-on: ubuntu-22.04, which GitHub is
@@ -93,6 +94,7 @@ jobs:
       # had. Since v0.21.1 nothing compiles here: better-sqlite3 13 is N-API and
       # ships its own prebuilt binary (glibc 2.34, inside the 22.04 floor that
       # build/afterPack.cjs checks), and package.json sets npmRebuild: false.
+      # `rpm` provides rpmbuild, which electron-builder's rpm target calls.
       # The compiler settings stay for any future native module: g++-12 is the
       # oldest compiler Node 24's headers are documented for, and undefining
       # V8_DEPRECATION_WARNINGS let it compile Electron 43's V8 headers.
@@ -100,7 +102,7 @@ jobs:
         if: matrix.container
         run: |
           apt-get update
-          apt-get install -y git python3 make g++-12 binutils xz-utils zstd ca-certificates
+          apt-get install -y git python3 make g++-12 binutils xz-utils zstd ca-certificates rpm
           {
             echo "CI=true"
             echo "CC=gcc-12"
@@ -138,6 +140,11 @@ jobs:
           # electron-builder started searching the keychain again. The YAML still
           # PARSED, so a syntax check did not catch it.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # After the upload, like the signature check below: a red job means don't
+      # publish the draft.
+      - name: Check the AppImage has no package-type file
+        if: matrix.container
+        run: bash .github/scripts/check-appimage.sh release/Lichborne.AppImage
       # Proof IN THE LOG that the packaged .app really carries a signature
       # (B238). We have no Mac to test on, an unsigned arm64 app fails only in a
       # user's hands with "is damaged and can't be opened", and the verify job
