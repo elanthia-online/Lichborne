@@ -10317,7 +10317,7 @@ Probe lists mirror the official install docs (elanthia-online wiki; verified 202
 - **Meta chords are never macro-bindable**: `formatKeyCombo` bails on `metaKey` (macros.ts). Pre-fix, Cmd+C formatted as bare `C`, so a macro bound to `C` would swallow the OS copy chord. No stored combo can contain Meta (the same function records combos), so nothing legitimate is lost.
 - Menu: darwin gets `{ role: 'appMenu' }` first (About/Hide/Quit under the app name); other platforms unchanged.
 - Fonts: Menlo (mac) / DejaVu + Liberation (linux) appended to the FONT_FAMILIES stacks AFTER the Windows names — Windows rendering byte-identical.
-- Linux keyring: `secure-storage-available` IPC (`secureStorageAvailable` in secureStore.ts, a trial encryption; F138, §18.8) → AddCharacterWizard disables "Remember password" with an explanation when no secret service exists (GNOME Keyring/KWallet). Windows/mac are always true.
+- Linux keyring: `secure-storage-available` IPC (`secureStorageAvailable` in secureStore.ts, a trial encryption; F138, §18.8) → AddCharacterWizard disables "Remember password" with an explanation when no secret service exists (GNOME Keyring/KWallet). Windows is always true; macOS is unless the player refuses Keychain access.
 
 ### 41.5 Packaging & release pipeline
 
