@@ -111,7 +111,9 @@ describe('when the system changes its key', () => {
   it('does not overwrite a newer save with the old secret', async () => {
     await store.save('a', 'old')
     fake.shouldReEncrypt = true
-    fake.encryptDelays = [30, 0]
+    // Unordered, the new save would encrypt first (the load is still decrypting)
+    // and the slow re-save would land on top of it.
+    fake.encryptDelays = [0, 30]
     const loading = store.load('a')
     await store.save('a', 'new')
     expect(await loading).toBe('old')
