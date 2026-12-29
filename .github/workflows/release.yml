@@ -63,6 +63,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Vitest runs the tests without type-checking them.
+      - run: npx tsc --noEmit -p tsconfig.test.json
       - run: npm test
 
   prepare:
