@@ -1664,7 +1664,7 @@ From GemStone IV session logs, 2024-10 to 2026-12 (3,962 `<menu>` answers, 1,760
 <cmdlist>…</cmdlist><cmdtimestamp data='1750082847.1.1.1'/>
 ```
 
-A full list was 997 entries in 4 lines. An up-to-date client gets `<cmdlist></cmdlist><cmdtimestamp data='…'/>`. GS3, GST and GSF each have their own timestamp.
+A full list was 997 entries in 4 lines. An up-to-date client gets `<cmdlist></cmdlist><cmdtimestamp data='…'/>`. GS3, GST and GSF each have their own timestamp, shared by every character on that game (up to nine characters reported the same one).
 
 **A click.** `_menu #<exist> <digit>`, and one of:
 
@@ -1676,7 +1676,8 @@ I could not find what you were referring to.<nomenu/>
 - `id` is the digit sent. `<nomenu/>` carries none. Either is followed by a prompt. It answers during roundtime.
 - `path` is where a container's item is; it goes after the id: `get #123 in #51903260`.
 - An `<mi>` is a number to look up, or carries its own `text` and `cmd`; `menu_cat` on it overrides the list's.
-- **Placeholders** (in `menu` and `command`): `#` is `#` + the clicked id + `path`; `@` the clicked noun; `%` the `<mi>`'s `exist`, else its `noun`.
+- **Placeholders** (in `menu` and `command`): `#` is `#` + the clicked id + `path`; `@` the clicked noun; `%` the `<mi>`'s `noun`.
+- **An `<mi>`'s `exist` is a place, never an id, and is ignored.** All 141 logged ones read ` in #<container>`. Twelve sat on a verb with `%` (`demeanor % @`). Wrayth puts `exist` there when present; a client that did so sent `demeanor  in #123072712 Ranger` and got "What were you referring to?", then `demeanor cold Ranger` (the noun) worked. No template in the list writes `#%`.
 - `menu_cat` is `N` or `N_name` (`6_combat maneuvers`, `5_roleplay-swear`).
 - A menu had 14 entries at the median, 104 at most.
 

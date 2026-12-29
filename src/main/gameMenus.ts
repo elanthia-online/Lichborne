@@ -39,8 +39,8 @@ const CMDLIST_RE = /<cmdlist(?:\s[^<>]*)?\/>|<cmdlist(?:\s[^<>]*)?>.*?<\/cmdlist
 const SINGLE_RE = /<(?:cmdtimestamp|updateverbs)(?:\s[^<>]*)?\/?>(?:<\/(?:cmdtimestamp|updateverbs)>)?/gi
 const NO_MENU_RE = /(I could not find what you were referring to\.)?\s*<nomenu(?:\s[^<>]*)?\/?>(?:<\/nomenu>)?/i
 
-/** One `<mi>` as sent. */
-export interface MenuItemTag { coord?: string; noun?: string; exist?: string; menu_cat?: string; text?: string; cmd?: string }
+/** The parts of an `<mi>` we use. */
+export interface MenuItemTag { coord?: string; noun?: string; menu_cat?: string; text?: string; cmd?: string }
 
 interface Pending {
   id: string
@@ -85,7 +85,8 @@ function fill(template: string, values: Record<'#' | '@' | '%', string>): string
  * A menu answer → rows to show. Wrayth's substitutions:
  *   #  `#` + the clicked id + the menu's `path` (` in #123` for a container's item)
  *   @  the clicked noun
- *   %  the item's own `exist` if it has one, else its `noun`
+ *   %  the item's own noun. Wrayth prefers the item's `exist`, but that is only ever
+ *      a place (` in #123`), and the game refuses the result (Knowledge.md).
  * An item may instead carry its own `text` and `cmd`.
  *
  * `missing` is true when a number wasn't in the verb list. Left out: a verb whose
@@ -107,10 +108,10 @@ export function resolveMenu(
     } else {
       const verb = mi.coord ? verbs.get(mi.coord) : undefined
       if (!verb) { missing = true; continue }
-      const other = mi.exist || mi.noun || ''
+      const other = mi.noun ?? ''
       if ((verb.command.includes('%') && !other) || (verb.command.includes('@') && !clicked.noun)) continue
       command = fill(verb.command, { '#': `#${clicked.exist}${path}`, '@': clicked.noun, '%': other })
-      label = fill(verb.menu, { '#': clicked.noun, '@': clicked.noun, '%': mi.noun ?? '' })
+      label = fill(verb.menu, { '#': clicked.noun, '@': clicked.noun, '%': other })
       cat = mi.menu_cat ?? verb.cat
     }
     // An empty command or label is how a retired verb is listed.
@@ -127,6 +128,7 @@ export class GameMenus {
   private misses = 0
   private seq = 0
   private pending: Pending[] = []            // oldest first
+  private late: string[] = []                // digits we gave up on, still owed an answer; oldest first
   private syncWanted = false                 // <updateverbs> came before the mode did
   private syncs = 0
   private synced = false
@@ -138,6 +140,7 @@ export class GameMenus {
   reset(): void {
     for (const p of [...this.pending]) this.settle(p, null)
     this.syncing?.finish()
+    this.late = []
     this.speaks = false
     this.misses = 0
     this.syncWanted = false
@@ -166,6 +169,7 @@ export class GameMenus {
     // Ten clicks inside the timeout would reuse a digit: give up on the old one.
     const reused = this.pending.find(p => p.id === id)
     if (reused) this.settle(reused, null)
+    this.late = this.late.filter(x => x !== id)
     return new Promise(resolve => {
       const p: Pending = {
         id, exist, noun, done: resolve,
@@ -173,6 +177,7 @@ export class GameMenus {
           this.misses++
           if (this.misses >= MAX_MISSES) this.speaks = false
           this.settle(p, null)
+          this.late.push(id)
         }, REPLY_TIMEOUT_MS),
       }
       this.pending.push(p)
@@ -204,7 +209,10 @@ export class GameMenus {
     // didn't ask for (another client on the same Lich) keeps its text.
     rest = rest.replace(NO_MENU_RE, (_all, text: string | undefined) => {
       this.answered()
-      const p = this.pending.find(x => !x.answered)   // the tag carries no id; answers come in order
+      // The tag carries no id, but answers come in order, so it belongs to the
+      // oldest request still owed one, which may be one we stopped waiting for.
+      if (this.late.length > 0) { this.late.shift(); return '' }
+      const p = this.pending.find(x => !x.answered)
       if (!p) return text ?? ''
       this.settle(p, [])
       return ''
@@ -218,6 +226,8 @@ export class GameMenus {
     this.answered()
     const head = attrsOf(xml.slice(0, xml.indexOf('>') + 1))
     const p = this.pending.find(x => x.id === head.id)
+    // Answers come in order: anything we gave up on before this one is settled too.
+    this.late = p ? [] : this.late.slice(this.late.indexOf(head.id) + 1)
     if (!p) return
     // Answered: stop the no-reply clock, but keep the digit until we resolve it.
     clearTimeout(p.timer)
