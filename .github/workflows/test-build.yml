@@ -147,6 +147,9 @@ jobs:
           # and a test build must never get it (it can build fork PRs). Ad-hoc
           # means the test .app opens after `xattr -cr` but can't auto-update.
           LICHBORNE_TEST_BUILD: '1'
+      - name: Check the AppImage has no package-type file
+        if: matrix.container
+        run: bash .github/scripts/check-appimage.sh release/Lichborne.AppImage
       - name: Verify macOS signature
         if: matrix.os == 'macos-latest'
         run: |

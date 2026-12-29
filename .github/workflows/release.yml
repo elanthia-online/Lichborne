@@ -140,6 +140,11 @@ jobs:
           # electron-builder started searching the keychain again. The YAML still
           # PARSED, so a syntax check did not catch it.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # After the upload, like the signature check below: a red job means don't
+      # publish the draft.
+      - name: Check the AppImage has no package-type file
+        if: matrix.container
+        run: bash .github/scripts/check-appimage.sh release/Lichborne.AppImage
       # Proof IN THE LOG that the packaged .app really carries a signature
       # (B238). We have no Mac to test on, an unsigned arm64 app fails only in a
       # user's hands with "is damaged and can't be opened", and the verify job

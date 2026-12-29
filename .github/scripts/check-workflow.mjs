@@ -100,11 +100,12 @@ for (const [plat, ext, arch] of [['win', 'exe', 'x64'], ['linux', 'AppImage', 'x
   ok(demands(plat).includes(built), `${plat}: builder produces "${built}" and verify expects it`)
 }
 
-// 6b. The deb and rpm builds write a package-type file into the app folder all
-// Linux targets share, and electron-updater picks its updater from that file. An
-// AppImage built after them would carry it and try to update itself with dpkg.
-const linuxTargets = pkg.build.linux.target.map(t => t.target)
-ok(linuxTargets.join() === 'AppImage,deb,rpm', `Linux targets build AppImage first [${linuxTargets}]`)
+// 6b. An AppImage carrying the deb/rpm package-type file would try to update
+// itself with dpkg. Both workflows check the built AppImage for it.
+for (const [file, text] of [['release', yml], ['test-build', readText('.github/workflows/test-build.yml')]]) {
+  ok(/if: matrix\.container\s+run: bash \.github\/scripts\/check-appimage\.sh release\/Lichborne\.AppImage/.test(text),
+     `${file}: the built AppImage is checked for a package-type file`)
+}
 
 // 7. test-build.yml: the same build as the release, but it must never publish.
 const tb = readText('.github/workflows/test-build.yml')
