@@ -85,6 +85,20 @@ Downloads are on the **[latest release page](https://github.com/elanthia-online/
 <details open>
 <summary><b>🐧 Linux (x64)</b></summary>
 
+**Ubuntu, Debian, Mint:** download **`Lichborne.deb`**, then:
+
+```bash
+sudo apt install ./Lichborne.deb
+```
+
+**Fedora:** download **`Lichborne.rpm`**, then:
+
+```bash
+sudo dnf install ./Lichborne.rpm
+```
+
+**Anything else, or without installing:** use the AppImage.
+
 1. Download **`Lichborne.AppImage`**.
 2. Make it runnable and start it:
 
@@ -100,7 +114,7 @@ Downloads are on the **[latest release page](https://github.com/elanthia-online/
    sudo apt install libfuse2      # Ubuntu 22.04
    ```
 
-Keep the name `Lichborne.AppImage` so updates and shortcuts keep working.
+Keep the name `Lichborne.AppImage` so updates and shortcuts keep working. All three update from inside Lichborne; the deb and rpm ask for your password to install.
 
 </details>
 

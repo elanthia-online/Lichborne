@@ -55,7 +55,7 @@ run-name: Test build of ${{ inputs.ref || github.ref_name }}
         type: boolean
         default: true
       linux:
-        description: 'Build Linux (.AppImage)'
+        description: 'Build Linux (.AppImage, .deb, .rpm)'
         type: boolean
         default: true
 
@@ -117,7 +117,7 @@ jobs:
         if: matrix.container
         run: |
           apt-get update
-          apt-get install -y git python3 make g++-12 binutils xz-utils zstd ca-certificates
+          apt-get install -y git python3 make g++-12 binutils xz-utils zstd ca-certificates rpm
           {
             echo "CI=true"
             echo "CC=gcc-12"
@@ -147,6 +147,9 @@ jobs:
           # and a test build must never get it (it can build fork PRs). Ad-hoc
           # means the test .app opens after `xattr -cr` but can't auto-update.
           LICHBORNE_TEST_BUILD: '1'
+      - name: Check the AppImage has no package-type file
+        if: matrix.container
+        run: bash .github/scripts/check-appimage.sh release/Lichborne.AppImage
       - name: Verify macOS signature
         if: matrix.os == 'macos-latest'
         run: |
@@ -175,6 +178,8 @@ jobs:
           path: |
             release/*.exe
             release/*.AppImage
+            release/*.deb
+            release/*.rpm
             release/*.dmg
             release/*.zip
           if-no-files-found: error

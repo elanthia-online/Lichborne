@@ -67,7 +67,7 @@ A few ideas shape everything:
 - **Your setup follows you.** Every panel move, color tweak, and contact edit saves automatically to plain files you own. Restart, switch characters, or move to a new PC — it's all exactly where you left it.
 - **Lich is recommended, but not required.** Lichborne shines brightest connected through [Lich5](https://github.com/elanthia-online/lich-5), which unlocks maps, spell timers, variables, and scripts. But you can connect **straight to the game** with no Lich at all, and Lichborne stays genuinely usable — the features that need Lich simply fall back gracefully. See the [Feature Matrix](#feature-matrix-with-lich-vs-without-lich).
 
-**Current state:** Lichborne reached **general release** with 1.0.0 — the core experience is solid and still improving fast. It runs on **Windows (x64)**, **Linux (AppImage)** and **macOS (Apple Silicon)** — see [Install](#1-install) for the per-platform notes.
+**Current state:** Lichborne reached **general release** with 1.0.0 — the core experience is solid and still improving fast. It runs on **Windows (x64)**, **Linux (deb, rpm or AppImage)** and **macOS (Apple Silicon)** — see [Install](#1-install) for the per-platform notes.
 
 ---
 
@@ -113,7 +113,9 @@ All downloads are on the **[Releases page](https://github.com/elanthia-online/Li
 
 **Windows:** run `Lichborne-X.Y.Z-setup.exe` — no admin rights needed. Windows may show a **SmartScreen** warning (no code-signing certificate yet); click **More info → Run anyway**. It's safe. Auto-updates with one click when a new version lands. The installer asks whether to put a shortcut on your desktop (ticked by default); when you install a newer version over an old one, a shortcut you already have stays where you put it.
 
-**Linux:** download the `.AppImage`, `chmod +x` it, run it. Two tips:
+**Linux, installed (recommended on Ubuntu, Debian, Mint and Fedora):** download `Lichborne.deb` and run `sudo apt install ./Lichborne.deb`, or download `Lichborne.rpm` and run `sudo dnf install ./Lichborne.rpm`. Lichborne then appears in your applications menu. Updates still arrive in the app; installing one asks for your password, and Lichborne pauses until you answer, so do it when your characters are somewhere safe.
+
+**Linux, AppImage (any distro, nothing installed):** download the `.AppImage`, `chmod +x` it, run it. Two tips:
 
 - **It keeps one name: `Lichborne.AppImage`.** Auto-update replaces that file in place, so desktop shortcuts and dock favourites keep working. Downloads before v0.19.7 had the version number in the name (`Lichborne-0.19.6.AppImage`); if yours does, rename it once to `Lichborne.AppImage`. Otherwise the next update switches it to the new name itself, and any shortcut to the old name stops working.
 - **If it won't start on Ubuntu 22.04 or newer**, install FUSE 2, which AppImages need: `sudo apt install libfuse2t64` on 24.04, or `sudo apt install libfuse2` on 22.04. Running it from a terminal shows the FUSE error if that's the cause.
@@ -1040,7 +1042,7 @@ Lichborne keeps a clean, dated **plain-text log** of every session — the game 
 
 ## Appendix D — Troubleshooting & known limits
 
-- **Platforms:** Windows x64, Linux x64 AppImage and macOS Apple Silicon, all in general release since 1.0.0. Report anything odd on Discord (**Help → Discord**).
+- **Platforms:** Windows x64, Linux x64 (deb, rpm, AppImage) and macOS Apple Silicon, all in general release since 1.0.0. Report anything odd on Discord (**Help → Discord**).
 - **First-install warnings** — expected on two platforms (no code-signing certs): Windows SmartScreen → **More info → Run anyway**. On macOS the download is quarantined, and Apple Silicon words that as **"Lichborne is damaged and can't be opened"** — it isn't damaged, that's Apple's phrasing for "not notarized". Clear it once with `xattr -cr /Applications/Lichborne.app` (or use **System Settings → Privacy & Security → Open Anyway** if macOS offers that instead).
 - **Mac: updates need v0.21.1 or later.** Earlier Mac builds can't update themselves, so get v0.21.1 from the Releases page once. After that, updates arrive in the app, as on Windows and Linux.
 - **Mac: "Lichborne wants to access your Desktop"?** That's the Lich **Auto-detect** looking for the wiki-standard `~/Desktop/Lich5` install — allow it (or browse to Lich manually).

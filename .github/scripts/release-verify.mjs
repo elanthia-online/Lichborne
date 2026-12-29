@@ -31,10 +31,11 @@ if (!token) {
 // only MISSING expected ones do.
 // Linux carries NO version in its name (B357, v0.19.7): electron-updater
 // replaces a version-less AppImage in place, but moves a versioned one to the
-// new versioned name — breaking every desktop shortcut on each update.
+// new versioned name — breaking every desktop shortcut on each update. The deb
+// and rpm share the template; their version is in the package metadata.
 const PLATFORM_ARTIFACTS = {
   win: [`Lichborne-${version}-setup.exe`, `Lichborne-${version}-setup.exe.blockmap`, 'latest.yml'],
-  linux: ['Lichborne.AppImage', 'latest-linux.yml'],
+  linux: ['Lichborne.AppImage', 'Lichborne.deb', 'Lichborne.rpm', 'latest-linux.yml'],
   mac: [`Lichborne-${version}-mac-arm64.dmg`, `Lichborne-${version}-mac-arm64.zip`, 'latest-mac.yml'],
 }
 

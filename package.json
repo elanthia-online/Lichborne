@@ -4,6 +4,7 @@
   "description": "DragonRealms game client with a primary Lich integration focus.",
   "author": "Sekmeht and Binu",
   "license": "BSD-3-Clause",
+  "homepage": "https://github.com/elanthia-online/Lichborne",
   "main": "dist/main/main.js",
   "desktopName": "lichborne.desktop",
   "scripts": {
@@ -77,11 +78,37 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
         }
       ],
+      "maintainer": "Elanthia-Online <https://github.com/elanthia-online/Lichborne>",
       "category": "Game",
       "artifactName": "${productName}.${ext}",
       "syncDesktopName": true
+    },
+    "rpm": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXScrnSaver",
+        "(libXtst or libXtst6)",
+        "xdg-utils",
+        "at-spi2-core",
+        "(libuuid or libuuid1)",
+        "(libsecret or libsecret-1-0)"
+      ]
     },
     "extraResources": [
       {
