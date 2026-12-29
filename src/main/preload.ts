@@ -27,11 +27,12 @@ import { IPC } from '../shared/types'
 import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import type {
   GameEventBatch, ConnectionStatusPayload, RawXmlPayload, ErrorPayload,
-  LichScriptsUpdatePayload, LoginResult, SessionId, SessionRosterPayload, RosterEntry,
+  LichScriptsUpdatePayload, InfomonData, LoginResult, SessionId, SessionRosterPayload, RosterEntry,
   SessionLogAppendPayload, SessionLogDay, SessionLogSearchHit,
   SessionLogExportSpec, SessionLogExportResult, SessionLogDiskUsage, SessionLogWindowRow,
   CatchupDigest, CatchupProgress,
   AICapability, AIKeyStatus, AITestResult, AIChatRequest, AIChatChunk, AIChatDone, AIChatError,
+  OllamaStatus, OllamaTestResult, OllamaWarmResult, OllamaLoadedResult, AIChatStatus,
   SimuCoinStatus, UserTextPayload, LaunchUrlPayload, CharacterNotice, RoutedToast,
   GenieMapsStatus, GenieMapsProgress, GenieMapsResult, MapDataResult,
   DaMapsStatus, DaMapsProgress, DaMapsResult, DaMapsFiles,
@@ -350,6 +351,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // ── Lich command injection (per-session — commands route to that character's Lich) ──
   lichPollScripts:  (sessionId: SessionId):                                    Promise<void>   => ipcRenderer.invoke('lich:poll-scripts', sessionId),
+  lichInfomon:      (sessionId: SessionId):                                    Promise<InfomonData | null> => ipcRenderer.invoke('lich:infomon', sessionId),
   lichPauseScript:  (sessionId: SessionId, name: string):                      Promise<void>   => ipcRenderer.invoke('lich:pause-script', sessionId, name),
   lichResumeScript: (sessionId: SessionId, name: string):                      Promise<void>   => ipcRenderer.invoke('lich:resume-script', sessionId, name),
   lichKillScript:   (sessionId: SessionId, name: string):                      Promise<void>   => ipcRenderer.invoke('lich:kill-script', sessionId, name),
@@ -393,6 +395,9 @@ contextBridge.exposeInMainWorld('api', {
   wikiLookup: (gameCode: string, name: string, kind: 'thing' | 'person'): Promise<WikiLookup> => ipcRenderer.invoke('wiki:lookup', gameCode, name, kind),
   wikiPeople: (gameCode: string, names: string[]): Promise<{ people?: Record<string, WikiPerson | null>; error?: string }> => ipcRenderer.invoke('wiki:people', gameCode, names),
   lichMapDataStamp: (lichPath: string): Promise<string> => ipcRenderer.invoke('lich:map-data-stamp', lichPath),
+  // Sage (v2.0.0): what those data files know beyond places (remedies, recipes, script settings…).
+  lichKnowledge: (lichPath: string): Promise<import('../shared/lichKnowledge').KnowledgeResult> => ipcRenderer.invoke('lich:knowledge', lichPath),
+  lichKnowledgeStamp: (lichPath: string): Promise<string> => ipcRenderer.invoke('lich:knowledge-stamp', lichPath),
   genieCacheFingerprint: (dir: string): Promise<string> => ipcRenderer.invoke('genie-cache:fingerprint', dir),
   // Genie maps download (v1.0.2) — the Lichborne-managed `{userData}/GenieMaps`.
   // Progress and the finished status are broadcast to every window.
@@ -499,8 +504,8 @@ contextBridge.exposeInMainWorld('api', {
   // wired to anything (Catch Me Up reverted to screen-only, §10.3). Returns every
   // logged line in [fromTs, toTs], filtered in MAIN because a busy character logs
   // 80k+ lines/day and a line-capped tail can't bound a TIME window (pitfall #92).
-  sessionLogReadWindow: (character: string, fromTs: number, toTs: number, maxRows: number): Promise<SessionLogWindowRow[]> =>
-    ipcRenderer.invoke('session-log:read-window', character, fromTs, toTs, maxRows),
+  sessionLogReadWindow: (character: string, fromTs: number, toTs: number, maxRows: number, skip?: string[]): Promise<SessionLogWindowRow[]> =>
+    ipcRenderer.invoke('session-log:read-window', character, fromTs, toTs, maxRows, skip),
 
   // Catch Me Up over the LOG (v0.17.1). The whole pipeline (read → dedup →
   // extract) runs in MAIN and only the compact digest comes back — a 1-year
@@ -524,6 +529,24 @@ contextBridge.exposeInMainWorld('api', {
   aiClearKey:  (cap: AICapability):              Promise<void>       => ipcRenderer.invoke('ai:clear-key', cap),
   aiKeyStatus: ():                               Promise<AIKeyStatus> => ipcRenderer.invoke('ai:key-status'),
   aiTestKey:   (cap: AICapability, model?: string): Promise<AITestResult> => ipcRenderer.invoke('ai:test-key', cap, model),
+  // v2.0.0: Ollama on this computer (the recommended text provider).
+  aiOllamaStatus: (port?: number): Promise<OllamaStatus> => ipcRenderer.invoke('ai:ollama-status', port),
+  aiOllamaTest:   (port: number | undefined, model: string, numCtx?: number, keepWarm?: boolean): Promise<OllamaTestResult> =>
+    ipcRenderer.invoke('ai:ollama-test', port, model, numCtx, keepWarm),
+  // Load the model into memory ahead of a question (only asked for with "Keep
+  // the model loaded" on); give memory back when the model in use changes
+  // (keep = the one still wanted, null = none).
+  aiOllamaWarm:    (port: number | undefined, model: string, numCtx?: number): Promise<OllamaWarmResult> =>
+    ipcRenderer.invoke('ai:ollama-warm', port, model, numCtx),
+  aiOllamaLoaded:  (port: number | undefined, model: string, numCtx?: number): Promise<OllamaLoadedResult> =>
+    ipcRenderer.invoke('ai:ollama-loaded', port, model, numCtx),
+  aiOllamaRelease: (keep: { port: number; model: string } | null): Promise<void> =>
+    ipcRenderer.invoke('ai:ollama-release', keep),
+  onAIChatStatus: (cb: (s: AIChatStatus) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, s: AIChatStatus) => cb(s)
+    ipcRenderer.on('ai:chat-status', listener)
+    return () => ipcRenderer.removeListener('ai:chat-status', listener)
+  },
   aiChat:      (req: AIChatRequest): void => ipcRenderer.send('ai:chat', req),
   aiChatAbort: (requestId: string):  void => ipcRenderer.send('ai:chat-abort', requestId),
   onAIChatChunk: (cb: (c: AIChatChunk) => void) => {

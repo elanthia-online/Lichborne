@@ -84,21 +84,53 @@ export function commentWordRanges(text: string): Map<string, Map<string, string>
   return out
 }
 
-export function commentRanges(text: string): Map<string, string> {
+// `aligned` (base-hunting.yaml): the range must stand on a line with the wiki
+// address, or be set off by two or more spaces, the file's own right-aligned
+// format. Without it a note ending in a number pair was read as the range:
+// "range is a guestimate based on criter level 70-74" stretched Ember bulls
+// (325-500) to 70-500, and "creature level 107 - 111" did the same to two
+// Storm bull grounds (measured on the real file, 2026-12-27: 4 grounds wrong).
+const RANGE_ANY = /(\d{1,4})\s*-\s*(\d{1,4})\+?\??\s*$/
+const RANGE_ALIGNED = /(?:https?:\/\/\S+\s+|\s{2,})(\d{1,4})\s*-\s*(\d{1,4})\+?\??\s*$/
+const KEY_LINE = /^\s{0,4}(?:- )?([A-Za-z0-9_'-]+):?\s*$/
+
+/** What the comments above each key SAY, the wiki addresses and the rank
+ *  range left out: "Estate Holder Only", "Requires at least 130 Perception to
+ *  access". The notes dr-scripts' authors left for anyone choosing a ground. */
+export function commentInfo(text: string): Map<string, string> {
+  const out = new Map<string, string>()
+  let parts: string[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd()
+    const comment = /^\s*#(.*)$/.exec(line)
+    if (comment) {
+      const body = comment[1].replace(/https?:\/\/\S+/g, '').replace(RANGE_ALIGNED, '').replace(/\s+/g, ' ').trim()
+      if (body && !/^[#=*-]+$/.test(body)) parts.push(body.replace(/[.;,]+$/, ''))
+      continue
+    }
+    const key = KEY_LINE.exec(line)
+    if (key && parts.length && !out.has(key[1])) out.set(key[1], parts.join('. '))
+    if (line.trim() !== '') parts = []
+  }
+  return out
+}
+
+export function commentRanges(text: string, aligned = false): Map<string, string> {
   const out = new Map<string, string>()
   let lo: number | null = null, hi: number | null = null
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd()
     const comment = /^\s*#(.*)$/.exec(line)
     if (comment) {
-      const m = /(\d{1,4})\s*-\s*(\d{1,4})\+?\??\s*$/.exec(comment[1])
+      const m = (aligned ? RANGE_ALIGNED : RANGE_ANY).exec(comment[1])
       if (m) {
         const a = Number(m[1]), b = Number(m[2])
         if (a <= b) { lo = lo == null ? a : Math.min(lo, a); hi = hi == null ? b : Math.max(hi, b) }
       }
       continue
     }
-    const key = /^\s{0,4}(?:- )?([A-Za-z0-9_']+):?\s*$/.exec(line)
+    // A key may hold a hyphen ("red-gold_atiket", "cabalist-outdoors").
+    const key = KEY_LINE.exec(line)
     if (key && lo != null && hi != null && !out.has(key[1])) out.set(key[1], `${lo}-${hi}`)
     if (line.trim() !== '') { lo = null; hi = null }
   }
@@ -138,7 +170,9 @@ function readTown(doc: unknown): MapDataRow[] {
 
 function readHunting(doc: unknown, text: string): MapDataRow[] {
   if (!isObj(doc)) return []
-  const ranges = commentRanges(text)
+  const ranges = commentRanges(text, true)
+  const infos = commentInfo(text)
+  const info = (key: string) => { const i = infos.get(key); return i ? { info: i.length > 400 ? i.slice(0, 399).trimEnd() + '…' : i } : {} }
   // Which town a ground is listed under, when the file says.
   const townOf = new Map<string, string>()
   if (isObj(doc.hunting_areas_by_town)) {
@@ -151,7 +185,7 @@ function readHunting(doc: unknown, text: string): MapDataRow[] {
   if (isObj(doc.hunting_zones)) {
     for (const [key, v] of Object.entries(doc.hunting_zones)) {
       const ids = toIds(v)
-      if (ids.length) rows.push({ category: 'hunting', name: prettyKey(key), town: townOf.get(key), rooms: ids, note: note(key) })
+      if (ids.length) rows.push({ category: 'hunting', name: prettyKey(key), town: townOf.get(key), rooms: ids, note: note(key), ...info(key) })
     }
   }
   if (isObj(doc.escort_zones)) {
@@ -159,7 +193,7 @@ function readHunting(doc: unknown, text: string): MapDataRow[] {
       const id = isObj(v) ? toId(v.base) : null
       if (id == null) continue
       const n = note(key)
-      rows.push({ category: 'hunting', name: prettyKey(key), town: townOf.get(key), rooms: [id], note: n ? `${n}, way in` : 'way in' })
+      rows.push({ category: 'hunting', name: prettyKey(key), town: townOf.get(key), rooms: [id], note: n ? `${n}, way in` : 'way in', ...info(key) })
     }
   }
   return rows

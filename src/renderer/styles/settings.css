@@ -246,6 +246,8 @@
 }
 
 .sp-number-input:focus { border-color: var(--accent-dim); }
+/* Five digits (the Ollama port). */
+.sp-number-input--wide { width: 64px; }
 
 /* ── Sub-list (indented dependent settings) ──────────────────────── */
 
@@ -593,6 +595,21 @@
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+/* v2.0.0 — a command to copy (the Ollama "pull a model" line) and the link in
+   the AI hints. Theme vars only; the code chip reads on --bg-sunken like the
+   other inline code in dialogs. */
+.sp-ai-code {
+  font-family: var(--code-font-family);
+  font-size: 0.95em;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+.sp-ai-hint a { color: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); }
+.sp-ai-hint strong { color: var(--text-secondary); font-weight: 600; }
 
 /* ── SimuCoins (F71) — one block per account ───────────────────────────── */
 /* Accounts are separated by a hairline rather than spacing, so a user with

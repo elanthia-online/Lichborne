@@ -6,3 +6,10 @@
 // A script file (no imports/exports): a wildcard module declaration must live in one.
 
 declare module '*.css'
+
+// v2.0.0: Sage reads the User Guide as text (sage/helpGuide.ts). Vite's `?raw`
+// suffix inlines a file's contents as a string.
+declare module '*.md?raw' {
+  const text: string
+  export default text
+}

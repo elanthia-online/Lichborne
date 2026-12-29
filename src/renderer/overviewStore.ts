@@ -386,7 +386,7 @@ export function setOverviewTarget(characterId: string | null): void {
   notify()
 }
 
-function getOverviewTarget(): string | null { return overviewTarget }
+export function getOverviewTarget(): string | null { return overviewTarget }
 
 export function useOverviewTarget(): string | null {
   return useSyncExternalStore(subscribe, getOverviewTarget, getOverviewTarget)

@@ -3521,3 +3521,1003 @@
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--text-primary));
 }
+
+/* ── Sage (Experience #5, v2.0.0) — a chat column ──────────────────────────────
+   Wears the house dialog look at game-area scale: the accent chip recipe from
+   ui.css (13% tint + 30% hairline) for anything of Sage's or the player's, the
+   uppercase letter-spaced label for small headings, hairline dividers, and
+   muting for everything secondary (UX #5, #10, #12). It is sized in em off
+   --game-font-size like every scene, so Settings' font and the window's A−/A+
+   reach it; ui.css's own classes are rem-sized dialog chrome and are not used
+   here, only its tokens.
+   Theme variables only (Principle #4). Accent used as TEXT is mixed toward the
+   text colour (--sage-ink, the house 60% mix, pitfall #150). The only motion
+   is the waiting dots and the writing caret, both stepped and both dropped
+   under epilepsy-safe. */
+.sage-scene {
+  --sage-ink:   color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  --sage-tint:  color-mix(in srgb, var(--accent) 13%, transparent);
+  --sage-edge:  color-mix(in srgb, var(--accent) 30%, transparent);
+  --sage-hair:  color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --sage-label: var(--ui-label-color, var(--text-muted));
+  /* What the chat is drawn on, for anything that has to fade into it. */
+  --sage-surface: var(--experience-scene-bg);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  font-size: var(--game-font-size, 12px);
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--experience-scene-bg);
+}
+
+/* ── The conversation ── */
+/* The log and the button that jumps to its newest text share one box. */
+.sage-log-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sage-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The gutter is always there, so the first answer long enough to scroll
+     doesn't shift every line sideways. */
+  scrollbar-gutter: stable;
+  padding: 0.9em 0.5em 0.7em 0.9em;
+  display: flex;
+  flex-direction: column;
+  gap: 1.05em;
+}
+/* A flex item that clips would be allowed to shrink (pitfall #163). */
+.sage-log > * { flex-shrink: 0; }
+
+/* A slim scrollbar with no arrow buttons: the app's 12px bar with arrows is
+   right for the game window and heavy beside a narrow column of chat. Two
+   classes deep so these beat global.css, which loads last (pitfall #144), and
+   -webkit- rules only: scrollbar-width would switch them all off (pitfall #138). */
+.sage-scene .sage-log::-webkit-scrollbar,
+.sage-scene .sage-given-text::-webkit-scrollbar { width: 8px; height: 8px; }
+.sage-scene .sage-log::-webkit-scrollbar-track,
+.sage-scene .sage-given-text::-webkit-scrollbar-track { background: transparent; }
+.sage-scene .sage-log::-webkit-scrollbar-thumb,
+.sage-scene .sage-given-text::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
+}
+.sage-scene .sage-log::-webkit-scrollbar-thumb:hover,
+.sage-scene .sage-given-text::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text-primary) 36%, transparent); }
+.sage-scene .sage-log::-webkit-scrollbar-button:vertical:decrement,
+.sage-scene .sage-log::-webkit-scrollbar-button:vertical:increment,
+.sage-scene .sage-given-text::-webkit-scrollbar-button:vertical:decrement,
+.sage-scene .sage-given-text::-webkit-scrollbar-button:vertical:increment { display: none; }
+
+/* Scrolled up to read: the text fades out at the bottom edge (so the button
+   below doesn't sit on a line of words), clear of the scrollbar. */
+.sage-log-wrap--away::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 8px;
+  bottom: 0;
+  height: 3.2em;
+  background: linear-gradient(transparent, var(--sage-surface) 85%);
+  pointer-events: none;
+}
+/* And the way back to the newest text: a pill floating over that fade,
+   centred, with an accent ring when more has been written since you left. */
+.sage-latest {
+  font: inherit;
+  position: absolute;
+  left: 50%;
+  bottom: 0.6em;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.3em 0.8em 0.3em 0.6em;
+  font-size: 0.82em;
+  line-height: 1.2;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-raised, var(--bg-base));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent), 0 3px 10px rgba(0, 0, 0, 0.35);
+  color: var(--text-secondary);
+  cursor: pointer;
+  z-index: 1;
+}
+.sage-latest svg { display: block; width: 0.95em; height: 0.95em; }
+.sage-latest:hover { color: var(--text-primary); }
+/* The global press nudge is a transform too: keep the centring while pressed. */
+.sage-latest:not(:disabled):active { transform: translate(-50%, 1px); }
+.sage-latest--more {
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, var(--text-primary)), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.sage-latest--more svg { color: var(--sage-ink); }
+
+/* A day divider: a muted label between two hairlines (UX #5). */
+.sage-day {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--sage-label);
+}
+.sage-day::before,
+.sage-day::after { content: ''; flex: 1 1 0; height: 1px; background: var(--sage-hair); }
+
+/* Sage's mark: a round accent chip holding the spark. */
+.sage-mark {
+  flex: 0 0 auto;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--sage-ink);
+  background: var(--sage-tint);
+  box-shadow: inset 0 0 0 1px var(--sage-edge);
+}
+.sage-mark svg { display: block; width: 1em; height: 1em; }
+.sage-mark--big { width: 3.2em; height: 3.2em; margin: 0 auto 0.75em; }
+.sage-mark--big svg { width: 1.7em; height: 1.7em; }
+
+/* Small uppercase heading, the dialog label look. */
+.sage-label,
+.sage-sources-label {
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--sage-label);
+}
+
+/* Empty state: centred, and vertically centred in the room there is. */
+.sage-intro {
+  margin: auto 0;
+  padding: 0.5em 0.6em;
+  text-align: center;
+}
+.sage-intro-title {
+  font-size: 1.25em;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--sage-ink);
+}
+.sage-intro-text {
+  margin: 0.35em auto 1.1em;
+  max-width: 28em;
+  color: var(--text-secondary);
+}
+.sage-intro .sage-label { margin-bottom: 0.6em; }
+.sage-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45em;
+  max-width: 34em;
+  margin: 0 auto;
+}
+.sage-starter {
+  font: inherit;
+  font-size: 0.93em;
+  line-height: 1.25;
+  padding: 0.35em 0.85em;
+  border-radius: 999px;
+  border: 1px solid var(--sage-edge);
+  background: var(--sage-tint);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--ui-transition, 0.13s ease), border-color var(--ui-transition, 0.13s ease);
+}
+.sage-starter:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.sage-intro-fine {
+  margin: 1.3em auto 0;
+  max-width: 30em;
+  font-size: 0.82em;
+  color: var(--text-muted);
+}
+
+/* ── Messages ── */
+.sage-msg { display: flex; gap: 0.6em; min-width: 0; }
+/* A message that arrives while you watch eases in, once. Opacity and
+   transform only, so nothing is laid out again; none under epilepsy-safe. */
+.sage-msg--fresh { animation: sage-in 0.18s ease-out; }
+@keyframes sage-in { from { opacity: 0; transform: translateY(0.35em); } }
+:root[data-epilepsy-safe='true'] .sage-msg--fresh { animation: none; }
+.sage-msg--user { justify-content: flex-end; }
+.sage-bubble {
+  max-width: 86%;
+  padding: 0.4em 0.8em;
+  border-radius: 0.95em 0.95em 0.25em 0.95em;
+  background: var(--sage-tint);
+  border: 1px solid var(--sage-edge);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sage-turn { flex: 1 1 auto; min-width: 0; }
+.sage-who {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  /* Sits level with the middle of the mark beside it. */
+  min-height: 1.75em;
+  line-height: 1;
+  margin-bottom: 0.15em;
+}
+.sage-name {
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--sage-ink);
+}
+.sage-tag {
+  font-size: 0.7em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.25em 0.6em;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+.sage-who-end { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5em; }
+.sage-time {
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+/* Copy: quiet until the answer is pointed at or the button is focused. */
+.sage-copy {
+  font: inherit;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-transition, 0.13s ease), background var(--ui-transition, 0.13s ease);
+}
+.sage-copy svg { display: block; width: 1em; height: 1em; }
+.sage-msg--sage:hover .sage-copy,
+.sage-copy:focus-visible { opacity: 1; }
+.sage-copy:hover { background: var(--modal-ctl-hover, color-mix(in srgb, var(--text-primary) 14%, transparent)); color: var(--text-primary); }
+/* Just copied: a tick in Sage's ink, shown for a moment whether or not the
+   pointer is still there. */
+.sage-copy.sage-copy--done { opacity: 1; color: var(--sage-ink); }
+
+.sage-body { overflow-wrap: anywhere; }
+.sage-p { margin: 0 0 0.6em; white-space: pre-wrap; }
+.sage-list { margin: 0 0 0.6em; padding-left: 1.25em; }
+.sage-list li { margin: 0.2em 0; padding-left: 0.1em; }
+.sage-list li::marker { color: var(--sage-ink); }
+.sage-p:last-child, .sage-list:last-child { margin-bottom: 0; }
+.sage-body strong { font-weight: var(--ui-bold-weight, 600); }
+
+/* The guide's own words, with no model: a quiet card, so it never reads as
+   Sage's own phrasing (the "From the guide" tag says the same in words). */
+.sage-msg--guide .sage-body {
+  padding: 0.6em 0.8em;
+  border-radius: var(--radius-md, 6px);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  border: 1px solid var(--sage-hair);
+  color: var(--text-secondary);
+}
+
+/* A command, with the button that types it into the command bar. */
+.sage-code {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border-radius: var(--radius-sm, 4px);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: inset 0 0 0 1px var(--sage-hair);
+  vertical-align: baseline;
+  line-height: 1.35;
+}
+.sage-code code {
+  font-family: var(--code-font-family, monospace);
+  font-size: 0.94em;
+  padding: 0 0.4em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sage-code-put {
+  /* A button does not inherit the font size by itself, and every size here is
+     in em: without this the button stays one size while the text around it
+     scales (seen at an 18px game font). The same line is on every Sage button. */
+  font: inherit;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0 0.3em;
+  border: none;
+  border-left: 1px solid var(--sage-hair);
+  border-radius: 0 var(--radius-sm, 4px) var(--radius-sm, 4px) 0;
+  background: transparent;
+  color: var(--sage-ink);
+  cursor: pointer;
+}
+.sage-code-put svg { display: block; width: 0.95em; height: 0.95em; }
+.sage-code-put:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+/* A command Lichborne runs on the click (it only opens or shows something)
+   wears a filled play mark on an accent tint; one that is typed into the
+   command bar keeps the plain return arrow. Shape and fill differ, so the two
+   are told apart without relying on colour. */
+.sage-code-put--run { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* A command and the full stop or comma after it stay on one line. The chip
+   gives up the punctuation's width so the pair still fits a narrow panel. */
+.sage-nb { white-space: nowrap; }
+.sage-nb > .sage-code { max-width: calc(100% - 1.3em); }
+
+/* Buttons under an answer, built from the data gathered for it (a room to
+   walk to, the guide section to read). Pills, wrapping, each one line. */
+.sage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin-top: 0.65em;
+}
+.sage-action {
+  font: inherit;
+  font-size: 0.86em;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  padding: 0.32em 0.75em 0.32em 0.55em;
+  border: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--sage-edge);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.sage-action:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.sage-action-icon { flex: 0 0 auto; display: grid; place-items: center; color: var(--sage-ink); }
+.sage-action-icon svg { display: block; width: 0.95em; height: 0.95em; }
+.sage-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Ask again": the same pill on a neutral ring, so it reads as a second kind
+   of thing beside the buttons that came from the answer's own data. */
+.sage-action--again {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 24%, transparent);
+}
+.sage-action--again:hover { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+/* A command that didn't pass Lichborne's own check (no such slash command, a
+   room number Sage was never given): a dashed warning ring and a triangle, and
+   no put-in-the-bar button. The hue is a fixed amber mixed toward the text
+   colour, so it reads on dark and light themes alike (pitfall #63). */
+.sage-code--warn {
+  --sage-warn: color-mix(in srgb, #d9822b 62%, var(--text-primary));
+  background: color-mix(in srgb, #d9822b 9%, transparent);
+  box-shadow: none;
+  outline: 1px dashed var(--sage-warn);
+  outline-offset: -1px;
+  cursor: help;
+}
+.sage-code-warn {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0 0.3em 0 0;
+  color: var(--sage-warn);
+}
+.sage-code-warn svg { display: block; width: 0.95em; height: 0.95em; }
+
+/* Sources: a labelled hairline divider, then quiet ring chips. */
+.sage-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em;
+  margin-top: 0.7em;
+  padding-top: 0.55em;
+  border-top: 1px solid var(--sage-hair);
+  line-height: 1;
+}
+.sage-sources-label { margin-right: 0.25em; }
+.sage-source {
+  /* One line, cut with "…" when the panel is narrow (the tooltip has it all). */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78em;
+  /* line-height 1 would clip descenders once overflow is hidden. */
+  line-height: 1.2;
+  padding: 0.22em 0.65em;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+}
+.sage-source--character { box-shadow: inset 0 0 0 1px var(--sage-edge); }
+/* A source you can open (a guide section, a command's help): a button that
+   keeps the chip's look and underlines on hover. */
+.sage-source--link {
+  font: inherit;
+  font-size: 0.78em;
+  line-height: 1.2;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-primary) 28%, transparent);
+  text-underline-offset: 0.2em;
+}
+.sage-source--link:hover { color: var(--text-primary); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sage-note { margin-top: 0.5em; font-size: 0.78em; color: var(--text-muted); }
+/* "Show what Sage was given": a quiet text button at the end of the sources
+   row, then the exact prompt in a bounded, scrollable block. */
+.sage-given-btn {
+  font: inherit;
+  font-size: 0.78em;
+  line-height: 1.2;
+  font-weight: 400;
+  margin-left: auto;
+  padding: 0.22em 0.2em;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-primary) 30%, transparent);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.sage-given-btn:hover, .sage-given-btn--on { color: var(--text-primary); }
+.sage-given {
+  margin-top: 0.5em;
+  border-radius: var(--radius-sm, 4px);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--sage-hair);
+}
+.sage-given-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  padding: 0.35em 0.5em 0.35em 0.7em;
+  border-bottom: 1px solid var(--sage-hair);
+  line-height: 1;
+}
+.sage-given-text {
+  margin: 0;
+  max-height: 16em;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.6em 0.7em;
+  font-family: var(--code-font-family, monospace);
+  font-size: 0.82em;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.sage-given-copy {
+  font: inherit;
+  font-size: 0.74em;
+  line-height: 1;
+  padding: 0.3em 0.55em;
+  border: none;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-raised, var(--bg-base));
+  box-shadow: inset 0 0 0 1px var(--sage-hair);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.sage-given-copy:hover { color: var(--text-primary); }
+
+/* Waiting: three dots, stepped (a few repaints a second, not every frame). */
+.sage-status { display: flex; align-items: center; gap: 0.6em; color: var(--text-muted); }
+.sage-dots { display: inline-flex; gap: 0.25em; }
+.sage-dots i {
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background: var(--sage-ink);
+  opacity: 0.25;
+  animation: sage-dot 1.2s steps(1, end) infinite;
+}
+.sage-dots i:nth-child(2) { animation-delay: 0.4s; }
+.sage-dots i:nth-child(3) { animation-delay: 0.8s; }
+@keyframes sage-dot { 0% { opacity: 0.9; } 34%, 100% { opacity: 0.25; } }
+
+/* The writing caret, after the last piece of text being written. */
+.sage-body--writing > .sage-p:last-child::after,
+.sage-body--writing > .sage-list:last-child > li:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 0.2em;
+  border-radius: 1px;
+  vertical-align: text-bottom;
+  background: var(--sage-ink);
+  animation: sage-caret 1s steps(2, jump-none) infinite;
+}
+@keyframes sage-caret { from { opacity: 0.85; } to { opacity: 0.15; } }
+:root[data-epilepsy-safe='true'] .sage-body--writing > .sage-p:last-child::after,
+:root[data-epilepsy-safe='true'] .sage-body--writing > .sage-list:last-child > li:last-child::after { animation: none; opacity: 0.6; }
+:root[data-epilepsy-safe='true'] .sage-dots i { animation: none; opacity: 0.6; }
+
+/* ── The composer: one rounded field holding the box and its button ── */
+.sage-form {
+  flex: 0 0 auto;
+  /* A query container, so the row of mode tabs can drop the "New …" label in
+     a narrow docked tab instead of overlapping (em here is the game font). */
+  container-type: inline-size;
+  padding: 0.55em 0.7em 0.4em;
+  border-top: 1px solid var(--sage-hair);
+  background: var(--bg-base);
+}
+.sage-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35em;
+  padding: 0.28em 0.3em 0.28em 0.8em;
+  border-radius: 1.15em;
+  background: var(--modal-input-bg, var(--bg-input));
+  border: 1px solid var(--border);
+  cursor: text;
+  transition: border-color var(--ui-transition, 0.13s ease), box-shadow var(--ui-transition, 0.13s ease);
+}
+.sage-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.sage-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  resize: none;
+  /* One line, growing to about four as you type (field-sizing), then it
+     scrolls. The line-height is pinned so the caret stays short whatever the
+     prose line-height setting is (pitfall #94). */
+  field-sizing: content;
+  min-height: 1.9em;
+  max-height: 6.4em;
+  padding: 0.3em 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.sage-input::placeholder { color: color-mix(in srgb, var(--text-primary) 55%, var(--bg-input)); opacity: 1; }
+.sage-send {
+  font: inherit;
+  flex: 0 0 auto;
+  width: 1.9em;
+  height: 1.9em;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--sage-ink);
+  cursor: pointer;
+  transition: background var(--ui-transition, 0.13s ease), opacity var(--ui-transition, 0.13s ease);
+}
+.sage-send svg { display: block; width: 1em; height: 1em; }
+.sage-send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 36%, transparent); }
+/* Nothing to send yet: a neutral ring, not a dimmed accent (opacity dimming
+   reads as broken on light themes, pitfall #150). */
+.sage-send:disabled {
+  cursor: default;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-muted);
+}
+.sage-send--stop {
+  border-color: color-mix(in srgb, var(--color-danger, #d9534f) 45%, transparent);
+  background: color-mix(in srgb, var(--color-danger, #d9534f) 16%, transparent);
+  color: color-mix(in srgb, var(--color-danger, #d9534f) 75%, var(--text-primary));
+}
+.sage-send--stop:hover:not(:disabled) { background: color-mix(in srgb, var(--color-danger, #d9534f) 28%, transparent); }
+
+/* Footer: which model answers, and its light. Text-height strip (UX #7).
+   Starting over moved up beside the two ways to ask (.sage-new). */
+.sage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.6em;
+  padding: 0.45em 0.35em 0;
+  font-size: 0.76em;
+  line-height: 1;
+  color: var(--text-muted);
+}
+.sage-model { display: inline-flex; align-items: center; gap: 0.45em; min-width: 0; }
+.sage-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Set up…": shown only when no model can answer. A text link in the footer's
+   own size; the accent is mixed toward the text colour so it reads on every
+   theme (pitfall #150). */
+.sage-setup {
+  flex: 0 0 auto; padding: 0; border: 0; background: none; font: inherit; line-height: 1; cursor: pointer;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); text-decoration: underline; text-underline-offset: 0.2em;
+}
+.sage-setup:hover { color: var(--text-primary); }
+/* The light (Sekmeht): green = the model is in memory and ready, amber = it
+   is loading, red = it isn't loaded or no model can answer. A plain ring for
+   the moment before Ollama has said which. The words beside it say the same,
+   so the colour is never the only signal. */
+.sage-model-dot {
+  flex: 0 0 auto;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+.sage-model--on .sage-model-dot {
+  background: color-mix(in srgb, #3fb950 70%, var(--text-primary));
+  box-shadow: none;
+}
+/* Amber while Ollama loads the model into memory; the words say so too. */
+.sage-model--loading .sage-model-dot {
+  background: color-mix(in srgb, #d29922 75%, var(--text-primary));
+  box-shadow: none;
+}
+.sage-model--off .sage-model-dot {
+  background: color-mix(in srgb, #f85149 75%, var(--text-primary));
+  box-shadow: none;
+}
+
+/* ── Pick a question, or type one (sageCatalog.ts) ──
+   Two ways to ask, switched by a pair of chips above whichever is showing.
+   The picker is topics, then the questions under one; each question says
+   where its answer is read from. Em-sized like the rest of the column. */
+.sage-modes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-bottom: 0.45em;
+}
+/* The two ways to ask are ONE switch: a track holding both, so they don't
+   read as two more topic chips above the topics. */
+.sage-modes-tabs {
+  display: inline-flex;
+  gap: 0.15em;
+  min-width: 0;
+  padding: 0.15em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--sage-hair);
+}
+/* "New question" / "New chat": starts over. A quiet outlined chip with a plus,
+   at the row's end. Disabled in place when nothing has been asked. */
+.sage-new {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 0.82em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.38em 0.75em 0.38em 0.6em;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--ui-transition, 0.13s ease), border-color var(--ui-transition, 0.13s ease), color var(--ui-transition, 0.13s ease);
+}
+.sage-new svg { display: block; width: 0.9em; height: 0.9em; }
+.sage-new:hover:not(:disabled) {
+  background: var(--sage-tint);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--sage-ink);
+}
+.sage-new:disabled { color: var(--text-muted); border-color: var(--sage-hair); cursor: default; }
+/* A narrow tab: the plus alone (its tooltip and label still say which). */
+@container (max-width: 24em) {
+  .sage-new { padding: 0.38em 0.5em; }
+  .sage-new span { display: none; }
+}
+/* The free-chat note: shown above the box until "Got it", once per computer.
+   A quiet card, not a warning: accent hairline, no fill under the text beyond
+   the Sage tint (pitfall #150). Named .sage-notice: it was .sage-note, the
+   class of the small line under an answer ("Answered by …"), so every answer's
+   note was drawn as this card. */
+.sage-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 0.4em 0.6em;
+  margin-bottom: 0.45em;
+  padding: 0.5em 0.6em 0.5em 0.7em;
+  border-radius: 0.6em;
+  border: 1px solid var(--sage-edge);
+  background: var(--sage-tint);
+  font-size: 0.82em;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+/* In a narrow tab the button drops under the text instead of squeezing it. */
+.sage-notice-text { flex: 1 1 15em; min-width: 0; }
+.sage-notice-text b { color: var(--text-primary); font-weight: var(--ui-bold-weight, 600); }
+.sage-notice-text a { color: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); text-decoration: underline; cursor: pointer; }
+.sage-notice-ok {
+  flex: 0 0 auto;
+  font: inherit;
+  line-height: 1;
+  padding: 0.4em 0.8em;
+  border-radius: 999px;
+  border: 1px solid var(--sage-edge);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.sage-notice-ok:hover { background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.sage-mode {
+  font: inherit;
+  font-size: 0.82em;
+  line-height: 1;
+  padding: 0.38em 0.8em;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--ui-transition, 0.13s ease), border-color var(--ui-transition, 0.13s ease), color var(--ui-transition, 0.13s ease);
+}
+.sage-mode:not(.sage-mode--on):hover { background: var(--modal-ctl-hover, color-mix(in srgb, var(--text-primary) 14%, transparent)); color: var(--text-primary); }
+.sage-mode--on {
+  background: var(--sage-tint);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--sage-ink);
+  cursor: default;
+}
+.sage-mode-stop {
+  font: inherit;
+  font-size: 0.82em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.38em 0.75em;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-danger, #d9534f) 45%, transparent);
+  background: color-mix(in srgb, var(--color-danger, #d9534f) 16%, transparent);
+  color: color-mix(in srgb, var(--color-danger, #d9534f) 75%, var(--text-primary));
+  cursor: pointer;
+}
+.sage-mode-stop svg { display: block; width: 0.85em; height: 0.85em; }
+.sage-mode-stop:hover { background: color-mix(in srgb, var(--color-danger, #d9534f) 28%, transparent); }
+
+.sage-pick { display: flex; flex-direction: column; gap: 0.45em; min-width: 0; }
+.sage-topics { display: flex; flex-wrap: wrap; gap: 0.3em; }
+/* The Overview's Sage: who the question is about, above the topics. */
+.sage-pick-scope { display: flex; flex-direction: column; gap: 0.45em; min-width: 0; }
+.sage-who { align-items: center; }
+.sage-who .sage-label { margin-right: 0.2em; }
+.sage-topic {
+  font: inherit;
+  font-size: 0.88em;
+  line-height: 1.15;
+  padding: 0.34em 0.75em;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--ui-transition, 0.13s ease), border-color var(--ui-transition, 0.13s ease);
+}
+.sage-topic:not(.sage-topic--on):hover { background: var(--modal-ctl-hover, color-mix(in srgb, var(--text-primary) 14%, transparent)); }
+.sage-topic--on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--sage-ink);
+}
+/* The topic last used, its list closed: marked by its edge alone. */
+.sage-topic--last { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+/* The questions under a topic: a list that scrolls inside itself, so a long
+   topic never pushes the conversation off the top (pitfall #109). */
+.sage-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  max-height: 12.5em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.15em;
+}
+.sage-scene .sage-questions::-webkit-scrollbar { width: 6px; }
+.sage-scene .sage-questions::-webkit-scrollbar-button { display: none; }
+.sage-scene .sage-questions::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 3px; }
+.sage-question {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 0.93em;
+  line-height: 1.25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.8em;
+  width: 100%;
+  text-align: left;
+  padding: 0.38em 0.7em;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--sage-hair);
+  background: var(--sage-tint);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--ui-transition, 0.13s ease), border-color var(--ui-transition, 0.13s ease);
+}
+.sage-question:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+/* In a narrow column the question keeps its width and the source drops under it. */
+.sage-question-text { flex: 1 1 11em; min-width: 0; }
+/* Where the answer is read from. A label, not a control: muted and small. */
+.sage-question-from {
+  flex: 0 0 auto;
+  font-size: 0.8em;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.sage-question:disabled, .sage-next:disabled {
+  cursor: default;
+  background: transparent;
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+.sage-pick-hint { font-size: 0.82em; line-height: 1.3; color: var(--text-secondary); padding: 0.1em 0.2em; }
+/* Follow-ups to the answer just given. */
+.sage-nexts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em; }
+.sage-nexts .sage-label { margin: 0 0.2em 0 0; }
+.sage-next {
+  font: inherit;
+  font-size: 0.86em;
+  line-height: 1.2;
+  padding: 0.3em 0.7em;
+  border-radius: 999px;
+  border: 1px solid var(--sage-edge);
+  background: var(--sage-tint);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+.sage-next:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* ── Sage's popup: the chat attached to its app-bar button (SagePopup.tsx) ──
+   The house dialog chrome at game-area scale: the --modal-* tokens for the
+   surface, the hairline, the shadow and the accent header band, with a notch
+   pointing at the button it hangs from. It is NOT a dialog (no scrim, nothing
+   behind it is blocked), so it sits above the game area and below every
+   dialog: z 90 (floating windows ≤ 61, Overview 65, app bar 70, dialogs ≥ 100).
+   Em-sized off the game font, like the bar it belongs to. The drop shadow is
+   the one colour literal (a dark shadow reads on light themes too). */
+.sage-pop {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--game-font-size, 12px);
+  width: min(31em, calc(100vw - 16px));
+  /* Never taller than the room under the bar (pitfall #109). */
+  height: min(44em, calc(100vh - var(--sage-pop-top, 40px) - 12px));
+  min-height: 12em;
+  background: var(--modal-bg, var(--bg-base));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--modal-border, var(--border)));
+  border-radius: var(--modal-radius, 10px);
+  box-shadow: var(--modal-shadow, 0 12px 40px rgba(0, 0, 0, 0.5));
+  /* Opens from its button: a short grow from the notch, once. */
+  transform-origin: calc(100% - var(--sage-pop-notch, 24px)) top;
+  animation: sage-pop-in 0.14s ease-out;
+}
+@keyframes sage-pop-in { from { opacity: 0; transform: scale(0.96) translateY(-0.3em); } }
+:root[data-epilepsy-safe='true'] .sage-pop { animation: none; }
+/* The notch: a small square turned 45°, wearing the header band's colours, so
+   the popup reads as hanging from its button. */
+.sage-pop::before {
+  content: '';
+  position: absolute;
+  top: -0.42em;
+  right: calc(var(--sage-pop-notch, 24px) - 0.42em);
+  width: 0.8em;
+  height: 0.8em;
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--accent) 7%, var(--modal-bg, var(--bg-base)));
+  border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--modal-border, var(--border)));
+  border-top: 1px solid color-mix(in srgb, var(--accent) 30%, var(--modal-border, var(--border)));
+}
+.sage-pop-head {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.5em 0.5em 0.5em 0.8em;
+  line-height: 1;
+  background: var(--modal-head-bg, color-mix(in srgb, var(--accent) 7%, transparent));
+  border-bottom: 1px solid var(--modal-head-border, color-mix(in srgb, var(--accent) 22%, transparent));
+  border-radius: calc(var(--modal-radius, 10px) - 1px) calc(var(--modal-radius, 10px) - 1px) 0 0;
+}
+.sage-pop-head .sage-mark { --sage-ink: color-mix(in srgb, var(--accent) 60%, var(--text-primary)); --sage-tint: color-mix(in srgb, var(--accent) 13%, transparent); --sage-edge: color-mix(in srgb, var(--accent) 30%, transparent); width: 1.6em; height: 1.6em; }
+.sage-pop-title {
+  font-size: 1.1em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+}
+.sage-pop-badge {
+  font-size: 0.66em;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 0.25em 0.55em;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+.sage-pop-who {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82em;
+  color: var(--text-muted);
+}
+.sage-pop-close {
+  font: inherit;
+  flex: 0 0 auto;
+  width: 1.7em;
+  height: 1.7em;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md, 6px);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--ui-transition, 0.13s ease), color var(--ui-transition, 0.13s ease);
+}
+.sage-pop-close svg { display: block; width: 1em; height: 1em; }
+.sage-pop-close:hover { background: var(--modal-ctl-hover, color-mix(in srgb, var(--text-primary) 14%, transparent)); color: var(--text-primary); }
+.sage-pop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 calc(var(--modal-radius, 10px) - 1px) calc(var(--modal-radius, 10px) - 1px);
+}
+/* Inside the popup the chat sits on the dialog surface, not the scene's. */
+.sage-pop .sage-scene { background: transparent; --sage-surface: var(--modal-bg, var(--bg-base)); }
+.sage-pop .sage-form { background: transparent; }

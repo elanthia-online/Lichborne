@@ -3,7 +3,7 @@ import { useSessions, type CharacterId } from '../SessionsContext'
 import CharacterTabBar, { type PendingTab } from './CharacterTabBar'
 import SimuCoinButton from './SimuCoinButton'
 import ViewToggle from './overview/ViewToggle'
-import type { SimuCoinStatus } from '../../shared/types'
+import { gameFamilyFromCode, type SimuCoinStatus } from '../../shared/types'
 // The wordmark effect (v0.19.7) reuses the highlight/contact effect system —
 // one resolver, one stylesheet. highlights.css is imported here because this
 // bar is app-level chrome that renders before any panel has been opened;
@@ -11,6 +11,11 @@ import type { SimuCoinStatus } from '../../shared/types'
 // dependency. Nothing outside highlights.css defines `.hl-fx-*`, so where the
 // file lands in the bundle's cascade order cannot matter (pitfall #144).
 import { paintBrandMark } from '../utils/brandMark'
+import { profileKey } from '../../shared/profileKey'
+import { useSagePopupOpen, setSagePopup, SAGE_OVERVIEW } from '../sage/sageStore'
+import { useViewMode } from '../overviewStore'
+import SagePopup, { SageBadge } from './SagePopup'
+import { useAIEnabled } from '../ai/useAIEnabled'
 import '../styles/highlights.css'
 import '../styles/app-bar.css'
 
@@ -107,6 +112,28 @@ export default function AppBar({ onAdd, onClose, onReconnect, reconnectingIds, s
   // the right edge.
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
+  // Sage's popup hangs from its button, or from ⋯ when a narrow bar has folded
+  // the button away.
+  // Sage is an AI feature: with "Enable AI features" off there is no button,
+  // no ⋯ row and no popup (Sekmeht, 2026-12-25). Turning AI off closes it.
+  // DragonRealms characters only for now (Sekmeht, 2026-12-25): everything
+  // Sage reads beyond the guide is DragonRealms data, and a GemStone release
+  // is planned separately. On a GemStone character's tab there is no button.
+  const aiOn = useAIEnabled()
+  // In the Overview Sage answers about every DragonRealms character in this
+  // window (one conversation, SAGE_OVERVIEW), so the button is there whenever
+  // one is open; in Session view it is the active character's own Sage.
+  const overviewOpen = useViewMode() === 'overview'
+  const sageOn = aiOn && (overviewOpen
+    ? sessions.some(s => gameFamilyFromCode(s.game) === 'DR')
+    : !!active && gameFamilyFromCode(active.game) === 'DR')
+  const sageProfile = overviewOpen ? SAGE_OVERVIEW : active ? profileKey(active.character, active.game) : ''
+  const sageName = overviewOpen ? 'your characters' : active?.character ?? ''
+  useEffect(() => { if (!sageOn) setSagePopup(false) }, [sageOn])
+  const sageOpen = useSagePopupOpen() && sageOn
+  const sageBtnRef = useRef<HTMLButtonElement>(null)
+  const moreBtnRef = useRef<HTMLButtonElement>(null)
+  const sageAnchors = useRef([sageBtnRef, moreBtnRef]).current
   useEffect(() => {
     if (!moreOpen) return
     function onDown(e: MouseEvent) { if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false) }
@@ -175,6 +202,17 @@ export default function AppBar({ onAdd, onClose, onReconnect, reconnectingIds, s
             the `--overflow` items inside the ⋯ More menu below. Both sets are
             ALWAYS rendered; CSS decides which is visible (no width-measurement
             JS, same stance as the static More grouping). */}
+        {/* v2.0.0: Sage, the chat helper. An icon, so it costs the bar little.
+            It opens a popup attached to this button (SagePopup) and is lit
+            while that is open. Folds into the ⋯ menu on a narrow bar. */}
+        {sageOn && <button ref={sageBtnRef} className={`app-bar-collapsible btn-sage${sageOpen ? ' btn-sage--active' : ''}`} onClick={() => setSagePopup('toggle')}
+                title={sageOpen ? 'Close Sage' : 'Sage: ask about Lichborne, your character, or where things are'} aria-label="Sage" aria-expanded={sageOpen}>
+          <svg className="btn-sage-icon" viewBox="0 0 16 16" width="1.15em" height="1.15em" aria-hidden="true" focusable="false">
+            <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H2.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M8 5.2l.7 1.6 1.6.7-1.6.7L8 9.8l-.7-1.6-1.6-.7 1.6-.7z" fill="currentColor" />
+          </svg>
+          {sageProfile && <SageBadge key={sageProfile} profile={sageProfile} open={sageOpen} />}
+        </button>}
         <button className={`app-bar-collapsible btn-panel-manager${st?.panelManager ? ' btn-panel-manager--active' : ''}`} onClick={() => dispatchSessionAction('toggle-panels')}>Layout</button>
         <button className={`app-bar-collapsible btn-map${st?.panelMap ? ' btn-map--active' : ''}`}                       onClick={() => dispatchSessionAction('toggle-maps')}>Maps</button>
         <button className={`app-bar-collapsible btn-experiences${st?.panelExperiences ? ' btn-experiences--active' : ''}`} onClick={() => dispatchSessionAction('toggle-experiences')}>Experiences</button>
@@ -184,6 +222,7 @@ export default function AppBar({ onAdd, onClose, onReconnect, reconnectingIds, s
 
         <div className="app-bar-more" ref={moreRef}>
           <button
+            ref={moreBtnRef}
             className={`btn-app-bar-more${moreActive ? ' btn-app-bar-more--active' : ''}`}
             onClick={() => setMoreOpen(o => !o)}
             title="More"
@@ -193,6 +232,7 @@ export default function AppBar({ onAdd, onClose, onReconnect, reconnectingIds, s
             <div className="app-bar-more-menu">
               {/* B178: the collapsed inline buttons, visible only when the
                   narrow tier hides them from the bar (CSS-gated). */}
+              {sageOn && <button className={`app-bar-more-item app-bar-more-item--overflow${sageOpen ? ' app-bar-more-item--active' : ''}`} onClick={() => { setSagePopup('toggle'); setMoreOpen(false) }}>Sage</button>}
               <button className={`app-bar-more-item app-bar-more-item--overflow${st?.panelManager ? ' app-bar-more-item--active' : ''}`} onClick={() => { dispatchSessionAction('toggle-panels'); setMoreOpen(false) }}>Layout</button>
               <button className={`app-bar-more-item app-bar-more-item--overflow${st?.panelMap ? ' app-bar-more-item--active' : ''}`} onClick={() => { dispatchSessionAction('toggle-maps'); setMoreOpen(false) }}>Maps</button>
               <button className={`app-bar-more-item app-bar-more-item--overflow${st?.panelExperiences ? ' app-bar-more-item--active' : ''}`} onClick={() => { dispatchSessionAction('toggle-experiences'); setMoreOpen(false) }}>Experiences</button>
@@ -227,6 +267,9 @@ export default function AppBar({ onAdd, onClose, onReconnect, reconnectingIds, s
             >{reconnectingIds.has(active.characterId) ? 'Reconnecting…' : 'Reconnect'}</button>
           )}
       </div>
+      {sageOpen && sageProfile && (
+        <SagePopup profile={sageProfile} character={sageName} anchors={sageAnchors} onClose={() => setSagePopup(false)} />
+      )}
     </div>
   )
 }

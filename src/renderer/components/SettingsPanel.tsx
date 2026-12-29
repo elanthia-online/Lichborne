@@ -26,7 +26,8 @@
 // preset keys, and `cascadia` is deliberately NOT one of them (see below).
 
 import { profileNameOf } from '../../shared/profileKey'
-import { useState, useEffect, useRef, useId } from 'react'
+import { useState, useEffect, useRef, useId, useCallback, type ReactNode } from 'react'
+import InfoTip from './InfoTip'
 import { loadCommandHistorySettings, saveCommandHistorySettings, CMD_HISTORY_MIN_MAX } from '../commandHistorySettings'
 import { loadCommandQueueSettings, saveCommandQueueSettings, CMD_QUEUE_MAX, COMMAND_QUEUE_CHANGED_EVENT, COMMAND_QUEUE_KEY, type CommandQueueSettings } from '../commandQueue'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from '../characterNotices'
@@ -46,8 +47,9 @@ import NumberField from './NumberField'
 // pick here is exactly what you get up there (pitfall #127 / B281).
 import { paintBrandMark } from '../utils/brandMark'
 import { type SessionLogSettings, loadSessionLogSettings, saveSessionLogSettings } from '../sessionLogSettings'
-import { type AIConfig, loadAIConfig, saveAIConfig, AI_TEXT_MODELS } from '../aiConfig'
-import { aiSessionUsage } from '../ai/aiClient'
+import { type AIConfig, type OllamaSettings, loadAIConfig, saveAIConfig, AI_TEXT_MODELS, effectiveProvider, ollamaSettings, OLLAMA_CTX_CHOICES, RECOMMENDED_OLLAMA_MODEL, RECOMMENDED_OLLAMA_PULL, RECOMMENDED_OLLAMA_SIZE, isRecommendedModel, OLLAMA_DOWNLOAD_URL, ollamaStartHint } from '../aiConfig'
+import type { AIProviderId, OllamaStatus } from '../../shared/types'
+import { aiSessionUsage, claudeKeyCached, releaseUnwantedLocalModels } from '../ai/aiClient'
 import { scheduleSharedProfileSave } from '../profile'
 import {
   loadSimuCoinConfig, saveSimuCoinConfig, accountConfig, setAccountConfig,
@@ -156,24 +158,31 @@ interface Props {
   jumpToSection?: string
 }
 
-function Toggle({ label, checked, onChange, description }: {
+function Toggle({ label, checked, onChange, description, info }: {
   label: string
   checked: boolean
   onChange: (v: boolean) => void
+  /** One short line, always shown. */
   description?: string
+  /** The longer explanation, behind the (i) beside the label. */
+  info?: ReactNode
 }) {
+  // The label points at the switch by id: with an (i) button inside the label
+  // too, "the first button in the label" would no longer be the switch.
+  const id = useId()
   // B335: a real <button role="switch">, so Tab reaches it and Space/Enter
   // flip it. A <button> is labelable, so the wrapping <label> now forwards a
   // click on the label text to it (the old div made that click do nothing). A
   // click on the button itself activates it once, and the label adds no second
   // click, so it can never toggle twice.
   return (
-    <label className="sp-toggle-row">
+    <label className="sp-toggle-row" htmlFor={id}>
       <div className="sp-toggle-text">
-        <span className="sp-toggle-label">{label}</span>
+        <span className="sp-toggle-label">{label}{info && <InfoTip label={label}>{info}</InfoTip>}</span>
         {description && <span className="sp-toggle-desc">{description}</span>}
       </div>
       <button
+        id={id}
         type="button"
         role="switch"
         aria-checked={checked}
@@ -186,18 +195,21 @@ function Toggle({ label, checked, onChange, description }: {
   )
 }
 
-function RadioGroup<T extends string>({ label, value, options, onChange, disabled, disabledHint }: {
+function RadioGroup<T extends string>({ label, value, options, onChange, disabled, disabledHint, info }: {
   label: string
   value: T
   options: { value: T; label: string; description?: string }[]
   onChange: (v: T) => void
   disabled?: boolean
   disabledHint?: string
+  /** The longer explanation of the group, behind the (i) beside its label. */
+  info?: ReactNode
 }) {
   return (
     <div className={`sp-radio-group${disabled ? ' sp-radio-group--disabled' : ''}`}>
       <div className="sp-field-label">
         {label}
+        {info && <InfoTip label={label}>{info}</InfoTip>}
         {disabled && disabledHint && <span className="sp-field-hint"> — {disabledHint}</span>}
       </div>
       {options.map(opt => (
@@ -286,10 +298,11 @@ function WindowZoomRow() {
   return (
     <div className="sp-field-row">
       <span className="sp-field-label">
-        Window zoom <span className="sp-field-hint">(everything, all windows)</span>
+        Window zoom
+        <InfoTip label="Window zoom">Scales the whole window: dialogs, menus, panels and game text together. It applies to every Lichborne window and every character, and it is remembered when you restart. <strong>{ZOOM_KEY}=</strong> and <strong>{ZOOM_KEY}−</strong> change it from anywhere, and <strong>{ZOOM_KEY}0</strong> resets it.</InfoTip>
+        {' '}<span className="sp-field-hint">(all windows)</span>
       </span>
-      <div className="sp-number-row"
-        title={`Scales the whole window: dialogs, menus, panels and game text together. It applies to every Lichborne window and every character, and it is remembered when you restart. ${ZOOM_KEY}= and ${ZOOM_KEY}− change it from anywhere, and ${ZOOM_KEY}0 resets it.`}>
+      <div className="sp-number-row">
         <button type="button" className="sp-num-btn" aria-label="Zoom out" disabled={level <= ZOOM_MIN}
           onClick={() => setZoom(level - ZOOM_STEP)}>−</button>
         <span className="sp-zoom-value" aria-live="polite">{pct}%</span>
@@ -508,7 +521,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
       document.removeEventListener(SIMUCOIN_CHANGED_EVENT, adopt)
     }
   }, [])
-  const [aiKeyPresent, setAiKeyPresent] = useState(false)
+  // Starts from what this window last heard, so a Claude setup with no stored
+  // "AI runs on" choice doesn't open on the Ollama block for a frame (the flag
+  // decides which provider an unset choice means); main's answer follows.
+  const [aiKeyPresent, setAiKeyPresent] = useState(claudeKeyCached)
   const [aiKeyInput, setAiKeyInput] = useState('')
   const [aiTesting, setAiTesting] = useState(false)
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -562,6 +578,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
       danger: true,
     })
     if (!ok) return
+    // With no stored "AI runs on" choice, a saved key is what MADE this Claude.
+    // Store the choice first, or deleting the key (to replace it, say) would
+    // flip the section to Ollama and hide the key field.
+    setAiCfg(c => c.provider ? c : { ...c, provider: 'claude' })
     await window.api.aiClearKey('text')
     setAiKeyPresent(false)
     setAiTestMsg(null)
@@ -575,6 +595,62 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
       setAiTestMsg(r.ok ? { ok: true, text: 'Key works.' } : { ok: false, text: r.error ?? 'Test failed.' })
     } finally {
       setAiTesting(false)
+    }
+  }
+
+  // ── Ollama on this computer (v2.0.0, DESIGN §10) ──────────────────────────
+  // The provider in force: a stored choice, else Claude when a key is already
+  // saved (an existing setup keeps working), else Ollama.
+  const aiProvider = effectiveProvider(aiCfg, aiKeyPresent)
+  const ollama = ollamaSettings(aiCfg)
+  const [ollamaInfo, setOllamaInfo] = useState<OllamaStatus | null>(null)
+  const [ollamaChecking, setOllamaChecking] = useState(false)
+  const [ollamaTesting, setOllamaTesting] = useState(false)
+  const [ollamaTestMsg, setOllamaTestMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const refreshOllama = useCallback(async (port: number) => {
+    setOllamaChecking(true)
+    try { setOllamaInfo(await window.api.aiOllamaStatus(port)) }
+    catch { setOllamaInfo({ running: false, models: [] }) }
+    finally { setOllamaChecking(false) }
+  }, [])
+  // Asked when the section is on Ollama, and again when the port changes. One
+  // local HTTP call; nothing is polled.
+  useEffect(() => {
+    if (aiProvider === 'ollama') void refreshOllama(ollama.port)
+  }, [aiProvider, ollama.port, refreshOllama])
+  function setOllama(patch: Partial<OllamaSettings>) {
+    setOllamaTestMsg(null)
+    setAiCfg(c => {
+      const next = { ...ollamaSettings(c), ...patch }
+      // A newly chosen model may support less context than the size in force:
+      // step down to the biggest offered size it does support.
+      const max = patch.model ? (ollamaInfo?.models.find(m => m.name === patch.model)?.maxContext ?? 0) : 0
+      if (max > 0 && next.numCtx > max) {
+        next.numCtx = [...OLLAMA_CTX_CHOICES].reverse().find(n => n <= max) ?? Math.max(1024, max)
+      }
+      return { ...c, ollama: next }
+    })
+  }
+  function setAiProvider(p: AIProviderId) {
+    setAiCfg(c => ({ ...c, provider: p }))
+  }
+  const ollamaTextModels = (ollamaInfo?.models ?? []).filter(m => m.text)
+  const ollamaChosen = ollamaTextModels.find(m => m.name === ollama.model)
+  async function testOllama() {
+    setOllamaTesting(true)
+    setOllamaTestMsg(null)
+    try {
+      const r = await window.api.aiOllamaTest(ollama.port, ollama.model, ollama.numCtx, ollama.keepWarm)
+      if (!r.ok) { setOllamaTestMsg({ ok: false, text: r.error ?? 'Test failed.' }); return }
+      const load = (r.loadMs ?? 0) >= 1000 ? ` It took ${((r.loadMs ?? 0) / 1000).toFixed(0)} s to load.` : ''
+      const speed = r.tokensPerSecond ? ` It writes about ${r.tokensPerSecond} words-worth (tokens) a second.` : ''
+      setOllamaTestMsg({ ok: true, text: `It works.${load}${speed}` })
+      void refreshOllama(ollama.port)
+    } finally {
+      setOllamaTesting(false)
+      // The test loaded the model. With AI off (or another model in use)
+      // nothing will ask for it again, so give the memory back now.
+      releaseUnwantedLocalModels()
     }
   }
 
@@ -699,16 +775,18 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
   // The command-history row used to render whenever Behavior did, so a search
   // for "history" found nothing — and a search for "links" showed it anyway.
   const vCmdHist       = vis('Behavior', 'Remember commands of at least', 'command history', 'up-arrow', 'recall')
-  const vCmdQueue      = vis('Behavior', 'Hold commands typed during roundtime', 'queue', 'roundtime', 'type ahead')
+  const vCmdQueue      = vis('Behavior', 'Hold commands refused during roundtime', 'queue', 'roundtime', 'type ahead', 'wait')
   const vNotices       = vis('Behavior', 'Character status notifications', 'toast', 'notification', 'disconnected', 'reconnected', 'ready')
   const secBehavior    = vAutoLink || vWebSafety || vMapAnim || vMapWalk || vCmdHist || vCmdQueue || vNotices
 
   const vAiEnable      = vis('AI', 'Enable AI features', 'artificial intelligence', 'byok')
+  const vAiProvider    = vis('AI', 'AI runs on', 'ollama', 'local', 'claude', 'provider', 'backend')
+  const vAiOllama      = vis('AI', 'Ollama', 'local model', 'installed models', 'context size', 'llama', 'qwen', 'gemma', 'gemma3', 'recommended model', 'which model', 'Keep the model loaded', 'warm', 'keep alive', 'unload', 'memory', 'port', 'OLLAMA_HOST')
   const vAiKey         = vis('AI', 'Anthropic API key', 'claude', 'byok')
   const vAiModel       = vis('AI', 'Text model', 'haiku', 'sonnet', 'opus', 'fable')
-  const vAiPersona     = vis('AI', 'Response voice', 'persona', 'style', 'personality', 'tone')
+  const vAiPersona     = vis('AI', 'Response voice', 'persona', 'style', 'personality', 'tone', 'catch me up', 'catchup', 'recap')
   const vAiUsage       = vis('AI', 'Usage this session', 'tokens', 'cost')
-  const secAI          = vAiEnable || vAiKey || vAiModel || vAiPersona || vAiUsage
+  const secAI          = vAiEnable || vAiProvider || vAiOllama || vAiKey || vAiModel || vAiPersona || vAiUsage
 
   const vScAccounts    = vis('SimuCoins', 'SimuCoins', 'simucoin', 'store', 'claim', 'free coins', 'monthly')
   // No accounts (or none with a saved password) → nothing to configure, so the
@@ -877,9 +955,11 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           {vFontSize && (
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-font-size">
-              Font size <span className="sp-field-hint">(game text, this character)</span>
+              Font size
+              <InfoTip label="Font size">The size of the game text for this character. <strong>View → Game Text Size</strong> changes the same setting. To scale everything, dialogs included, use Window zoom.</InfoTip>
+              {' '}<span className="sp-field-hint">(this character)</span>
             </label>
-            <div className="sp-number-row" title="The size of the game text for this character. View → Game Text Size changes the same setting.">
+            <div className="sp-number-row">
               <button type="button" className="sp-num-btn" aria-label="Smaller game text" disabled={settings.fontSize <= FONT_SIZE_MIN}
                 onClick={() => set('fontSize', clampFontSize(settings.fontSize - 1))}>−</button>
               <NumberField
@@ -923,13 +1003,15 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               Consolas / Lucida Console silently fall back to 400). */}
           {vTextWeight && (
           <div className="sp-field-row">
-            <label className="sp-field-label" htmlFor="sp-text-weight">Text weight</label>
+            <label className="sp-field-label" htmlFor="sp-text-weight">
+              Text weight
+              <InfoTip label="Text weight">Bolder settings thicken the game text, which helps on light themes. Thinner settings only show on fonts that ship light weights, like Cascadia Code; other fonts stay as they are.</InfoTip>
+            </label>
             <select
               id="sp-text-weight"
               className="sp-select"
               value={settings.textWeight}
               onChange={e => set('textWeight', parseFloat(e.target.value))}
-              title="Tunes game text weight. Positive thickens via stroke (helps on light themes). Negative thins via font-weight (only visible on fonts that ship light weights, like Cascadia Code)."
             >
               <option value={-0.6}>Thinnest (-0.6)</option>
               <option value={-0.4}>Thinner (-0.4)</option>
@@ -977,7 +1059,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               templates, so there is one effect system and one stylesheet. */}
           {vBrandEffect && (<>
           <div className="sp-field-row">
-            <label className="sp-field-label" htmlFor="sp-brand-effect">Wordmark effect</label>
+            <label className="sp-field-label" htmlFor="sp-brand-effect">
+              Wordmark effect
+              <InfoTip label="Wordmark effect"><strong>Static</strong> takes its colours from your theme, the way it always has; anything else paints over it. It is per character, so each one can look a little different, and the bar shows the effect of the character you are on. Animated effects hold still under Epilepsy safe mode.</InfoTip>
+            </label>
             {/* Deliberately reuses `.app-bar-brand` rather than a lookalike
                 class: same rule, so the preview cannot drift from the bar
                 (pitfall #113). The content comes from the shared painter. */}
@@ -1001,10 +1086,7 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             </select>
           </div>
           <div className="sp-field-desc">
-            Styles the <strong>Lichborne</strong> wordmark in the top-left corner. <strong>Static</strong> takes
-            its colours from your theme, the way it always has; anything else paints over it. This is
-            per character, so each one can look a little different — the bar shows the effect of the
-            character you're currently on. Animated effects hold still under Epilepsy safe mode.
+            Styles the <strong>Lichborne</strong> wordmark in the top-left corner, for this character.
           </div>
           </>)}
           </section>}
@@ -1014,10 +1096,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           <div className="sp-divider" />
           <div className="sp-section-label">Text styles</div>
           <div className="sp-field-desc">
-            Give a kind of game text its own font, size and effect — room names especially. Anything you
-            leave on <strong>Default</strong> looks the way it always has. Sizes are a percent of your game
-            font, so they still follow Font size. Tables like <code>exp</code> keep their own font so their
-            columns stay lined up.
+            Give a kind of game text its own font, size and effect.
+            <InfoTip label="Text styles">Room names especially. Anything you leave on <strong>Default</strong> looks the way it always has. Sizes are a percent of your game font, so they still follow Font size. Tables like <code>exp</code> keep their own font so their columns stay lined up.</InfoTip>
           </div>
           <TextStylesEditor
             styles={settings.textStyles}
@@ -1033,21 +1113,23 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vLargePrint && <Toggle
             label="Large print"
-            description="Larger game text and more spacing throughout the interface"
+            description="Larger game text and more spacing"
             checked={settings.largePrint}
             onChange={v => set('largePrint', v)}
           />}
 
           {vHighContrast && <Toggle
             label="High contrast"
-            description="Black background, white text, yellow accent — overrides theme colors"
+            description="Black background, white text, yellow accent"
+            info="Overrides your theme's colours while it is on. Turn it off and the theme comes back."
             checked={settings.highContrast}
             onChange={v => set('highContrast', v)}
           />}
 
           {vEpilepsy && <Toggle
             label="Epilepsy safe mode"
-            description="Disables all pulsing animations (RT bar, status indicators)"
+            description="Stops pulsing and flashing animations"
+            info="The roundtime bar, status indicators, text effects, the map's room effects and the Experiences all hold still, and the map's pulsing ring is hidden. Colour still carries the meaning."
             checked={settings.epilepsySafe}
             onChange={v => set('epilepsySafe', v)}
           />}
@@ -1058,10 +1140,11 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             onChange={v => set('colorBlind', v)}
             options={[
               { value: 'none',         label: 'Off' },
-              { value: 'deuteranopia', label: 'Deuteranopia',  description: 'Red-green (green-weak) — shifts greens to teal, reds to orange/magenta' },
-              { value: 'protanopia',   label: 'Protanopia',    description: 'Red-green (red-weak) — shifts reds to amber/yellow, greens to teal' },
-              { value: 'tritanopia',   label: 'Tritanopia',    description: 'Blue-yellow — shifts blues to purple, cyans to pink' },
+              { value: 'deuteranopia', label: 'Deuteranopia',  description: 'Red-green, green-weak' },
+              { value: 'protanopia',   label: 'Protanopia',    description: 'Red-green, red-weak' },
+              { value: 'tritanopia',   label: 'Tritanopia',    description: 'Blue-yellow' },
             ]}
+            info={<><p>Shifts colours that are hard to tell apart to ones that are not.</p><p><strong>Deuteranopia:</strong> greens to teal, reds to orange and magenta. <strong>Protanopia:</strong> reds to amber and yellow, greens to teal. <strong>Tritanopia:</strong> blues to purple, cyans to pink.</p></>}
           />}
           </section>}
 
@@ -1084,7 +1167,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vCompactVitals && <Toggle
             label="Compact vitals"
-            description="Slimmer half-height bars with short labels (H: 100%) — frees up ~half a line of game text"
+            description="Half-height bars with short labels (H: 100%)"
+            info="Frees up about half a line of game text."
             checked={settings.compactVitals}
             onChange={v => set('compactVitals', v)}
           />}
@@ -1095,14 +1179,16 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             onChange={v => set('vitalsText', v)}
             options={[
               { value: 'percent', label: 'Percentage', description: 'Health 87%' },
-              { value: 'values',  label: 'Numbers',    description: 'Health 310/355 — GemStone IV only; DragonRealms sends percentages, so its bars keep them' },
-              { value: 'label',   label: 'Name only',  description: 'Health — the bar shows the level; hover it for the numbers' },
+              { value: 'values',  label: 'Numbers',    description: 'Health 310/355 (GemStone IV only)' },
+              { value: 'label',   label: 'Name only',  description: 'Health' },
             ]}
+            info={<><p><strong>Numbers</strong> need the game to send them. GemStone IV does; DragonRealms sends percentages only, so its bars keep the percentage.</p><p>With <strong>Name only</strong> the bar still shows the level; hover it for the numbers.</p></>}
           />}
 
           {vCompactExp && <Toggle
             label="Compact experience panel"
-            description="Text-forward Exp panel: Skill · Ranks · % · learning-rate, with simple summary bars — no progress bars or pickers"
+            description="Text first: Skill · Ranks · % · learning rate"
+            info="Simple summary bars take the place of the progress bars and the pickers."
             checked={settings.compactExp}
             onChange={v => set('compactExp', v)}
           />}
@@ -1121,7 +1207,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vCompassShow && <Toggle
             label="Show the compass"
-            description="The arrows over the game text that light up for the exits in this room. The Room panel lists them either way."
+            description="The exit arrows over the game text"
+            info="They light up for the exits in this room. The Room panel lists the exits either way."
             checked={settings.compassVisible}
             onChange={v => set('compassVisible', v)}
           />}
@@ -1148,7 +1235,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           </div>
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-compass-backing">
-              Compass backing <span className="sp-field-hint">(helps over busy text)</span>
+              Compass backing
+              <InfoTip label="Compass backing">A plate behind the arrows, so they read over busy text. None leaves them see-through, as they always were.</InfoTip>
             </label>
             <select id="sp-compass-backing" className="sp-select" value={settings.compassBacking}
                     onChange={e => set('compassBacking', e.target.value as AppSettings['compassBacking'])}>
@@ -1159,7 +1247,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           </div>
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-compass-dim">
-              Unavailable exits <span className="sp-field-hint">(how visible the directions you can't take are)</span>
+              Unavailable exits
+              <InfoTip label="Unavailable exits">How visible the arrows are for the directions you can't take from this room.</InfoTip>
             </label>
             <input id="sp-compass-dim" type="range" min={10} max={100} step={1}
                    className="sp-range"
@@ -1171,7 +1260,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vCompassClick && settings.compassVisible && <Toggle
             label="Click an arrow to walk"
-            description="Click an arrow to go that way (it sends the full direction, like north). Unlit arrows work too, for exits a spell has hidden. Off by default, because it makes the arrows catch clicks meant for the text underneath."
+            description="Off by default. Click an arrow to go that way."
+            info="It sends the full direction, like north. Unlit arrows work too, for exits a spell has hidden. It is off by default because the arrows then catch clicks meant for the text underneath."
             checked={settings.compassClickable}
             onChange={v => set('compassClickable', v)}
           />}
@@ -1209,11 +1299,12 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             value={ovOptions.tileSize}
             onChange={v => setOv({ tileSize: v })}
             options={[
-              { value: 'auto',   label: 'Automatic', description: 'Fill the space: one character is full-screen, two split it. Never shrinks below readable — past that the grid scrolls.' },
-              { value: 'large',  label: 'Large',     description: 'Few, detailed tiles. Everything on a card, long text feed.' },
-              { value: 'medium', label: 'Medium',    description: 'A fixed middling size regardless of how many characters are up.' },
-              { value: 'small',  label: 'Small',     description: 'Many dense tiles — for running a lot of characters at once.' },
+              { value: 'auto',   label: 'Automatic', description: 'Fill the space' },
+              { value: 'large',  label: 'Large',     description: 'Few, detailed tiles' },
+              { value: 'medium', label: 'Medium',    description: 'One fixed middling size' },
+              { value: 'small',  label: 'Small',     description: 'Many dense tiles' },
             ]}
+            info={<><p><strong>Automatic:</strong> one character is full-screen, two split it. Tiles never shrink below readable; past that the grid scrolls.</p><p><strong>Large:</strong> everything on a card, with a long text feed. <strong>Medium:</strong> the same size however many characters are up. <strong>Small:</strong> for running a lot of characters at once.</p></>}
           />}
 
           {vOvDensity && <RadioGroup
@@ -1228,10 +1319,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vOvFeed && <div className="sp-toggle-row">
             <div className="sp-toggle-text">
-              <div className="sp-toggle-label">Text feed</div>
+              <div className="sp-toggle-label">Text feed<InfoTip label="Text feed">Turning the feed off (0) makes the cards much shorter, so more of them fit.</InfoTip></div>
               <div className="sp-toggle-desc">
-                Lines of live game text on each card. 0 turns the feed off, which
-                makes the cards much shorter.
+                Lines of live game text on each card. 0 turns it off.
               </div>
             </div>
             <NumberField
@@ -1260,14 +1350,16 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vOvPulse && <Toggle
             label="Alert me when a character is critical"
-            description="The character's card pulses, and if Lichborne isn't the window you're looking at, its taskbar entry flashes too. Only fires when a character dies or drops below the critical health threshold — not for ordinary damage. Under epilepsy-safe or reduced-motion the movement stops but the red stays."
+            description="The card pulses, and the taskbar flashes"
+            info="The taskbar entry flashes only when Lichborne isn't the window you're looking at. It fires when a character dies or drops below the critical health threshold, not for ordinary damage. Under Epilepsy safe mode or reduced motion the movement stops but the red stays."
             checked={ovOptions.alertPulse}
             onChange={v => setOv({ alertPulse: v })}
           />}
 
           {vOvSpeech && <Toggle
             label="Flag when someone speaks to a character"
-            description="Shows a 'Spoken to' chip when a character is addressed. Costs a little: it turns on scene capture for EVERY connected character, not just one — which is why it is off by default."
+            description="Off by default. A 'Spoken to' chip on the card."
+            info="Shown when someone speaks to that character. It costs a little: it turns on scene capture for every connected character, not just one, which is why it is off by default."
             checked={ovOptions.watchSpeech}
             onChange={v => setOv({ watchSpeech: v })}
           />}
@@ -1281,7 +1373,7 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
                     checked={ovOptions.showRoom} onChange={v => setOv({ showRoom: v })} />
             <Toggle label="Show session stats on cards" description="Uptime, idle, lines per minute, ranks gained, rooms visited."
                     checked={ovOptions.showExp} onChange={v => setOv({ showExp: v })} />
-            <Toggle label="Show wounds on cards" description="The worst active wound. Scars are healed history and are never counted here."
+            <Toggle label="Show wounds on cards" description="The worst active wound." info="Scars are healed history and are never counted here."
                     checked={ovOptions.showInjuries} onChange={v => setOv({ showInjuries: v })} />
             <Toggle label="Show roundtime on cards" description="A thin RT / Cast / Aim strip, so you can see who is free to act."
                     checked={ovOptions.showTimers} onChange={v => setOv({ showTimers: v })} />
@@ -1295,21 +1387,23 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vAutoLink && <Toggle
             label="Auto-link URLs"
-            description="Detect http/https URLs in game text and make them clickable"
+            description="Make web addresses in game text clickable"
             checked={settings.autoLinkUrls}
             onChange={v => set('autoLinkUrls', v)}
           />}
 
           {vWebSafety && <Toggle
             label="Web link safety"
-            description="Route external URL clicks through Simu's bounce page (play.net/bounce/redirect.asp) — shows a 'you are leaving Play.net' warning before opening any link from game text or a script. Matches Genie's behavior."
+            description="Open links through Simutronics' warning page first"
+            info="A link from game text or a script goes through play.net's bounce page (play.net/bounce/redirect.asp), which shows a 'you are leaving Play.net' warning before it opens. Genie does the same."
             checked={settings.webLinkSafety}
             onChange={v => set('webLinkSafety', v)}
           />}
 
           {vMapAnim && <Toggle
             label="Map animations"
-            description="Room effects on the Graph map: shop glints, water ripples, sparkles, fire auras and healer heartbeats. The pulsing ring that marks where you are isn't affected."
+            description="Room effects on the Graph map"
+            info="Shop glints, water ripples, sparkles, fire auras and healer heartbeats. The pulsing ring that marks where you are isn't affected. Epilepsy safe mode stops all of them, whatever this is set to."
             checked={settings.mapAnimations}
             onChange={v => set('mapAnimations', v)}
           />}
@@ -1319,7 +1413,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               so these shape it rather than set a speed. */}
           {vMapWalk && (<>
           <div className="sp-field-row">
-            <label className="sp-field-label" htmlFor="sp-map-ahead">Map walking: steps ahead</label>
+            <label className="sp-field-label" htmlFor="sp-map-ahead">
+              Map walking: steps ahead
+              <InfoTip label="Map walking: steps ahead">When you right-click a room on the Graph map, or type <code>#goto</code>, Lichborne sends a step and waits for the game to show the next room before sending another. More steps ahead is faster, but the game only lets so many commands wait: a standard account can use 2 (one step moving, one waiting) and a premium account 3. If the game refuses a step, the walk sends it again and keeps one fewer on the way.</InfoTip>
+            </label>
             <select
               id="sp-map-ahead"
               className="sp-select"
@@ -1332,15 +1429,13 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
             </select>
           </div>
           <div className="sp-field-desc">
-            When you right-click a room on the Graph map, or type <code>#goto</code>, Lichborne sends a step and waits
-            for the game to show the next room before sending another. More steps ahead is faster, but the game only
-            lets so many commands wait: a standard account can use 2 here (one step moving, one waiting) and a premium
-            account 3. If the game refuses a step, the walk sends it again and keeps one fewer on the way.
+            How many steps a walk sends before the game shows the next room. Standard accounts: up to 2. Premium: 3.
           </div>
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-map-pause">
-              Map walking: pause after each room{' '}
-              <span className="sp-field-hint">(0 = none)</span>
+              Map walking: pause after each room
+              <InfoTip label="Map walking: pause after each room">Slows a walk down so you can read each room as you pass through. It doesn't make a walk safer: each step already waits for the room before it.</InfoTip>
+              {' '}<span className="sp-field-hint">(0 = none)</span>
             </label>
             <div className="sp-number-row">
               <button className="sp-num-btn" title="Shorter pause"
@@ -1357,19 +1452,17 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               <span className="sp-field-hint">ms</span>
             </div>
           </div>
-          <div className="sp-field-desc">
-            Slows a walk down so you can read each room as you pass through. It doesn't make a walk safer: each step
-            already waits for the room before it.
-          </div>
           <Toggle
             label="Map walking: try a failed step once more"
-            description={'If a step fails ("You can\'t go there", "What were you referring to?"), send it one more time before stopping the walk. Off: the walk stops at the first failure and says which step it was.'}
+            description="Send a failed step once more before stopping"
+            info={'A step fails with a line like "You can\'t go there" or "What were you referring to?". Off: the walk stops at the first failure and says which step it was.'}
             checked={settings.mapWalkRetry}
             onChange={v => set('mapWalkRetry', v)}
           />
           <Toggle
             label="Map walking: show each step"
-            description="Echo each step of a walk in the game window, the way a typed command shows. Off keeps long walks out of your scrollback; the line saying the walk arrived or stopped still shows."
+            description="Echo each step in the game window"
+            info="The way a typed command shows. Off keeps long walks out of your scrollback; the line saying the walk arrived or stopped still shows."
             checked={settings.mapWalkEcho}
             onChange={v => set('mapWalkEcho', v)}
           />
@@ -1377,7 +1470,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           {/* v0.20.0 — app-wide, like the command-history row below. */}
           {vNotices && <Toggle
             label="Character status notifications"
-            description="A small notification in the corner when one of your other characters is in the game, disconnects on its own, or reconnects — including characters in other windows. Click one to go to that character. Never for a disconnect you asked for. Applies to all characters."
+            description="A corner notice when another of your characters connects or drops. All characters."
+            info="Shown when one of your other characters is in the game, disconnects on its own, or reconnects, including characters in other windows. Click one to go to that character. Never for a disconnect you asked for."
             checked={notices}
             onChange={setNotices}
           />}
@@ -1389,8 +1483,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           {/* F147 — app-wide too (Qij). */}
           {vCmdQueue && (<>
           <Toggle
-            label="Hold commands typed during roundtime"
-            description="A command you type while in roundtime waits and is sent when the roundtime ends, instead of the game answering &quot;...wait&quot;. A chip on the command bar shows what's waiting; Esc then Q, or its ✕, drops it. Macros and Lich ; commands are never held. Applies to all characters."
+            label="Hold commands refused during roundtime"
+            description="A typed command the game refuses for roundtime is sent again when it ends. All characters."
+            info="Only a command the game answered with &quot;...wait N seconds.&quot; is held. Commands the game accepts during roundtime, like EXP or LOOK, go through as usual. A chip on the command bar shows what's waiting; Esc then Q, or its ✕, drops it. Macros and Lich ; commands are never held."
             checked={cmdQueue.enabled}
             onChange={v => setCmdQueue({ enabled: v })}
           />
@@ -1416,8 +1511,9 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           {vCmdHist && (<>
           <div className="sp-field-row">
             <label className="sp-field-label" htmlFor="sp-cmdhist-min">
-              Remember commands of at least{' '}
-              <span className="sp-field-hint">(0 = remember everything · all characters)</span>
+              Remember commands of at least
+              <InfoTip label="Remember commands of at least">Short commands such as &quot;n&quot; and &quot;se&quot; can be left out of your command history, so the up arrow reaches the ones you want. Slash commands are always kept, and history you already have is left alone.</InfoTip>
+              {' '}<span className="sp-field-hint">(all characters)</span>
             </label>
             <div className="sp-number-row">
               <button className="sp-num-btn" onClick={() => setCmdHistMin(cmdHist.minLength - 1)}>−</button>
@@ -1434,8 +1530,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           </div>
           <div className="sp-field-desc">
             {cmdHist.minLength <= 0
-              ? 'Every command you type is kept for up-arrow recall.'
-              : `Commands under ${cmdHist.minLength} characters — "n", "se" and the like — are no longer kept, so up-arrow reaches the ones you actually want. Slash commands are always kept, and existing history is left alone.`}
+              ? '0 keeps every command you type for up-arrow recall.'
+              : `Commands under ${cmdHist.minLength} characters are not kept for up-arrow recall.`}
           </div>
           </>)}
           </section>}
@@ -1448,7 +1544,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vLogEnabled && <Toggle
             label="Enable session logging"
-            description="Write game text to dated log files on disk. Applies to every character. Logs stay on your computer and are never sent anywhere."
+            description="Write game text to dated files on this computer. All characters."
+            info="One file per character per day. The files stay on this computer; Catch Me Up and Sage read them only when you ask."
             checked={logCfg.enabled}
             onChange={v => setLog('enabled', v)}
           />}
@@ -1474,7 +1571,7 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               />}
               {(vLogOptions || vLogStreams) && <Toggle
                 label="Stream content"
-                description="Thoughts, combat, death, and any script-driven streams (LichScripts, etc.)"
+                description="Thoughts, combat, deaths and script windows"
                 checked={logCfg.captureStreams}
                 onChange={v => setLog('captureStreams', v)}
               />}
@@ -1493,7 +1590,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
               {(vLogOptions || vLogCompress) && <Toggle
                 label="Compress old logs"
-                description="Gzip yesterday-and-older day-files — about 85% smaller. Today's log stays plain text; the in-client viewer reads compressed logs transparently."
+                description="Logs older than today, about 85% smaller"
+                info="Today's log stays plain text. The log viewer, search and Catch Me Up read compressed logs as usual."
                 checked={logCfg.compress}
                 onChange={v => setLog('compress', v)}
               />}
@@ -1592,18 +1690,144 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
 
           {vAiEnable && <Toggle
             label="Enable AI features"
-            description="Bring your own Anthropic (Claude) API key. Off by default — nothing is sent anywhere unless you enable a feature and accept its disclosure. AI advises, composes, and summarizes; it never issues game commands."
+            description="Off by default. Runs on a model on this computer, or on your own Claude key."
+            info="Turns on Sage (the chat helper) and Catch Me Up (the recap of what you missed). AI answers and summarizes; it never sends a command to the game."
             checked={aiCfg.enabled}
             onChange={v => setAi('enabled', v)}
           />}
 
-          {vAiKey && <>
+          {vAiProvider && <RadioGroup<AIProviderId>
+            label="AI runs on"
+            value={aiProvider}
+            options={[
+              { value: 'ollama', label: 'Ollama on this computer (recommended)', description: 'Free, and nothing leaves this computer. Needs Ollama installed, with a model.' },
+              { value: 'claude', label: 'Claude API key (advanced)', description: 'Your own Anthropic key. Fast, billed to you, and the text is sent to Anthropic.' },
+            ]}
+            onChange={setAiProvider}
+          />}
+
+          {aiProvider === 'ollama' && vAiOllama && <>
+            <div className="sp-field-row">
+              <span className="sp-field-label">
+                Ollama
+                <span className="sp-field-hint">{ollamaInfo === null ? ' · checking…'
+                  : !ollamaInfo.running ? ' · not found on this computer'
+                  : ` · running (v${ollamaInfo.version})${ollamaTextModels.length === 0 ? ', no models yet' : `, ${ollamaTextModels.length} model${ollamaTextModels.length === 1 ? '' : 's'}`}`}</span>
+              </span>
+              <button type="button" className="ui-btn ui-btn--sm" disabled={ollamaChecking} onClick={() => { void refreshOllama(ollama.port) }}
+                      title={ollamaChecking ? 'Already checking' : 'Look for Ollama and its installed models again'}>
+                {ollamaChecking ? 'Checking…' : 'Refresh'}
+              </button>
+            </div>
+            {/* The address is always this computer; only the port can differ
+                (an Ollama started with OLLAMA_HOST=127.0.0.1:<port>, or one in
+                a container published on another port). Committed on Enter or
+                blur, so a half-typed port is never asked. */}
+            <div className="sp-field-row">
+              <label className="sp-field-label" htmlFor="sp-ai-ollama-port">
+                Port
+                <InfoTip label="the Ollama port">Lichborne only ever talks to Ollama on this computer (127.0.0.1). Change this only if your Ollama listens on another port (its <code>OLLAMA_HOST</code> setting, or a container published on another port).</InfoTip>
+                <span className="sp-field-hint"> · 11434 unless you changed it</span>
+              </label>
+              <NumberField
+                id="sp-ai-ollama-port" min={1} max={65535}
+                value={ollama.port}
+                onCommit={n => setOllama({ port: n })}
+                className="sp-number-input sp-number-input--wide"
+              />
+            </div>
+
+            {ollamaInfo && !ollamaInfo.running && (
+              <div className="sp-ai-hint">
+                <strong>Not installed?</strong>{' '}
+                <a href={OLLAMA_DOWNLOAD_URL} onClick={e => { e.preventDefault(); window.api.openUrl(OLLAMA_DOWNLOAD_URL) }}>Get Ollama</a>, run it, then press <strong>Refresh</strong>.{' '}
+                <strong>Installed?</strong> Start it ({ollamaStartHint(window.api.platform)}), then Refresh.{' '}
+                Then get the recommended model ({RECOMMENDED_OLLAMA_SIZE}): <code className="sp-ai-code">{RECOMMENDED_OLLAMA_PULL}</code>{' '}
+                <button type="button" className="ui-btn ui-btn--sm ui-btn--ghost" onClick={() => window.api.writeClipboard(RECOMMENDED_OLLAMA_PULL)}
+                        title="Copy the command, to paste into a terminal">Copy</button>{' '}
+                Sage&rsquo;s picked questions work without a model.
+              </div>
+            )}
+            {ollamaInfo?.running && ollamaInfo.error && (
+              <div className="sp-ai-status sp-ai-status--err">Ollama answered, but its model list couldn&rsquo;t be read: {ollamaInfo.error}</div>
+            )}
+            {ollamaInfo?.running && !ollamaInfo.error && ollamaTextModels.length === 0 && (
+              <div className="sp-ai-hint">
+                No chat model yet. In a terminal, run <code className="sp-ai-code">{RECOMMENDED_OLLAMA_PULL}</code>{' '}
+                <button type="button" className="ui-btn ui-btn--sm ui-btn--ghost" onClick={() => window.api.writeClipboard(RECOMMENDED_OLLAMA_PULL)}
+                        title="Copy the command, to paste into a terminal">Copy</button>{' '}
+                ({RECOMMENDED_OLLAMA_SIZE}), then press <strong>Refresh</strong>. Lichborne is tested with <strong>{RECOMMENDED_OLLAMA_MODEL}</strong>; other chat models show up here too.
+              </div>
+            )}
+
+            {ollamaInfo?.running && ollamaTextModels.length > 0 && <>
+              <div className="sp-field-row">
+                <label className="sp-field-label" htmlFor="sp-ai-ollama-model">
+                  Model
+                </label>
+                <select id="sp-ai-ollama-model" className="sp-select" value={ollamaChosen ? ollama.model : ''}
+                        onChange={e => setOllama({ model: e.target.value })}>
+                  {!ollamaChosen && <option value="">{ollama.model ? `${ollama.model} (not installed)` : 'Choose a model…'}</option>}
+                  {ollamaTextModels.map(m => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}{isRecommendedModel(m.name) ? ' (recommended)' : ''} · {m.parameterSize || '?'} · {(m.sizeBytes / 1e9).toFixed(1)} GB
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="ui-btn ui-btn--sm" disabled={!ollamaChosen || ollamaTesting} onClick={() => { void testOllama() }}
+                        title={!ollamaChosen ? 'Choose a model first' : ollamaTesting ? 'Already testing' : 'Load the model and ask it for one sentence'}>
+                  {ollamaTesting ? 'Testing…' : 'Test'}
+                </button>
+              </div>
+              {ollamaTestMsg && <div className={`sp-ai-status ${ollamaTestMsg.ok ? 'sp-ai-status--ok' : 'sp-ai-status--err'}`}>{ollamaTestMsg.text}</div>}
+              {(ollamaInfo?.models ?? []).some(m => m.remote) && (
+                <div className="sp-ai-hint">
+                  Not listed: {(ollamaInfo?.models ?? []).filter(m => m.remote).map(m => m.name).join(', ')}. Cloud models don&rsquo;t run on this computer, so Lichborne won&rsquo;t use them.
+                </div>
+              )}
+              <div className="sp-ai-hint">
+                Lichborne is tested with <strong>{RECOMMENDED_OLLAMA_MODEL}</strong>.
+                <InfoTip label="the model">Sage and Catch Me Up are built so a model this size answers well. Other models work too; a bigger one can write fuller answers and needs more memory. A model answers on your graphics card (on a Mac, the built-in graphics). With no card Ollama can use, it runs on the processor, which is much slower.</InfoTip>
+                {!ollamaTextModels.some(m => isRecommendedModel(m.name)) && <>
+                  {' '}To get it ({RECOMMENDED_OLLAMA_SIZE}), run <code className="sp-ai-code">{RECOMMENDED_OLLAMA_PULL}</code>{' '}
+                  <button type="button" className="ui-btn ui-btn--sm ui-btn--ghost" onClick={() => window.api.writeClipboard(RECOMMENDED_OLLAMA_PULL)}
+                          title="Copy the command, to paste into a terminal">Copy</button>{' '}in a terminal, then press <strong>Refresh</strong>.
+                </>}
+                {' '}The first answer after a break is slower while the model loads.
+              </div>
+
+              <Toggle
+                label="Keep the model loaded"
+                description="Off by default. Answers start sooner; the model holds several GB of memory."
+                info="Ollama normally unloads a model after about 5 idle minutes, so the next question waits while it loads again. On: Lichborne asks Ollama to keep it for 30 minutes after each use, and loads it when you click into Sage. Either way, Lichborne unloads it when you turn AI off, choose another model, or close Lichborne."
+                checked={ollama.keepWarm}
+                onChange={v => setOllama({ keepWarm: v })}
+              />
+
+              <div className="sp-field-row">
+                <label className="sp-field-label" htmlFor="sp-ai-ollama-ctx">
+                  Context size
+                  <InfoTip label="Context size">Bigger reads more of your log per step, so a long Catch Me Up takes fewer steps, but it needs more memory and can be slower. A long log is read in parts either way, so nothing is skipped at the default.</InfoTip>
+                </label>
+                <select id="sp-ai-ollama-ctx" className="sp-select" value={ollama.numCtx}
+                        onChange={e => setOllama({ numCtx: Number(e.target.value) })}>
+                  {[...new Set([...OLLAMA_CTX_CHOICES, ollama.numCtx])].sort((a, b) => a - b).map(n => {
+                    const over = !!ollamaChosen && ollamaChosen.maxContext > 0 && n > ollamaChosen.maxContext
+                    return <option key={n} value={n} disabled={over}>{(n / 1024).toFixed(0)}k tokens{n === 8192 ? ' (default)' : ''}{over ? ' — more than this model supports' : ''}</option>
+                  })}
+                </select>
+              </div>
+            </>}
+          </>}
+
+          {aiProvider === 'claude' && vAiKey && <>
             <div className="sp-field-row">
               <span className="sp-field-label">
                 Anthropic API key
                 {/* Not "DPAPI" — that's the Windows backend only; macOS uses
                     Keychain and Linux libsecret/KWallet (v0.18.0). */}
-                <span className="sp-field-hint"> · stored encrypted on this machine using your OS credential store, never in your profile</span>
+                <InfoTip label="the Anthropic API key">The key is kept by your system's own credential store and is never written to your profile files. Requests are billed to your Anthropic account, and the text an AI feature gathers is sent to Anthropic after you agree to it once per feature.</InfoTip>
+                <span className="sp-field-hint"> · stored encrypted on this computer, never in your profile</span>
               </span>
             </div>
             <div className="sp-ai-key-row">
@@ -1630,21 +1854,22 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
               : aiKeyPresent && <div className="sp-ai-status sp-ai-status--ok">✓ Key saved</div>}
           </>}
 
-          {vAiModel && <>
+          {aiProvider === 'claude' && vAiModel && <>
             <RadioGroup
               label="Text model"
               value={aiCfg.textModel}
               options={AI_TEXT_MODELS.map(m => ({ value: m.id, label: m.label }))}
               onChange={v => setAi('textModel', v)}
             />
-            <div className="sp-ai-hint">Used by Catch Me Up and future AI features. Higher tiers cost more per request (billed to your own API key).</div>
+            <div className="sp-ai-hint">Used by Sage and Catch Me Up. Higher tiers cost more per request, billed to your key.</div>
           </>}
 
           {vAiPersona && <>
             <div className="sp-field-row">
               <span className="sp-field-label">
                 Response voice
-                <span className="sp-field-hint"> · optional — give the AI a personality; leave blank for the default</span>
+                <InfoTip label="Response voice">Gives the recap a personality, such as a 90s TV news anchor or a salty pirate. It changes how a recap is worded, never the facts. Blank keeps the default voice. If you use a Claude key, the text you type here is sent with the request.</InfoTip>
+                <span className="sp-field-hint"> · Catch Me Up only, not Sage</span>
               </span>
             </div>
             <div className="sp-ai-key-row">
@@ -1657,7 +1882,6 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
                 onChange={e => setAi('persona', e.target.value)}
               />
             </div>
-            <div className="sp-ai-hint">Flavours <em>how</em> summaries are written — never the facts. Have fun with it; blank keeps the current warm, natural voice.</div>
           </>}
 
           {vAiUsage && (() => {
@@ -1670,7 +1894,10 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
                   Usage this session
                   <span className="sp-field-hint">{u.requests === 0
                     ? ' · not used yet'
-                    : ` · ${u.requests} request${u.requests === 1 ? '' : 's'} · ${u.inputTokens.toLocaleString()} in / ${u.outputTokens.toLocaleString()} out tokens`}</span>
+                    : ` · ${u.requests} request${u.requests === 1 ? '' : 's'} · ${u.inputTokens.toLocaleString()} in / ${u.outputTokens.toLocaleString()} out tokens${
+                        u.localRequests === 0 ? ''
+                        : u.localRequests === u.requests ? ' (free: all on this computer)'
+                        : ` (${u.localRequests} on this computer, free)`}`}</span>
                 </span>
               </div>
             )
@@ -1683,9 +1910,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
           <div className="sp-section-label">SimuCoins</div>
 
           <div className="sp-ai-hint">
-            Simutronics gives subscribers a free SimuCoin allotment every month. It has to be
-            claimed manually and it expires if you don't — enable an account here and Lichborne
-            checks it once per launch, then lights the coin in the top bar when coins are waiting.
+            Claim the free monthly SimuCoins before they expire.
+            <InfoTip label="SimuCoins">Simutronics gives subscribers a free SimuCoin allotment every month. It has to be claimed by hand, and it expires if you don't. Enable an account here and Lichborne checks it once per launch, then lights the coin in the top bar when coins are waiting.</InfoTip>
           </div>
           {/* The DESIGN §42.3 disclosure sits directly above the controls that
               act on it — the same shape the AI section uses, and the reason the
@@ -1727,7 +1953,8 @@ export default function SettingsPanel({ settings, character, onChange, layoutMod
                     {balanceLine && <div className="sp-sc-balance">{balanceLine}</div>}
                     <Toggle
                       label="Claim automatically"
-                      description="Claim as soon as coins are found, instead of waiting for you to click the coin."
+                      description="Claim as soon as coins are found"
+                      info="Otherwise Lichborne lights the coin in the top bar and waits for you to click it."
                       checked={ac.autoClaim}
                       onChange={v => setSc(account, { autoClaim: v })}
                     />

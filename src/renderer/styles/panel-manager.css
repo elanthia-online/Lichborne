@@ -48,26 +48,8 @@
 
 .pm-section-label-text { flex: 1; }
 
-/* v0.8.1: status pill alongside each Panel locations row. Shows the current
-   state in muted text so the action button reads as the interactive element. */
-.pm-zone-status {
-  font-size: 0.7rem;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-faint);
-}
-
-.pm-zone-status--added {
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-}
-
-.pm-zone-status--removed {
-  color: var(--text-muted);
-  font-style: italic;
-}
+/* (The status pill beside each Panel locations row is gone since v2.0.0: one
+   checkbox per slot says and does both.) */
 
 /* Inline empty-state hint inside an Available streams row when no panel is
    added — explains why there are no "+" buttons. */

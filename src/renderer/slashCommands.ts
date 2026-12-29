@@ -22,7 +22,7 @@ import { newMute, type MuteRule } from './mutes'
 import { newSubstitute, type SubstituteRule } from './substitutes'
 import { newContact, newTemplate, formatLastSeen, DR_GUILDS, type Contact, type ContactTemplate, findContactByName } from './contacts'
 import { newAlias, type AliasRule } from './macros'
-import { newTrigger, actionWaitsForRt, type TriggerRule, type TriggerAction } from './triggers'
+import { newTrigger, actionWaitsForRt, TRIGGER_ACTIONS, type TriggerRule, type TriggerAction, type ActionType } from './triggers'
 
 // Automations-panel tabs an `edit` verb can open (Phase 2). Matches the
 // AutomationsPanel Tab union for the tabs that support open-by-rule-id.
@@ -94,6 +94,9 @@ export interface SlashContext {
   // Phase 2 `edit` verbs: open the Automations panel at `tab` with the rule
   // selected in its detail pane (the TriggersPanel openRuleId pattern).
   openRuleEditor: (tab: SlashEditorTab, ruleId: string) => void
+  /** Open the trigger editor on a NEW, unsaved trigger for `pattern`, its
+   *  first action of this type. Nothing is saved until the player saves. */
+  newTriggerDraft: (pattern: string, action: ActionType) => void
   // ── Phase 3: client control (DESIGN §37.5). These drive UI STATE, so the
   // integration lives in GameWindow's implementations; executors stay dumb
   // matchers + messengers. ──
@@ -129,10 +132,12 @@ export interface SlashContext {
   // main-fetched key-presence flag; setAIEnabled flips the master toggle;
   // aiCatchup fires the async Catch Me Up (consent gate + stream) in GameWindow
   // and reports whether it started, needs consent, or is disabled. ──
-  getAIState: () => { enabled: boolean; keyPresent: boolean; model: string }
+  // v2.0.0: `backend` is what a request would use now (Ollama on this computer
+  // or a Claude key), with `ready` and, when not, `why`.
+  getAIState: () => { enabled: boolean; backend: AIBackend }
   setAIEnabled: (on: boolean) => void
   // minutes = how far back to summarize; null = the default window (see runCatchup).
-  aiCatchup: (minutes: number | null) => 'started' | 'consent' | 'disabled' | 'nokey'
+  aiCatchup: (minutes: number | null) => 'started' | 'consent' | 'disabled' | 'notready'
   aiCancel: () => boolean   // true if a run was actually in flight and got stopped
   // ── SimuCoin (F71, DESIGN §42) — app-level, per ACCOUNT. The registry stays
   // pure: GameWindow supplies these, delegating to the App-owned state so the
@@ -150,6 +155,21 @@ export interface SlashContext {
   // GameWindow appends the outcome line when it lands. ──
   wikiName: () => string
   wikiLookup: (words: string) => void
+  // ── Sage (v2.0.0, DESIGN §10): the chat helper, an Experience. sageToggle
+  // opens or closes its window and says which; sageAsk shows it and asks
+  // (false = an answer is still being written); sageClear forgets the chat. ──
+  // 'off' = "Enable AI features" is off: Sage is an AI feature and is not
+  // reachable then.
+  /** Open the published User Guide in the browser at the section that best
+   *  fits `topic` ('' = the top). Returns the section opened, or null when no
+   *  section fits. */
+  openGuide: (topic: string) => string | null
+  sageToggle: () => 'opened' | 'closed' | 'off' | 'dr-only'
+  sageAsk: (question: string) => boolean | 'off' | 'dr-only'
+  sageClear: () => void
+  /** How Sage opens: a list of questions to pick from ('guided') or free chat.
+   *  With an argument it is set; either way the current one is returned. */
+  sageMode: (mode?: 'guided' | 'chat') => 'guided' | 'chat'
   /** null = every contact. 'none' = no such contacts; 'busy' = a check is running. */
   contactWiki: (names: string[] | null) => 'started' | 'none' | 'busy'
   /** The Guild / Profession choices for this character's game. */
@@ -206,7 +226,7 @@ import {
   CURATED_COLORS, WEB_COLORS, resolveColor, resolveColorChoice, isHexColor, validateCustomColorName,
   activeCustomColors, colorLabel, expandHex, newColorId, tidyColorName, type CustomColor,
 } from './colors'
-import { modelLabel } from './aiConfig'
+import { RECOMMENDED_OLLAMA_MODEL, type AIBackend } from './aiConfig'
 export { resolveColor }
 
 /** True when a token was probably MEANT as a color (for targeted error text). */
@@ -220,6 +240,8 @@ export interface SlashToken {
   value: string
   quoted: boolean
   key?: string      // present for key=value tokens (key lowercased)
+  at: number        // where the token starts in the tokenized text…
+  end: number       // …and the index just past it (a rewrite can splice it)
 }
 
 // Splits on whitespace, honoring "double quotes" (with \" escapes) and
@@ -231,6 +253,7 @@ export function tokenizeSlash(input: string): SlashToken[] {
   while (i < n) {
     while (i < n && /\s/.test(input[i])) i++
     if (i >= n) break
+    const at = i
     let key: string | undefined
     // key= prefix (bare word followed by '=')
     const keyMatch = /^([A-Za-z][A-Za-z0-9_-]*)=/.exec(input.slice(i))
@@ -248,7 +271,7 @@ export function tokenizeSlash(input: string): SlashToken[] {
     } else {
       while (i < n && !/\s/.test(input[i])) value += input[i++]
     }
-    out.push({ value, quoted, key })
+    out.push({ value, quoted, key, at, end: i })
   }
   return out
 }
@@ -284,7 +307,21 @@ export interface SlashCommandSpec {
   flags: string[]                    // bare booleans
   description: string
   example: string
+  /** This command only OPENS or SHOWS something: it changes no rule and no
+   *  setting, and sends nothing to the game. Sage may run such a command on a
+   *  click; every other command is typed into the command bar for the player
+   *  to send (Sekmeht, 2026-12-25). 'bare' = only when it is given no argument
+   *  (`/theme` lists the themes, `/theme ivory` switches). Leave it off when
+   *  in doubt: the cost is one extra press of Enter. */
+  shows?: boolean | 'bare'
   run: (ctx: SlashContext, p: ParsedSlash) => SlashResult
+}
+
+/** Does this parsed command only open or show something (see `shows`)? */
+export function commandShows(cmd: SlashCommandSpec, parsed: ParsedSlash): boolean {
+  if (cmd.shows === true) return true
+  if (cmd.shows === 'bare') return parsed.args.every(a => !a.trim()) && Object.keys(parsed.options).length === 0 && parsed.flags.size === 0
+  return false
 }
 
 export interface ParsedSlash {
@@ -294,6 +331,8 @@ export interface ParsedSlash {
 }
 
 const err = (...lines: SlashLine[]): SlashResult => ({ ok: false, lines })
+const SAGE_OFF = 'Sage is an AI feature, and AI is off. Turn it on with /ai on, or in Settings → AI.'
+const SAGE_DR_ONLY = 'Sage is for DragonRealms characters for now.'
 const ok = (...lines: SlashLine[]): SlashResult => ({ ok: true, lines })
 
 // /compass (v0.20.1): the corner words it accepts, short forms included.
@@ -490,7 +529,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'highlight', nounAliases: ['hl'], verb: 'list',
+    noun: 'highlight', nounAliases: ['hl'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show patterns containing this' }],
     options: [], flags: [],
     description: 'List highlights (optionally filtered)',
@@ -498,7 +537,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     run: (ctx, p) => listRules('highlight', ctx.getHighlights(), p.args[0], hlSummary, r => r.pattern),
   },
   {
-    noun: 'highlight', nounAliases: ['hl'], verb: 'edit',
+    noun: 'highlight', nounAliases: ['hl'], verb: 'edit', shows: true,
     args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'pattern or name of the highlight to edit' }],
     options: [], flags: [],
     description: 'Open a highlight in the Automations editor',
@@ -543,7 +582,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'mute', nounAliases: ['gag'], verb: 'list',
+    noun: 'mute', nounAliases: ['gag'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show patterns containing this' }],
     options: [], flags: [],
     description: 'List mutes (optionally filtered)',
@@ -551,7 +590,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     run: (ctx, p) => listRules('mute', ctx.getMutes(), p.args[0], muteSummary, r => r.pattern),
   },
   {
-    noun: 'mute', nounAliases: ['gag'], verb: 'edit',
+    noun: 'mute', nounAliases: ['gag'], verb: 'edit', shows: true,
     args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'pattern or name of the mute to edit' }],
     options: [], flags: [],
     description: 'Open a mute in the Automations editor',
@@ -594,7 +633,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'sub', nounAliases: ['substitute'], verb: 'list',
+    noun: 'sub', nounAliases: ['substitute'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show patterns containing this' }],
     options: [], flags: [],
     description: 'List substitutes (optionally filtered)',
@@ -602,7 +641,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     run: (ctx, p) => listRules('substitute', ctx.getSubstitutes(), p.args[0], subSummary, r => r.pattern),
   },
   {
-    noun: 'sub', nounAliases: ['substitute'], verb: 'edit',
+    noun: 'sub', nounAliases: ['substitute'], verb: 'edit', shows: true,
     args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'pattern or name of the substitute to edit' }],
     options: [], flags: [],
     description: 'Open a substitute in the Automations editor',
@@ -661,7 +700,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'alias', nounAliases: ['aliases'], verb: 'list',
+    noun: 'alias', nounAliases: ['aliases'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show inputs containing this' }],
     options: [], flags: [],
     description: 'List aliases (optionally filtered)',
@@ -671,7 +710,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       a => a.input),
   },
   {
-    noun: 'alias', nounAliases: ['aliases'], verb: 'edit',
+    noun: 'alias', nounAliases: ['aliases'], verb: 'edit', shows: true,
     args: [{ name: '"input"', required: true, kind: 'string', hint: 'input or name of the alias to edit' }],
     options: [], flags: [],
     description: 'Open an alias in the Automations editor',
@@ -721,6 +760,24 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
+    // Any action, through the editor: the quick form above makes only a
+    // Command trigger, by design (gates and several actions are the editor's).
+    noun: 'trigger', nounAliases: ['triggers'], verb: 'new', shows: true,
+    args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'the game text to react to' }],
+    options: [
+      { key: 'action', values: TRIGGER_ACTIONS.map(a => a.type), hint: `what it does when it fires (default command): ${TRIGGER_ACTIONS.map(a => `${a.type} = ${a.desc.replace(/\.$/, '').replace(/^(\w)/, c => c.toLowerCase())}`).join(' · ')}` },
+    ],
+    flags: [],
+    description: 'Open the trigger editor on a new trigger for this text, with the action you name already chosen (nothing is saved until you click Save)',
+    example: '/trigger new "tiny white dove" action=webhook',
+    run: (ctx, p) => {
+      const type = (p.options.action as ActionType | undefined) ?? 'command'
+      const a = TRIGGER_ACTIONS.find(x => x.type === type)!
+      ctx.newTriggerDraft(p.args[0], type)
+      return ok(`Opened the trigger editor on a new ${a.name} trigger for "${p.args[0]}". Fill in ${a.fill === 'nothing' ? 'the rest' : a.fill}, then click Save.`)
+    },
+  },
+  {
     noun: 'trigger', nounAliases: ['triggers'], verb: 'remove',
     args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'pattern or name of the trigger(s) to remove' }],
     options: [], flags: [],
@@ -734,7 +791,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'trigger', nounAliases: ['triggers'], verb: 'list',
+    noun: 'trigger', nounAliases: ['triggers'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show patterns containing this' }],
     options: [], flags: [],
     description: 'List triggers (optionally filtered)',
@@ -748,7 +805,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       r => r.pattern),
   },
   {
-    noun: 'trigger', nounAliases: ['triggers'], verb: 'edit',
+    noun: 'trigger', nounAliases: ['triggers'], verb: 'edit', shows: true,
     args: [{ name: '"pattern"', required: true, kind: 'string', hint: 'pattern or name of the trigger to edit' }],
     options: [], flags: [],
     description: 'Open a trigger in the Automations editor',
@@ -869,7 +926,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'contact', nounAliases: ['contacts'], verb: 'list',
+    noun: 'contact', nounAliases: ['contacts'], verb: 'list', shows: true,
     args: [{ name: 'filter', required: false, kind: 'string', hint: 'only show names containing this' }],
     options: [], flags: [],
     description: 'List contacts (name · template · last seen)',
@@ -946,7 +1003,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'template', nounAliases: ['tpl', 'templates'], verb: 'list',
+    noun: 'template', nounAliases: ['tpl', 'templates'], verb: 'list', shows: true,
     args: [], options: [], flags: [],
     description: 'List contact templates and how many contacts use each',
     example: '/template list',
@@ -966,7 +1023,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
 
   // ── Phase 3: client control ─────────────────────────────────────────────
   {
-    noun: 'mode', nounAliases: ['modes'], verb: '',
+    noun: 'mode', nounAliases: ['modes'], verb: '', shows: 'bare',
     args: [{ name: 'name', required: false, kind: 'string', hint: 'the mode to switch to; "none" clears; omit to list' }],
     options: [], flags: [],
     description: 'Switch Group Mode (bare /mode lists them)',
@@ -1019,7 +1076,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'group', nounAliases: ['groups'], verb: 'list',
+    noun: 'group', nounAliases: ['groups'], verb: 'list', shows: true,
     args: [], options: [], flags: [],
     description: 'List rule groups and their on/off state',
     example: '/group list',
@@ -1030,7 +1087,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'panel', nounAliases: ['panels', 'stream'], verb: 'open',
+    noun: 'panel', nounAliases: ['panels', 'stream'], verb: 'open', shows: true,
     args: [{ name: 'stream', required: true, kind: 'string', hint: 'a panel/stream name (thoughts, deaths, a Lich stream, …)' }],
     options: [], flags: [],
     description: 'Open a stream panel (focuses it if already open)',
@@ -1061,7 +1118,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'panel', nounAliases: ['panels', 'stream'], verb: 'list',
+    noun: 'panel', nounAliases: ['panels', 'stream'], verb: 'list', shows: true,
     args: [], options: [], flags: [],
     description: 'List open panels and available streams',
     example: '/panel list',
@@ -1075,7 +1132,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'theme', nounAliases: ['themes'], verb: '',
+    noun: 'theme', nounAliases: ['themes'], verb: '', shows: 'bare',
     args: [{ name: 'name', required: false, kind: 'string', hint: 'a theme name or id; omit to list' }],
     options: [], flags: [],
     description: 'Switch theme (bare /theme lists them)',
@@ -1107,7 +1164,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'log', nounAliases: ['logs'], verb: 'search',
+    noun: 'log', nounAliases: ['logs'], verb: 'search', shows: true,
     args: [{ name: '"text"', required: false, kind: 'string', hint: 'what to search for; omit to open Search empty' }],
     options: [], flags: [],
     description: 'Open the Session Log in Quick Search',
@@ -1132,7 +1189,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'wiki', nounAliases: ['elanthipedia', 'gswiki'], verb: '',
+    noun: 'wiki', nounAliases: ['elanthipedia', 'gswiki'], verb: '', shows: true,
     args: [{ name: 'words', required: true, kind: 'string', rest: true, hint: 'what to look up: a creature, an item, a place, a person' }],
     options: [], flags: [],
     description: "Look something up on the game's wiki (Elanthipedia or the GemStone IV Wiki) and open the best page",
@@ -1141,6 +1198,70 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
       const words = p.args[0].trim()
       ctx.wikiLookup(words)
       return ok(`Looking up "${words}" on ${ctx.wikiName()}…`)
+    },
+  },
+  // ── The User Guide (v2.0.0). Opens the published guide in the browser, at
+  // the section that fits. Sage's "read more" links are this command.
+  {
+    noun: 'guide', nounAliases: ['manual'], verb: '', shows: true,
+    args: [{ name: 'topic', required: false, kind: 'string', rest: true, hint: 'a section name or a few words, e.g. maps, team login, session logs (leave empty for the top of the guide)' }],
+    options: [], flags: [],
+    description: "Open Lichborne's User Guide in your browser, at the section about a topic",
+    example: '/guide maps',
+    run: (ctx, p) => {
+      const topic = (p.args[0] ?? '').trim()
+      const opened = ctx.openGuide(topic)
+      if (opened === null) return err(`No section of the guide matches "${topic}". Type /guide to open it at the top.`)
+      return ok(opened ? `Opening the guide at "${opened}" in your browser.` : 'Opening the guide in your browser.')
+    },
+  },
+  // ── Sage (v2.0.0) — a bare+verbs noun: `/sage` toggles the window, and the
+  // verbs list in the palette (NOUNS_WITH_VERBS is derived from the registry).
+  {
+    noun: 'sage', nounAliases: [], verb: '',
+    args: [], options: [], flags: [],
+    description: 'Open or close Sage, the helper you can ask about Lichborne',
+    example: '/sage',
+    run: (ctx) => {
+      const r = ctx.sageToggle()
+      if (r === 'dr-only') return err(SAGE_DR_ONLY)
+      if (r === 'off') return err(SAGE_OFF)
+      return ok(r === 'opened' ? 'Sage is open. Ask it there, or with /sage ask.' : 'Sage closed.')
+    },
+  },
+  {
+    noun: 'sage', nounAliases: [], verb: 'ask',
+    args: [{ name: 'question', required: true, kind: 'string', rest: true, hint: 'your question, in plain words (no quotes needed)' }],
+    options: [], flags: [],
+    description: 'Ask Sage a question; the answer appears in its window',
+    example: '/sage ask how do I make a highlight',
+    run: (ctx, p) => {
+      const r = ctx.sageAsk(p.args[0].trim())
+      if (r === 'dr-only') return err(SAGE_DR_ONLY)
+      if (r === 'off') return err(SAGE_OFF)
+      return r ? ok() : err('Sage is still writing an answer. Wait for it, or press Stop in its window.')
+    },
+  },
+  {
+    noun: 'sage', nounAliases: [], verb: 'clear',
+    args: [], options: [], flags: [],
+    description: "Start over: forget this character's conversation with Sage (the New question / New chat button)",
+    example: '/sage clear',
+    run: (ctx) => { ctx.sageClear(); return ok('Sage forgot this conversation.') },
+  },
+  {
+    noun: 'sage', nounAliases: [], verb: 'mode',
+    args: [{ name: 'mode', required: false, kind: 'string', hint: 'pick (choose from a list of questions) or chat (type your own); leave out to see which is on' }],
+    options: [], flags: [],
+    description: 'Choose how Sage asks: pick from a list of questions, or free chat',
+    example: '/sage mode pick',
+    run: (ctx, p) => {
+      const word = (p.args[0] ?? '').trim().toLowerCase()
+      const name = (m: 'guided' | 'chat') => m === 'guided' ? 'pick a question' : 'free chat'
+      if (!word) return ok(`Sage is set to ${name(ctx.sageMode())}. /sage mode pick or /sage mode chat changes it.`)
+      const want = /^(?:pick|picker|guided|list|questions?)$/.test(word) ? 'guided' : /^(?:chat|free|type|typed)$/.test(word) ? 'chat' : null
+      if (!want) return err(`"${p.args[0]}" is not a mode. Use /sage mode pick or /sage mode chat.`)
+      return ok(`Sage is set to ${name(ctx.sageMode(want))}.`)
     },
   },
   {
@@ -1154,7 +1275,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: '',
+    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: '', shows: true,
     args: [], options: [], flags: [],
     description: 'Show the named colors, each in its own color',
     example: '/colors',
@@ -1179,7 +1300,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: 'list',
+    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: 'list', shows: true,
     args: [], options: [], flags: [],
     description: 'The FULL color list — curated, yours, and every web name',
     example: '/colors list',
@@ -1303,7 +1424,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: 'manage',
+    noun: 'colors', nounAliases: ['color', 'colours', 'colour'], verb: 'manage', shows: true,
     args: [], options: [], flags: [],
     description: 'Open the Colors tab to make, change and remove your colors',
     example: '/colors manage',
@@ -1319,7 +1440,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     // change things. Do NOT add a `status` verb — the palette suppresses the
     // bare commit for such nouns, and a status verb would duplicate the bare
     // output as a second identical row (see NOUNS_WITH_VERBS in SlashPalette).
-    noun: 'history', nounAliases: ['hist'], verb: '',
+    noun: 'history', nounAliases: ['hist'], verb: '', shows: true,
     args: [], options: [], flags: [],
     description: 'Show how command history is remembered',
     example: '/history',
@@ -1351,15 +1472,15 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // ── /queue (F147) ─────────────────────────────────────────────────────────
   // BARE + VERBS: the bare form reports; no `status` verb (see /history).
   {
-    noun: 'queue', nounAliases: [], verb: '',
+    noun: 'queue', nounAliases: [], verb: '', shows: true,
     args: [], options: [], flags: [],
-    description: 'Show whether commands typed during roundtime are held, and what is held now',
+    description: 'Show whether a command refused for roundtime is held, and what is held now',
     example: '/queue',
     run: (ctx) => {
       const q = ctx.getCommandQueue()
       const lines = [q.enabled
-        ? `Roundtime queue: on. Commands typed during roundtime are held (up to ${q.size}) and sent when it ends.`
-        : 'Roundtime queue: off. Commands typed during roundtime go straight to the game. /queue on to hold them.']
+        ? `Roundtime queue: on. A typed command the game answers with "...wait" is held (up to ${q.size} ${q.size === 1 ? 'line' : 'lines'}) and sent when your roundtime ends. Anything the game accepts during roundtime, like EXP or LOOK, is never held.`
+        : 'Roundtime queue: off. A command the game refuses during roundtime is not sent again. /queue on to hold it.']
       lines.push(q.held.length === 0 ? 'Nothing is held.' : `Held: ${q.held.join(' · ')}. Esc then Q, or /queue clear, drops them.`)
       return ok(...lines)
     },
@@ -1367,18 +1488,18 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   {
     noun: 'queue', nounAliases: [], verb: 'on',
     args: [], options: [], flags: [],
-    description: 'Hold commands typed during roundtime and send them when it ends',
+    description: 'Hold a typed command the game refuses for roundtime, and send it when the roundtime ends',
     example: '/queue on',
     run: (ctx) => {
       ctx.setCommandQueue({ enabled: true })
       const n = ctx.getCommandQueue().size
-      return ok(`Roundtime queue on (all characters): up to ${n} typed ${n === 1 ? 'command is' : 'commands are'} held during roundtime. Esc then Q clears it.`)
+      return ok(`Roundtime queue on (all characters): a typed command the game answers with "...wait" is held (up to ${n} ${n === 1 ? 'line' : 'lines'}) and sent when your roundtime ends. Esc then Q clears it.`)
     },
   },
   {
     noun: 'queue', nounAliases: [], verb: 'off',
     args: [], options: [], flags: [],
-    description: 'Send commands typed during roundtime straight away',
+    description: 'Stop holding commands the game refuses for roundtime',
     example: '/queue off',
     run: (ctx) => {
       ctx.setCommandQueue({ enabled: false })
@@ -1392,21 +1513,21 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     example: '/queue clear',
     run: (ctx) => {
       const n = ctx.clearCommandQueue()
-      return ok(n === 0 ? 'Nothing was held.' : `Cleared ${n === 1 ? 'the held command' : `${n} held commands`}; nothing was sent.`)
+      return ok(n === 0 ? 'Nothing was held.' : `Cleared ${n === 1 ? 'the held command; it' : `${n} held commands; they`} won't be sent.`)
     },
   },
   {
     noun: 'queue', nounAliases: [], verb: 'size',
-    args: [{ name: 'count', required: true, kind: 'word', hint: `1-${CMD_QUEUE_MAX}: how many typed commands can wait at once` }],
+    args: [{ name: 'count', required: true, kind: 'word', hint: `1-${CMD_QUEUE_MAX}: how many typed lines can wait at once` }],
     options: [], flags: [],
-    description: 'Set how many commands can be held during roundtime',
+    description: 'Set how many typed lines can be held for roundtime',
     example: '/queue size 2',
     run: (ctx, p) => {
       const raw = p.args[0]
       const n = Number(raw)
       if (!/^\d+$/.test(raw) || n < 1 || n > CMD_QUEUE_MAX) return err(`/queue size takes a whole number 1-${CMD_QUEUE_MAX}, not "${raw}".`)
       ctx.setCommandQueue({ size: n })
-      return ok(`Roundtime queue holds up to ${n} ${n === 1 ? 'command' : 'commands'} (all characters).`)
+      return ok(`Roundtime queue holds up to ${n} typed ${n === 1 ? 'line' : 'lines'} (all characters).`)
     },
   },
   {
@@ -1430,7 +1551,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // numbers (GemStone IV), or the name only. Bare reports; `text` sets it.
   // Settings → Layout → Vitals bar text is the same per-character setting.
   {
-    noun: 'vitals', nounAliases: [], verb: '',
+    noun: 'vitals', nounAliases: [], verb: '', shows: true,
     args: [], options: [], flags: [],
     description: 'Show what the vitals bars display beside each name',
     example: '/vitals',
@@ -1460,7 +1581,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // option each. on/off are verbs rather than a bare argument, because the
   // palette suppresses a bare+verbs noun's own arg hint (NOUNS_WITH_VERBS).
   {
-    noun: 'compass', nounAliases: [], verb: '',
+    noun: 'compass', nounAliases: [], verb: '', shows: true,
     args: [], options: [], flags: [],
     description: 'Show the floating compass settings',
     example: '/compass',
@@ -1574,7 +1695,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // One entry: bare = status, an argument sets the mode. Three states, so no
   // bare toggle. The setting is app-wide and read at connect.
   {
-    noun: 'richstream', nounAliases: ['saga'], verb: '',
+    noun: 'richstream', nounAliases: ['saga'], verb: '', shows: 'bare',
     args: [{ name: 'auto|on|off|default', required: false, kind: 'word', hint: 'omit for status; "default" = no choice, Lichborne decides (the rich stream when your Lich supports it); "off" = the Legacy stream' }],
     options: [], flags: [],
     description: "Ask Lich for DragonRealms' rich (Saga) stream, or show which stream you're getting",
@@ -1608,7 +1729,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // path stays a dialog (Lich Setup, Edit Profile) because it is one-time
   // setup with file browsing.
   {
-    noun: 'lich', nounAliases: [], verb: 'install',
+    noun: 'lich', nounAliases: [], verb: 'install', shows: true,
     args: [], options: [], flags: [],
     description: 'Show which Lich install this character uses, and where that choice comes from',
     example: '/lich install',
@@ -1661,7 +1782,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'view', nounAliases: ['views'], verb: 'status',
+    noun: 'view', nounAliases: ['views'], verb: 'status', shows: true,
     args: [], options: [], flags: [],
     description: 'List every character with whatever needs your attention',
     example: '/view status',
@@ -1797,13 +1918,14 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // command bar — it would land in history + the palette). The async work lives
   // in GameWindow's ctx.aiCatchup; these executors stay sync matchers.
   {
-    noun: 'ai', nounAliases: [], verb: '',
+    noun: 'ai', nounAliases: [], verb: '', shows: true,
     args: [], options: [], flags: [],
-    description: 'Show AI status (on/off, key, model)',
+    description: 'Show AI status (on/off, where it runs, model)',
     example: '/ai',
     run: (ctx) => {
       const s = ctx.getAIState()
-      return ok(`AI: ${s.enabled ? 'ON' : 'OFF'} · key ${s.keyPresent ? 'set' : 'NOT set'} · model ${modelLabel(s.model)}`)
+      const where = s.backend.provider === 'ollama' ? 'Ollama on this computer' : 'Claude API key'
+      return ok(`AI: ${s.enabled ? 'ON' : 'OFF'} · runs on ${where} · model ${s.backend.label}${s.backend.ready ? '' : ` · not ready: ${s.backend.why}`}`)
     },
   },
   {
@@ -1813,9 +1935,8 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     example: '/ai on',
     run: (ctx) => {
       ctx.setAIEnabled(true)
-      return ok(ctx.getAIState().keyPresent
-        ? 'AI features enabled.'
-        : 'AI features enabled — but no API key yet. Add one in Settings → AI.')
+      const b = ctx.getAIState().backend
+      return ok(b.ready ? `AI features enabled (${b.label}).` : `AI features enabled, but not ready yet. ${b.why}`)
     },
   },
   {
@@ -1829,15 +1950,15 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
   {
-    noun: 'ai', nounAliases: [], verb: 'key',
+    noun: 'ai', nounAliases: [], verb: 'key', shows: true,
     args: [], options: [], flags: [],
-    description: 'Where to set your API key',
+    description: 'Where to set AI up (Ollama, or a Claude key)',
     example: '/ai key',
-    run: () => ok('Set your Anthropic API key in Settings → AI (stored encrypted on this machine — not typed here).'),
+    run: () => ok('Set AI up in Settings → AI: pick a model installed in Ollama on this computer (recommended, nothing leaves your machine; Lichborne is tested with ' + RECOMMENDED_OLLAMA_MODEL + '), or save a Claude API key (stored encrypted here, never typed in the command bar).'),
   },
   {
     noun: 'ai', nounAliases: [], verb: 'catchup',
-    args: [{ name: 'duration', required: false, kind: 'word', hint: 'how far back — 30m · 2h · 1.5h · 7d · 1mo · 1y (m/h/d/mo/y; bare = minutes). Omit = the last 30m. Big windows (days+) read a LOT of log and cost more on your key — use sparingly' }],
+    args: [{ name: 'duration', required: false, kind: 'word', hint: 'how far back — 30m · 2h · 1.5h · 7d · 1mo · 1y (m/h/d/mo/y; bare = minutes). Omit = the last 30m. Big windows (days+) read a LOT of log: slower on a local model, and they cost more on a Claude key' }],
     options: [], flags: [],
     description: 'Summarize what you missed (AI) — reads your log; default 30m. /ai catchup 2h',
     example: '/ai catchup 1.5h',
@@ -1850,8 +1971,8 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
         if (minutes > CATCHUP_MAX_MINUTES) return err('The most you can catch up on at once is 1 year (1y).')
       }
       const st = ctx.aiCatchup(minutes)
-      if (st === 'disabled') return err('AI is off — /ai on to enable (set a key in Settings → AI first).')
-      if (st === 'nokey')    return err('No API key yet — add one in Settings → AI.')
+      if (st === 'disabled') return err('AI is off — /ai on to enable (set it up in Settings → AI first).')
+      if (st === 'notready') return err(ctx.getAIState().backend.why ?? 'AI is not set up yet — see Settings → AI.')
       if (st === 'consent')  return ok('One-time AI disclosure opened — accept it to continue.')
       return ok()   // 'started' — GameWindow renders the streaming summary line itself
     },
@@ -1871,7 +1992,7 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
   // NOUNS_WITH_VERBS in SlashPalette, or the verbs never list or Tab-complete,
   // and the bare form owns "status" (no redundant status verb).
   {
-    noun: 'simucoin', nounAliases: ['sc', 'simucoins'], verb: '',
+    noun: 'simucoin', nounAliases: ['sc', 'simucoins'], verb: '', shows: true,
     args: [], options: [], flags: [],
     description: 'Show your SimuCoin balance and whether free coins are waiting',
     example: '/simucoin',
@@ -1921,13 +2042,13 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
 // noun (38 per-command lines is a wall; a novice needs "what is this FOR").
 // NEW NOUN ⇒ add a line here (pre-merge check #5 covers it); a missing noun
 // falls back to its first entry's description, so /help never omits a command.
-const NOUN_HELP: Record<string, string> = {
+export const NOUN_HELP: Record<string, string> = {
   highlight:  'Color text that matters (a creature, your name, a rare drop)',
   mute:       'Hide lines you never want to see (spam, weather, a chatty NPC)',
   sub:        'Rewrite matching text into something shorter or clearer',
   alias:      'Typed shortcuts — one word expands into full commands',
   history:    'Control which commands the up-arrow remembers',
-  queue:      'Hold commands typed during roundtime and send them when it ends',
+  queue:      'Hold a typed command the game refuses for roundtime and send it when the roundtime ends',
   view:       'Switch between one character (Session) and all of them at once (Overview)',
   wiki:       "Look something up on the game's wiki (Elanthipedia, or the GemStone IV Wiki)",
   trigger:    'React to game text automatically (text matches → command sends when roundtime clears)',
@@ -1946,14 +2067,16 @@ const NOUN_HELP: Record<string, string> = {
   richstream: "Ask Lich for DragonRealms' rich (Saga) stream, or see which stream you're getting",
   clear:      'Wipe the main window (your Session Log still keeps everything)',
   colors:     'Named colors — make your own, and everything using one changes when you change it (/colors manage)',
-  ai:         'AI features (bring your own key) — /ai catchup 30m summarizes what happened',
+  ai:         'AI features (a model in Ollama on this computer, or your own Claude key) — /ai catchup 30m summarizes what happened',
+  guide:      "Open Lichborne's User Guide in your browser, at the section you name",
+  sage:       'Sage, the helper you can ask about Lichborne — /sage opens it, /sage ask <question> asks, /sage mode pick|chat chooses how',
   simucoin:   'Your free monthly SimuCoins — see the balance and claim what is waiting',
   help:       'This list — /help <command> explains one in detail',
 }
 
 // /help is registry-driven but self-referential, so it's built after the array.
 SLASH_COMMANDS.push({
-  noun: 'help', nounAliases: ['?'], verb: '',
+  noun: 'help', nounAliases: ['?'], verb: '', shows: true,
   args: [
     { name: 'command', required: false, kind: 'word', hint: 'a command to explain (e.g. highlight)' },
     { name: 'verb', required: false, kind: 'word', hint: 'narrow to one verb (e.g. add)' },
@@ -2010,7 +2133,7 @@ SLASH_COMMANDS.push({
     return ok(
       'Client commands — these control Lichborne itself; nothing here is ever sent to the game.',
       ...rows.map(r => `  ${r.label.padEnd(width)}${r.what}`),
-      'How to type them: put multi-word text in "quotes" · extras are key=value (mode=regex) · colors are names (/colors shows them) or #hex.',
+      'How to type them: put multi-word text in "quotes" · extras are key=value (mode=regex; a value only one option has can be typed alone: regex) · colors are names (/colors shows them) or #hex.',
       'Tip: just type / to browse — Tab completes, Enter runs, Esc closes. A typo can never reach the game; type "//" to send a literal "/" line.',
       '/help <command> explains one in detail (e.g. /help highlight).',
     )
@@ -2048,6 +2171,21 @@ export interface SlashParse {
   parsed?: ParsedSlash
   error?: string          // set when the input can't execute as-is
   nounKnown: boolean      // the first token matched a registered noun
+  /** Bare words read as an option's value (`regex` → mode=regex): the index
+   *  of each in tokenizeSlash's list, and the option it stands for. */
+  bare?: { token: number; key: string }[]
+}
+
+/**
+ * The option a bare word stands for: the ONE option of this command that lists
+ * the word among its values and hasn't been given yet. `/highlight add "x" regex`
+ * means mode=regex, because no other option of that command has a "regex".
+ * A word two options share (on, off) stands for neither, and stays an error.
+ */
+function bareOption(cmd: SlashCommandSpec, word: string, given: Record<string, string>): SlashOptionSpec | null {
+  const w = word.toLowerCase()
+  const fits = cmd.options.filter(o => o.values?.includes(w))
+  return fits.length === 1 && !(fits[0].key in given) ? fits[0] : null
 }
 
 /** Parse (without executing) — shared by runSlash and the palette's validator. */
@@ -2064,28 +2202,47 @@ export function parseSlash(input: string): SlashParse {
     return { nounKnown: true, error: `/${noun} needs a verb: ${verbs.join(' | ')}.` }
   }
   // Consume tokens after noun (+verb).
-  const rest = tokens.slice(cmd.verb ? 2 : 1)
+  const skip = cmd.verb ? 2 : 1
+  const rest = tokens.slice(skip)
   const parsed: ParsedSlash = { args: [], options: {}, flags: new Set() }
-  for (const t of rest) {
+  const bare: { token: number; key: string }[] = []
+  // A bare word where no plain argument fits (a color slot it isn't a color
+  // for, or no slot left) is read as the one option that has it as a value.
+  // A text argument always takes the word itself: /highlight list line.
+  const asOption = (t: SlashToken, i: number): boolean => {
+    const opt = t.quoted ? null : bareOption(cmd, t.value, parsed.options)
+    if (!opt) return false
+    parsed.options[opt.key] = t.value.toLowerCase()
+    bare.push({ token: skip + i, key: opt.key })
+    return true
+  }
+  for (let i = 0; i < rest.length; i++) {
+    const t = rest[i]
     if (t.key) {
       const spec = cmd.options.find(o => o.key === t.key)
       if (!spec) return { cmd, nounKnown: true, error: `Unknown option "${t.key}=" for ${signatureOf(cmd)}.` }
       if (spec.values && !spec.values.includes(t.value.toLowerCase()))
         return { cmd, nounKnown: true, error: `${t.key}= must be ${spec.values.join(' | ')} — not "${t.value}".` }
+      // Given once already as a bare word (`regex mode=text`): say so, don't pick one.
+      if (bare.some(b => b.key === t.key))
+        return { cmd, nounKnown: true, error: `${t.key}= is given twice: as "${parsed.options[t.key]}" and as "${t.value}".` }
       parsed.options[t.key] = spec.values ? t.value.toLowerCase() : t.value
     } else if (!t.quoted && cmd.flags.includes(t.value.toLowerCase())) {
       parsed.flags.add(t.value.toLowerCase())
     } else if (parsed.args.length < cmd.args.length) {
       const spec = cmd.args[parsed.args.length]
-      if (spec.kind === 'color' && !t.quoted && !resolveColor(t.value) && !looksLikeColor(t.value))
+      if (spec.kind === 'color' && !t.quoted && !resolveColor(t.value) && !looksLikeColor(t.value)) {
+        if (asOption(t, i)) continue
         return { cmd, nounKnown: true, error: `Unexpected "${t.value}" — expected a ${spec.name} (or an option like ${cmd.options[0] ? cmd.options[0].key + '=…' : '…'}).` }
+      }
       parsed.args.push(t.value)
     } else if (cmd.args.length && cmd.args[cmd.args.length - 1].rest) {
       parsed.args[cmd.args.length - 1] += ` ${t.value}`
-    } else {
+    } else if (!asOption(t, i)) {
       return { cmd, nounKnown: true, error: `Unexpected argument "${t.value}" for ${signatureOf(cmd)}.` }
     }
   }
+  const took = bare.length ? { bare } : {}
   // Required args must also be NON-EMPTY unless the spec opts out (allowEmpty):
   // `/highlight add ""` would otherwise mint a dead empty-pattern rule that
   // clutters the panel and shows up as "broken" in Analytics.
@@ -2093,7 +2250,27 @@ export function parseSlash(input: string): SlashParse {
     a.required && (parsed.args[i] === undefined || (!a.allowEmpty && parsed.args[i].trim() === '')))
   if (missing.length > 0)
     return { cmd, parsed, nounKnown: true, error: `Missing ${missing.map(a => a.name).join(', ')} — e.g. ${cmd.example}` }
-  return { cmd, parsed, nounKnown: true }
+  return { cmd, parsed, nounKnown: true, ...took }
+}
+
+/**
+ * The same command with every bare option word written in full: `regex` →
+ * `mode=regex`. Unchanged when it has none, or doesn't parse. Sage shows a
+ * command this way, so what a player copies is the form /help documents.
+ */
+export function canonicalSlash(input: string): string {
+  const p = parseSlash(input)
+  if (p.error || !p.bare?.length) return input
+  const lead = input.startsWith('/') ? 1 : 0
+  const tokens = tokenizeSlash(input.slice(lead))
+  let out = input
+  // Last first, so an earlier token's position doesn't move.
+  for (const b of [...p.bare].sort((x, y) => y.token - x.token)) {
+    const t = tokens[b.token]
+    if (!t) return input
+    out = out.slice(0, lead + t.at) + `${b.key}=${t.value.toLowerCase()}` + out.slice(lead + t.end)
+  }
+  return out
 }
 
 /** Execute a slash line. `input` includes the leading '/'. Never throws. */

@@ -35,7 +35,7 @@ import { useEscapeClose } from '../hooks/useEscapeClose'
 import { UnsavedContext, useUnsavedScope } from '../hooks/useUnsaved'
 import { createPortal } from 'react-dom'
 import { type HighlightRule, loadHighlights } from '../highlights'
-import { loadTriggers } from '../triggers'
+import { loadTriggers, type ActionType } from '../triggers'
 import { loadMacros, loadAliases } from '../macros'
 import { type MuteRule, loadMutes, saveMutes } from '../mutes'
 import { type SubstituteRule, loadSubstitutes, saveSubstitutes } from '../substitutes'
@@ -85,6 +85,7 @@ interface Props {
   highlightPrefill?:    HighlightRule
   highlightTestText?:   string
   triggerPrefillPattern?: string
+  triggerPrefillAction?: ActionType
   triggerOpenId?:       string
   mutePrefill?:         MuteRule
   substitutePrefill?:   SubstituteRule
@@ -282,7 +283,7 @@ function AtOverflowMenu({ analyticsOn, onToggleAnalytics, onImport }: {
 
 export default function AutomationsPanel({
   onClose, onSaved, onThemeSaved, initialTab = 'highlights', initialTabSeq = 0,
-  highlightPrefill, highlightTestText, triggerPrefillPattern, triggerOpenId, mutePrefill, substitutePrefill,
+  highlightPrefill, highlightTestText, triggerPrefillPattern, triggerPrefillAction, triggerOpenId, mutePrefill, substitutePrefill,
   highlightOpenId, muteOpenId, substituteOpenId, aliasOpenId, closeRequest,
 }: Props) {
   // B368: one scope for every editor inside; leaving asks first if any of
@@ -638,6 +639,7 @@ export default function AutomationsPanel({
             <TriggersPanel
               key={`triggers-${effectiveScope}-${importNonce}`}
               prefillPattern={triggerPrefillPattern}
+              prefillAction={triggerPrefillAction}
               openRuleId={openIdFor('triggers', triggerOpenId)}
               onSaved={handleSaved}
               analyticsOn={analyticsOn}

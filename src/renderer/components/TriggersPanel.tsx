@@ -36,7 +36,7 @@ import {
   buildTriggerRegex, isValidTriggerRegex,
   interpolate,
   GATE_VARIABLES, NUMERIC_OPERATORS, STRING_OPERATORS,
-  INTERPOLATABLE_VARS, VAR_GROUPS, WATCH_STREAM_OPTIONS, echoLineStyle, actionWaitsForRt,
+  INTERPOLATABLE_VARS, VAR_GROUPS, WATCH_STREAM_OPTIONS, echoLineStyle, actionWaitsForRt, TRIGGER_ACTIONS,
 } from '../triggers'
 import VarMenu, { type VarMenuSection } from './VarMenu'
 import { colorLabel, colorHex } from '../colors'
@@ -107,22 +107,13 @@ const ACTION_LABELS: Record<ActionType, string> = {
   log:      '📄 Log',
 }
 
-const ACTION_TYPES: ActionType[] = ['command', 'echo', 'toast', 'notify', 'sound', 'flash', 'beep', 'log', 'webhook', 'variable']
+// The picker's order and each action's one-line description come from the one
+// list in triggers.ts, which Sage and `/trigger new` read too.
+const ACTION_TYPES: ActionType[] = TRIGGER_ACTIONS.map(a => a.type)
 
 // One line per action type saying what it DOES (UX standard #8) — shown at the
 // top of each action card and as the type picker's hover text.
-const ACTION_DESCS: Record<ActionType, string> = {
-  command:  'Sends a command to the game, as if you typed it.',
-  echo:     'Shows a message in a Lichborne window. Nothing is sent to the game.',
-  notify:   "Pops up your system's desktop notification — for when Lichborne is in the background or minimized.",
-  toast:    'Shows a Lichborne notification in the window you are using, even when this fires for another character or window. Click it to go to that character.',
-  sound:    'Plays a sound.',
-  flash:    'Flashes Lichborne in the taskbar to get your attention.',
-  beep:     'Plays a short beep.',
-  log:      'Adds a line to a text file.',
-  webhook:  'Posts a message to a web address, such as a Discord channel webhook.',
-  variable: 'Remembers a value under a name you can use later as $name.',
-}
+const ACTION_DESCS = Object.fromEntries(TRIGGER_ACTIONS.map(a => [a.type, a.desc])) as Record<ActionType, string>
 
 // Where an echo can go. The echo stream is a free-text id in the saved rule,
 // so a value outside this list (an imported one, a Lich script's stream) is
@@ -170,6 +161,8 @@ function triggerSaveBlock(d: TriggerRule | null): string | null {
 interface Props {
   onSaved?: () => void
   prefillPattern?: string
+  /** The action a prefilled new trigger starts with (`/trigger new … action=webhook`). */
+  prefillAction?: ActionType
   openRuleId?: string // v0.8.2: open an existing trigger for edit (Fires GOTO)
   analyticsOn?: boolean
   // F37/F63 (v0.15.2): which store this panel edits ('global' = All Characters
@@ -690,7 +683,7 @@ function GateRow({ gate, onChange, onRemove }: GateRowProps) {
 
 // ── Main panel ────────────────────────────────────────────────────────────────
 
-export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, analyticsOn = false, scope = 'character', onMoveScope }: Props) {
+export default function TriggersPanel({ onSaved, prefillPattern, prefillAction, openRuleId, analyticsOn = false, scope = 'character', onMoveScope }: Props) {
   const hideGroups = scope === 'global'
   const character = useCharacter()
   const [rules, setRules]       = useState<TriggerRule[]>(() => loadTriggers(character))
@@ -729,13 +722,14 @@ export default function TriggersPanel({ onSaved, prefillPattern, openRuleId, ana
     if (!prefillPattern) return
     confirmDiscard(dirty, () => {
       const r = newTrigger(prefillPattern)
+      if (prefillAction && prefillAction !== 'command') r.actions = [newTriggerAction(prefillAction)]
       setDraft({ ...r })
       setBaseline({ ...r })
       setSelectedId(r.id)
       setIsPendingNew(true)
       setTimeout(() => nameInputRef.current?.focus(), 0)
     })
-  }, [prefillPattern]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [prefillPattern, prefillAction]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // v0.8.2: open EXISTING trigger by id (Fires GOTO). Re-runs when openRuleId
   // changes so clicking → on a different fire entry switches the editor's

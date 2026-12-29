@@ -101,6 +101,8 @@ function handleFrame(frame: string, usage: AIUsage, onDelta: (t: string) => void
       usage.inputTokens = evt.message?.usage?.input_tokens ?? usage.inputTokens
     } else if (evt.type === 'message_delta') {
       usage.outputTokens = evt.usage?.output_tokens ?? usage.outputTokens
+      // The answer reached max_tokens: the caller ends it at a whole sentence.
+      if (evt.delta?.stop_reason === 'max_tokens') usage.stoppedAtLimit = true
     } else if (evt.type === 'error') {
       // Anthropic can emit an `error` frame MID-STREAM (e.g. overloaded_error /
       // 529 after message_start). Without this branch it hits no case, is

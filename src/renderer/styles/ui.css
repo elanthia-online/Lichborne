@@ -220,6 +220,75 @@ textarea.ui-field { resize: vertical; line-height: 1.45; }
   line-height: 1.45;
 }
 
+/* ── The (i) info tip (InfoTip.tsx, v2.0.0) ──
+   A short line stays under the control; the longer explanation opens from the
+   (i) on hover, on keyboard focus, or pinned by a click. The icon is a shape
+   in currentColor (never a glyph), in the measured label colour at rest. */
+.ui-info {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-label-color);
+  font: inherit;
+  line-height: 1;
+  vertical-align: -0.18em;
+  cursor: help;
+  transition: color var(--ui-transition), background var(--ui-transition);
+}
+.ui-info-wrap { white-space: nowrap; }
+.ui-info svg { display: block; width: 100%; height: 100%; }
+.ui-info:hover,
+.ui-info--open {
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* The bubble: portaled to <body>, placed by InfoTip in the viewport. It takes
+   no pointer events, so it never sits between the pointer and a control.
+   z 2090: over every dialog and the confirm tier, under context menus (the
+   tier map is CLAUDE.md pitfall #118). On --bg-raised, so its text is
+   --text-secondary / --text-primary, never --text-muted (pitfall #150). */
+.ui-info-pop {
+  position: fixed;
+  z-index: 2090;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  box-shadow: var(--popover-shadow);
+  color: var(--text-secondary);
+  font-size: var(--modal-hint-size);
+  font-style: normal;
+  font-weight: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.45;
+  white-space: normal;
+  pointer-events: none;
+}
+.ui-info-pop strong { color: var(--text-primary); font-weight: 600; }
+.ui-info-pop code {
+  font-family: var(--code-font-family);
+  font-size: 0.95em;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+}
+.ui-info-pop p { margin: 0; }
+.ui-info-pop p + p { margin-top: 0.4rem; }
+
 /* Empty / waiting states. --text-muted, not --text-faint (2.3:1 on Classic
    Light). em-sized so it follows a scaled panel's font. */
 .ui-empty {

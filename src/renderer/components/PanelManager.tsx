@@ -1,10 +1,13 @@
 // PanelManager — the "Layout Manager" modal (the app-bar Layout button): the
 // mode chooser (Windowed Panels, recommended · Static Panels, legacy), and
-// then a per-mode body. Windowed: a Windows section (Lock windows · Fit bars
-// to content · Rebuild from panels) + Add window. Static: Panel locations
-// (the four docked slots, each independently added/removed, plus Reset
+// then a per-mode body. Windowed: ONE Windows section (Lock windows · Add a
+// window · Fit bars to content · Rebuild from panels). Static: Panel locations
+// (the four docked slots, each ticked in or out of the layout, plus Reset
 // panels), each slot's streams (move / reorder / remove), and the Available
 // streams pool.
+//
+// Each control shows one short line; the longer explanation is behind its (i)
+// (InfoTip, UX #12; the v2.0.0 simplification pass, Sekmeht).
 //
 // Pure view over the zone arrays + `*Added` flags; every mutation is a
 // callback into GameWindow. The one derivation it owns matters: `allTabs` is
@@ -20,7 +23,8 @@
 // away — Reset panels and Rebuild — ask first (B370). Chrome is the shared
 // About look (ui.css); the mode cards are styled in free-layout.css.
 
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
+import InfoTip from './InfoTip'
 import type { TabDef, PanelType } from './PanelFrame'
 import { panelTypeAvailable } from './PanelFrame'
 import type { GameFamily } from '../../shared/types'
@@ -219,7 +223,8 @@ export default function PanelManager({
                   current={layoutMode === 'free'}
                   badge={layoutMode === 'free' ? null : 'Recommended'}
                   badgeKind="rec"
-                  desc="Each panel is a window you place yourself — drag it to move, drag an edge to resize, and it snaps to the other windows and to the screen edges. Lock it once it looks right."
+                  desc="Every panel is a window you place and size yourself."
+                  info="Drag a window to move it and drag an edge to resize it. It snaps to the other windows and to the screen edges. Lock the windows once the layout looks right."
                   onSwitch={layoutMode === 'free' ? undefined : onToggleLayoutMode}
                 />
                 <ModeCard
@@ -227,8 +232,9 @@ export default function PanelManager({
                   current={layoutMode !== 'free'}
                   badge="Legacy"
                   badgeKind="legacy"
-                  desc="Panels are docked into four fixed slots around the game text, and streams are moved between those slots from this window."
-                  note="Being retired — new work goes into Windowed Panels. Switching converts your current layout for you, and switching back leaves it as you left it."
+                  desc="Panels dock into four fixed slots around the game text."
+                  note="Being retired."
+                  info="New work goes into Windowed Panels. Streams are moved between the four slots from this window. Switching to Windowed Panels converts your current layout for you, and switching back leaves it as you left it."
                   onSwitch={layoutMode !== 'free' ? undefined : onToggleLayoutMode}
                 />
               </div>
@@ -239,42 +245,45 @@ export default function PanelManager({
             <Section label="Windows">
               {onToggleFreeLock && (
                 <Row label="Lock windows"
-                     desc="Freezes where windows sit and how big they are, so you cannot nudge one by accident. What is inside them stays yours to change — you can still reorder, close and add streams while locked.">
+                     desc="Freezes where windows sit and how big they are."
+                     info="So you can't nudge one by accident. What is inside a window stays yours to change: you can still reorder, close and add streams while locked.">
                   <label className="pm-inline-check">
                     <input type="checkbox" checked={!!freeLayoutLocked} onChange={onToggleFreeLock} />
                     {freeLayoutLocked ? 'Locked' : 'Unlocked'}
                   </label>
                 </Row>
               )}
+              {/* Adding is here, not a section of its own: one to five short
+                  buttons. Available while LOCKED too: a locked window can
+                  still have its streams closed (right-click -> Close), so
+                  hiding the only way to add one back would let you destroy
+                  but never rebuild. */}
+              {onAddFreeWindow && freeAddItems && freeAddItems.length > 0 && (
+                <Row label="Add a window"
+                     desc="A new panel, or a bar you closed."
+                     info="A new panel is an empty window: fill it from its own + button. The game text, command bar, vitals and status bar are listed here only while they are closed, so one you closed can always be brought back. You can add a window while the layout is locked.">
+                  {freeAddItems.map(it => (
+                    <button type="button" key={it.kind} className="ui-btn ui-btn--sm" onClick={() => onAddFreeWindow(it.kind)}>+ {it.label}</button>
+                  ))}
+                </Row>
+              )}
               {!freeLayoutLocked && onFitChromeWindows && (
                 <Row label="Fit bars to content"
-                     desc="Resizes the vitals / status / command windows to exactly the height of the bar inside. Usually shrinks them, but it will also grow one you had shrunk so far the bar was cut off. Positions do not move, so a neighbour below may be left with a gap or an overlap to drag closed.">
+                     desc="Sizes the vitals, status and command windows to their bars."
+                     info="Usually shrinks them, but it also grows one you had shrunk so far that the bar was cut off. Positions do not move, so a neighbour below may be left with a gap or an overlap to drag closed.">
                   <button type="button" className="ui-btn ui-btn--sm" onClick={onFitChromeWindows}>Fit</button>
                 </Row>
               )}
               {onRebuildFromPanels && (
                 <Row label="Rebuild from panels"
-                     desc="Discards the current window arrangement and lays fresh windows out from your docked-panels layout. Use it to start over.">
+                     desc="Start over with fresh windows."
+                     info="Discards the current window arrangement and lays fresh windows out from your docked-panels layout. It asks first.">
                   <button type="button" className="ui-btn ui-btn--sm ui-btn--danger" onClick={() => { void rebuildWindows() }}>Rebuild</button>
                 </Row>
               )}
             </Section>
           )}
 
-          {/* Add-window controls (not floating on the overlay) -- a section in
-              the Layout Manager's own row layout. Available while LOCKED too: a
-              locked window can still have its streams closed (right-click ->
-              Close), so hiding the only way to add one back would let you
-              destroy but never rebuild. */}
-          {layoutMode === 'free' && onAddFreeWindow && freeAddItems && freeAddItems.length > 0 && (
-            <Section label="Add window">
-              {freeAddItems.map(it => (
-                <Row key={it.kind} label={it.label}>
-                  <button type="button" className="ui-btn ui-btn--sm" onClick={() => onAddFreeWindow(it.kind)}>Add</button>
-                </Row>
-              ))}
-            </Section>
-          )}
           {/* The zone manager below (Panel locations / per-zone streams /
               Available streams) is PANELS-mode only — in Free Layout it's
               hidden to avoid confusion, and returns when you switch back. */}
@@ -284,24 +293,18 @@ export default function PanelManager({
               streams (they reappear under Available streams below) and
               hides the slot from the game window. Adding leaves the slot
               empty for the user to fill from Available streams. */}
-          <Section label="Panel locations">
+          <Section label="Panel locations"
+                   info="The four docked slots. Tick one to put it in the game window, empty, ready for streams from Available streams. Untick it to hide it; its streams go back to Available streams.">
             {ALL_ZONES.map(z => (
               <Row key={z} label={ZONE_LABELS[z]}>
-                {addedByZone[z]
-                  ? <>
-                      <span className="pm-zone-status pm-zone-status--added">In layout</span>
-                      <button type="button" className="ui-btn ui-btn--sm" onClick={() => onRemovePanelZone(z)}
-                              title="Hide this panel and return its streams to Available streams">
-                        Remove panel
-                      </button>
-                    </>
-                  : <>
-                      <span className="pm-zone-status pm-zone-status--removed">Not in layout</span>
-                      <button type="button" className="ui-btn ui-btn--sm ui-btn--primary" onClick={() => onAddPanelZone(z)}
-                              title="Snap this panel into the game window so it can hold streams">
-                        Add panel
-                      </button>
-                    </>}
+                {/* One control per slot (the Lock windows idiom), where a status
+                    pill and an Add / Remove button used to say the same thing twice. */}
+                <label className="pm-inline-check"
+                       title={addedByZone[z] ? 'Untick to hide this panel. Its streams go back to Available streams.' : 'Tick to put this panel in the game window, ready for streams.'}>
+                  <input type="checkbox" checked={addedByZone[z]}
+                         onChange={() => (addedByZone[z] ? onRemovePanelZone(z) : onAddPanelZone(z))} />
+                  {addedByZone[z] ? 'In layout' : 'Not in layout'}
+                </label>
               </Row>
             ))}
             {/* Resets the DOCKED zone layout, which is a no-op you can't see
@@ -309,7 +312,8 @@ export default function PanelManager({
                 static-only part of the manager. The windowed equivalent is
                 "Rebuild from panels". */}
             <Row label="Reset panels"
-                 desc="Puts the four docked slots back to their default streams and sizes.">
+                 desc="Back to the default streams and sizes."
+                 info="Puts the four docked slots back to their defaults. Streams you added or moved come out of the slots and return to Available streams. It asks first.">
               <button type="button" className="ui-btn ui-btn--sm ui-btn--danger" onClick={() => { void resetPanels() }}>Reset</button>
             </Row>
           </Section>
@@ -351,7 +355,7 @@ export default function PanelManager({
                 )
               })}
               {tabsByZone[z].length === 0 && (
-                <div className="pm-empty">Empty — add a stream from Available streams below.</div>
+                <div className="pm-empty">Empty. Add a stream from Available streams below.</div>
               )}
             </Section>
           ))}
@@ -394,11 +398,11 @@ export default function PanelManager({
   )
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({ label, info, children }: { label: string; info?: ReactNode; children: React.ReactNode }) {
   return (
     <div className="pm-section">
       <div className="ui-section-label pm-section-label">
-        <span className="pm-section-label-text">{label}</span>
+        <span className="pm-section-label-text">{label}{info && <InfoTip label={label}>{info}</InfoTip>}</span>
       </div>
       {children}
     </div>
@@ -407,12 +411,13 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 
 // `desc` is optional so every existing caller is untouched, but a row whose
 // action is not self-evident should carry one -- UX standard #8: a control that
-// is named without being explained is half-built.
-function Row({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+// is named without being explained is half-built. `desc` is ONE short line;
+// anything longer goes in `info`, behind the (i) beside the label (UX #12).
+function Row({ label, desc, info, children }: { label: string; desc?: string; info?: ReactNode; children: React.ReactNode }) {
   return (
     <div className={`pm-row${desc ? ' pm-row--described' : ''}`}>
       <span className="pm-row-label">
-        {label}
+        <span className="pm-row-name">{label}{info && <InfoTip label={label}>{info}</InfoTip>}</span>
         {desc && <span className="pm-row-desc">{desc}</span>}
       </span>
       <div className="pm-row-actions">{children}</div>
@@ -423,31 +428,35 @@ function Row({ label, desc, children }: { label: string; desc?: string; children
 // One layout mode, as a card. Module scope rather than defined inside the
 // render (UX standard #4), and the SAME markup whether or not it is the active
 // mode, so switching never reflows the pair.
-function ModeCard({ name, current, badge, badgeKind, desc, note, onSwitch }: {
+function ModeCard({ name, current, badge, badgeKind, desc, note, info, onSwitch }: {
   name: string
   current: boolean
   badge: string | null
   badgeKind: 'rec' | 'legacy'
+  /** One short line. */
   desc: string
+  /** A few words under it (Static: "Being retired."). */
   note?: string
+  /** The longer explanation, behind the (i) beside the name. */
+  info?: ReactNode
   onSwitch?: () => void
 }) {
   return (
     <div className={`pm-mode${current ? ' pm-mode--current' : ''}${badgeKind === 'legacy' ? ' pm-mode--legacy' : ''}`}>
       <div className="pm-mode-head">
-        <span className="pm-mode-name">{name}</span>
-        {current && <span className="pm-mode-chip pm-mode-chip--current">In use</span>}
+        <span className="pm-mode-name">{name}{info && <InfoTip label={name}>{info}</InfoTip>}</span>
         {badge && <span className={`pm-mode-chip pm-mode-chip--${badgeKind}`}>{badge}</span>}
       </div>
       <p className="pm-mode-desc">{desc}</p>
       {note && <p className="pm-mode-note">{note}</p>}
       {/* The footer slot is always present so the two cards stay the same
           height; the active one states where you are instead of offering a
-          move (UX standard #2 -- same shape, different content). */}
+          move (UX standard #2 -- same shape, different content). It is the
+          ONE "in use" marker: the header used to carry an "In use" chip too. */}
       <div className="pm-mode-foot">
         {onSwitch
           ? <button type="button" className="pm-mode-switch" onClick={onSwitch}>Use {name}</button>
-          : <span className="pm-mode-here">This is your current layout.</span>}
+          : <span className="pm-mode-chip pm-mode-chip--current">In use</span>}
       </div>
     </div>
   )

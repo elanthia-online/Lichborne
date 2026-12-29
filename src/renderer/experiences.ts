@@ -26,6 +26,7 @@ import TableauExperience from './components/experiences/TableauExperience'
 import MoonsExperience from './components/experiences/MoonsExperience'
 import SpellMonitorExperience from './components/experiences/SpellMonitorExperience'
 import InjuryDollExperience from './components/experiences/InjuryDollExperience'
+import SageExperience from './components/experiences/SageExperience'
 
 // ── Weather & Moons state (Experience #2, v0.15.0) ─────────────────────────
 // Source of truth: the community `moonwatch.lic` script (read 2026-07-07,
@@ -1587,6 +1588,10 @@ export interface ExperienceDef {
   minSize?: { w: number; h: number }
   chrome: 'standard' | 'compact'  // compact = minimal chrome for HUD instruments (future)
   multiInstance?: boolean     // default false; reserved (the model allows it)
+  // v2.0.0: this Experience is an AI feature (Sage). With "Enable AI features"
+  // off it is left off the shelf and the + menu, and one already placed shows
+  // a line saying how to turn AI on instead of its content.
+  needsAI?: boolean
   // Optional maturity/status badge shown on the shelf row and in the window
   // title — e.g. 'Beta' while an Experience is still under tester iteration.
   badge?: string
@@ -1751,9 +1756,34 @@ export const EXPERIENCES: ExperienceDef[] = [
     ],
     textEquivalent: 'The Injuries panel (every wounded and scarred body part by name) and the HEALTH command.',
   },
+  {
+    // Sage (v2.0.0, Experience #5): the chat helper.
+    // Its conversation lives in sage/sageStore.ts, not in ExperienceProps, so
+    // an answer streaming in re-renders nothing else (pitfall #140).
+    id: 'sage',
+    needsAI: true,
+    // DragonRealms only for now (Sekmeht, 2026-12-25): a GemStone release is
+    // planned separately, and what Sage reads beyond the guide is DR data.
+    games: ['DR'],
+    label: 'Sage',
+    kind: 'instrument',
+    desc: 'Ask questions about Lichborne in plain words. Sage answers from Lichborne\'s own guide and slash commands, using the AI model you set up in Settings (a model in Ollama on this computer, or your Claude key). With no model it shows you the matching parts of the guide. It never sends a command to the game.',
+    component: SageExperience,
+    // A chat column: taller than wide, on the right.
+    defaultRect: { x: 0.66, y: 0.1, w: 0.3, h: 0.6 },
+    minSize: { w: 220, h: 170 },
+    chrome: 'standard',
+    badge: 'Beta',
+    options: [
+      { id: 'sources',  label: 'Sources',           desc: 'Under each answer, where its facts came from: which part of the guide, which slash command. Sage is given only those, so this is what to check when an answer looks wrong.' },
+      { id: 'starters', label: 'Starter questions', desc: 'A few example questions to click while the conversation is empty.' },
+    ],
+    textEquivalent: 'The User Guide and /help (every slash command with its options).',
+  },
 ]
 
-export function experienceAvailable(def: ExperienceDef, family: GameFamily | undefined): boolean {
+export function experienceAvailable(def: ExperienceDef, family: GameFamily | undefined, aiOn = true): boolean {
+  if (def.needsAI && !aiOn) return false
   return !family || !def.games || def.games.includes(family)
 }
 

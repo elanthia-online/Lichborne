@@ -59,6 +59,7 @@
 .btn-theme,
 .btn-settings,
 .btn-experiences,
+.btn-sage,
 .btn-disconnect {
   background: transparent;
   border: 1px solid var(--border);
@@ -71,6 +72,37 @@
   /* B409: the properties that actually change, not `all`. */
   transition: color var(--ui-transition), background var(--ui-transition),
               border-color var(--ui-transition), box-shadow var(--ui-transition);
+}
+
+/* Sage (v2.0.0): the one ICON in the row. Same box as its neighbours, the
+   picture centred and sized off the bar's font so it scales with them. */
+.btn-sage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+}
+.btn-sage-icon { display: block; }
+/* The mark in the button's corner while the popup is closed (SageBadge): a
+   hollow ring while Sage is answering, a filled dot when an answer is waiting
+   unread. Still, and told apart by fill as well as by the ring's colour. The
+   accent is mixed toward the text colour so it reads on every theme
+   (pitfall #150), and the outer ring in the bar's own colour lifts it off the
+   icon underneath. */
+.btn-sage-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 60%, var(--text-primary));
+  box-shadow: 0 0 0 1.5px var(--bg-raised, var(--bg-base));
+  pointer-events: none;
+}
+.btn-sage-dot--busy {
+  background: var(--bg-raised, var(--bg-base));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, var(--text-primary)), 0 0 0 1.5px var(--bg-raised, var(--bg-base));
 }
 
 /* The ⋯ More button: the family's recipe with its own metrics. Declared here,
@@ -110,6 +142,7 @@
 .btn-theme:not(.btn-theme--active):hover,
 .btn-settings:not(.btn-settings--active):hover,
 .btn-experiences:not(.btn-experiences--active):hover,
+.btn-sage:not(.btn-sage--active):hover,
 .btn-app-bar-more:not(.btn-app-bar-more--active):hover {
   border-color: color-mix(in srgb, var(--text-primary) 40%, var(--border));
   color: var(--text-primary);
@@ -126,6 +159,7 @@
 .btn-map--active,
 .btn-settings--active,
 .btn-experiences--active,
+.btn-sage--active,
 .btn-app-bar-more--active {
   border-color: var(--accent);
   color: var(--accent);
@@ -138,6 +172,7 @@
 .btn-map--active:hover,
 .btn-settings--active:hover,
 .btn-experiences--active:hover,
+.btn-sage--active:hover,
 .btn-app-bar-more--active:hover {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }

@@ -1,33 +1,42 @@
-// Command queue — hold commands typed during roundtime and send them when it
-// ends (F147, v1.3.3; Qij, after Avalon). DESIGN §38.8.
+// Command queue — a typed command the game refuses for roundtime is held and
+// sent when the roundtime ends (F147, v1.3.3; Qij, after Avalon; reworked in
+// v2.0.0, B698). DESIGN §38.8.
 //
-// DR refuses a command sent during roundtime ("...wait N seconds."), so a
-// player who pops in on a running script to tend or appraise has to watch the
-// timer. With this on, a line typed in the command bar (or aimed at the
-// character from the Overview bar or Quick Send) during roundtime is held, the
-// whole line as one entry, and sent through the same path as typing once the
-// roundtime is over.
+// DR answers a command it won't take during roundtime with "...wait N
+// seconds." Plenty of commands are taken during roundtime (EXP, LOOK, HEALTH,
+// talking), and nothing lists which, so the game's own refusal is the signal:
+// with the queue on, a typed command is SENT as usual and watched; if its
+// first reply is that refusal, it is held and sent again once the roundtime
+// is over. A command the game accepts is never held. (v1.3.3 held every line
+// typed during roundtime without asking the game, so EXP waited for nothing.)
+//
+// Whose refusal is it? Scripts get refused too (99 of the 137 refusals in
+// Sekmeht's captures answered no typed command). A refusal is ours only when
+// it comes before any prompt after our send: every one that answered a typed
+// command arrived 72-201 ms after it, with no prompt between. So a prompt
+// retires the oldest watched command, and a refusal takes the oldest one still
+// waiting. Noise from other activity can only retire a watch early, which
+// means the command isn't held (what happens with the queue off).
 //
 // APP-WIDE setting, the command-history precedent (commandHistorySettings.ts):
 // `SharedProfile.commandQueue` → `_shared.yaml`. OFF by default: Qij found
 // Avalon's always-on version a pain. Each character keeps its OWN queue
 // (GameWindow), emptied by a disconnect or reconnect.
 //
-// What is never held: slash commands and `#goto` (handled before this),
-// Lich `;` lines (they never wait, like trigger commands), macros (Sekmeht:
-// typed only), and anything typed with no roundtime running.
+// What is never watched: slash commands and `#goto` (they never reach the
+// game), Lich `;` lines, macros and trigger commands (Sekmeht: typed only).
 //
-// Release follows the trigger queue's rules (useTriggerEngine, F120): the
-// expiry is anchored on the server's clock, so it lands at or after the real
-// end, never early, and no retry is needed. After one entry goes, the next
-// waits for the prompt answering it (or SETTLE_CAP_MS), so it can't land in
-// the roundtime the first one starts.
+// Release follows the trigger queue's rules (useTriggerEngine, F120): a held
+// command waits for the prompt after its refusal, then for the roundtime to
+// end, and the next one waits for the prompt answering it. A released command
+// is watched again, so one that loses a race with a script's command and is
+// refused goes back to the front of the queue (up to MAX_TRIES sends).
 
 export const CMD_QUEUE_MAX = 5
 const CMD_QUEUE_MAX_SAFE = 20
 
 export interface CommandQueueSettings {
-  /** Hold commands typed during roundtime. */
+  /** Hold a typed command the game refuses for roundtime, and send it after. */
   enabled: boolean
   /** How many held lines a character may have waiting (1–5). */
   size: number
@@ -81,13 +90,28 @@ export function coerceCommandQueueSettings(raw: unknown): CommandQueueSettings {
 
 // ── The queue (pure) ─────────────────────────────────────────────────────────
 
-/** One held line. `since`/`seq` mark when it started waiting for a prompt;
- *  the first entry is already settled (seq -1): it was typed with a roundtime
- *  the game had already reported. */
+/** One held command, exactly as it was sent. `since`/`seq` mark when it
+ *  started waiting for a prompt. `group` is the typed line it came from: the
+ *  queue's size counts lines, so `n;n;e` refused three times takes one slot.
+ *  `after` is the earliest send time the refusal itself gave ("wait N"). */
 export interface HeldCommand {
   text: string
   since: number
   seq: number
+  group: number
+  tries: number
+  after: number
+}
+
+/** A command just sent, waiting to see whether its first reply is a refusal. */
+export interface SentWatch {
+  text: string
+  at: number
+  group: number
+  /** How many times it has been sent before this one. */
+  tries: number
+  /** Its refusal has been read; it stays until its prompt retires it. */
+  refused: boolean
 }
 
 /** Esc, then Q within this long, clears the queue (a thanks to Qij). */
@@ -96,13 +120,63 @@ export const ESC_Q_MS = 1000
 /** The wait after a release for the prompt that answers it. */
 export const SETTLE_CAP_MS = 1000
 
-/** Should a typed line be held rather than sent now? */
-export function shouldHold(text: string, now: number, rtEnd: number, enabled: boolean): boolean {
-  if (!enabled || now >= rtEnd) return false
+/** A watch with no prompt after this long is dropped. A refusal has always
+ *  come within about 200 ms; the cap only bounds how long a command whose
+ *  reply had no prompt of its own could be mistaken for a script's refusal. */
+export const WATCH_CAP_MS = 2000
+
+/** Sends of one command before the queue gives up on it. */
+export const MAX_TRIES = 5
+
+/** Is this sent command one to watch for a refusal? */
+export function shouldWatch(text: string, enabled: boolean): boolean {
+  if (!enabled) return false
   const t = text.trimStart()
-  if (!t) return false
-  // Lich commands never wait (the trigger queue's actionWaitsForRt rule).
-  return !t.startsWith(';')
+  // Lich commands never reach the game's roundtime check.
+  return t.length > 0 && !t.startsWith(';')
+}
+
+/** "...wait 2 seconds." → 2; anything else → null. The whole line, as the
+ *  parser hands it over (a refusal cut into another line arrives alone). */
+export function refusalSeconds(line: string): number | null {
+  const m = /^\.\.\.wait (\d+) seconds?\.$/.exec(line.trim())
+  return m ? Number(m[1]) : null
+}
+
+function prune(watches: SentWatch[], now: number): void {
+  while (watches.length > 0 && now - watches[0].at > WATCH_CAP_MS) watches.shift()
+}
+
+/** Remember a command that was just sent. */
+export function watchSent(watches: SentWatch[], text: string, now: number, group: number, tries = 0): void {
+  prune(watches, now)
+  watches.push({ text, at: now, group, tries, refused: false })
+}
+
+/** A prompt ends one reply: the oldest watched command has been answered. */
+export function notePrompt(watches: SentWatch[], now: number): void {
+  prune(watches, now)
+  watches.shift()
+}
+
+/** A refusal arrived: the oldest watched command not yet refused is the one
+ *  it answers. Null when nothing of ours is waiting (a script's refusal). */
+export function noteRefusal(watches: SentWatch[], now: number): SentWatch | null {
+  prune(watches, now)
+  const w = watches.find(x => !x.refused)
+  if (!w) return null
+  w.refused = true
+  return w
+}
+
+/** How many typed lines the queue is holding (its size counts lines). */
+export function heldLines(queue: HeldCommand[]): number {
+  return new Set(queue.map(h => h.group)).size
+}
+
+/** Room for a command of this line? A line already holding a slot keeps it. */
+export function canHold(queue: HeldCommand[], group: number, size: number): boolean {
+  return queue.some(h => h.group === group) || heldLines(queue) < size
 }
 
 /** What to do about the head of the queue right now. */
@@ -116,16 +190,22 @@ export function nextRelease(queue: HeldCommand[], now: number, rtEnd: number, pr
   if (!head) return { kind: 'idle' }
   const settled = promptSeq > head.seq || now - head.since >= SETTLE_CAP_MS
   if (!settled) return { kind: 'wait', ms: head.since + SETTLE_CAP_MS - now }
-  if (now < rtEnd) return { kind: 'wait', ms: rtEnd - now }
+  const end = Math.max(rtEnd, head.after)
+  if (now < end) return { kind: 'wait', ms: end - now }
   return { kind: 'release' }
 }
 
-/** Text for the queue-full refusal, shared by the bar and the harness. */
-/** The line under a held command's `>command` echo: which slot it took. */
-export function queuedText(pos: number, size: number): string {
-  return `Added to the queue (${pos} of ${size}); it will be sent when your roundtime ends. Esc then Q clears the queue.`
+/** The line under a refusal: the command was held, and which slot it took. */
+export function queuedText(text: string, pos: number, size: number): string {
+  return `Queued "${text}" (${pos} of ${size}); it will be sent when your roundtime ends. Esc then Q clears the queue.`
 }
 
+/** The queue had no room for a refused command. */
 export function queueFullText(size: number, text: string): string {
-  return `Already holding ${size === 1 ? 'a command' : `${size} commands`} until roundtime ends, so "${text}" wasn't sent. Esc then Q clears the queue.`
+  return `The queue is full (${size === 1 ? 'one line' : `${size} lines`} held), so "${text}" wasn't queued. Esc then Q clears the queue.`
+}
+
+/** A command refused on every send. */
+export function gaveUpText(text: string): string {
+  return `"${text}" was refused ${MAX_TRIES} times in a row, so it was dropped from the queue.`
 }

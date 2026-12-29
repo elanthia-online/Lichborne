@@ -42,9 +42,9 @@ import { backdropHandlers } from "../utils/backdropClose"
 import { useEscapeClose, anyDialogOpen } from '../hooks/useEscapeClose'
 import { pressable } from '../utils/pressable'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
-import type { GameEvent, StreamTextEvent, TextLine, LineStyleHint, RoomState, TextSegment, InjuryState, FireLogEntry, SessionLogRecord, SimuCoinStatus, CreatureStatus, RichStreamMode } from '../../shared/types'
+import type { GameEvent, StreamTextEvent, TextLine, LineStyleHint, RoomState, TextSegment, InjuryState, FireLogEntry, SessionLogRecord, SimuCoinStatus, CreatureStatus, RichStreamMode, InfomonData, AILocalStatus } from '../../shared/types'
 import { gameFamilyFromCode, gameFamilyName, type GameFamily } from '../../shared/types'
-import { sameInjuries, injuriesFromHealth, tendInjuries, withInsideWounds, withBleedingFlag, healInjuries } from '../injuryParse'
+import { sameInjuries, injuriesFromHealth, tendInjuries, withInsideWounds, withBleedingFlag, healInjuries, parseInjury, injuryPartLabel, WOUND_LABEL } from '../injuryParse'
 import { raceFromGame, genderFromGame } from '../injuryDoll/dollParams'
 import { parseLooks, mergeLooks, sameLooks, coerceLooks, parseMoonskinLine, moonskinFromLook, type DollLooks } from '../injuryDoll/dollLooks'
 import { parseHealthLines, parsePerceiveLines, parseTendLine, applyTend, parseFireLine, applyFire, parseHealLine, applyHeal, dropNerveWound, parseDiseaseLine, applyDisease, parsePoisonLine, applyPoison, parseRemoveLine, applyRemove, parseAcidLine, ACID_GRACE_MS, isOwnDisintegration, HEALTH_START_RE, SELF_LOOK_RE, PERCEIVE_SELF_START_RE, type HealthReport } from '../../shared/healthExtract'
@@ -68,12 +68,21 @@ import { loadMutes, saveMutes, compileMutes, applyMutesToSegments, type MuteRule
 import { loadSubstitutes, saveSubstitutes, compileSubstitutes, applySubstitutesToSegments, type SubstituteRule, type CompiledSubstitute } from '../substitutes'
 import { runSlash, slashLineText, simucoinRowText, type SlashContext, type SlashEditorTab } from '../slashCommands'
 import { loadCustomColors, saveCustomColors, contrastBackingFor, colorHex, colorLabel } from '../colors'
-import { loadAIConfig, saveAIConfig, AI_STREAM, streamLabel, modelLabel } from '../aiConfig'
-import { aiChatStream } from '../ai/aiClient'
+import { loadAIConfig, saveAIConfig, AI_STREAM, streamLabel } from '../aiConfig'
+import { aiChatStream, currentAIBackend, AI_TEMP_FACTUAL } from '../ai/aiClient'
+import { catchupTier, catchupSystem, catchupFacts, endAtSentence } from '../ai/catchupPrompt'
+import { registerSageHost, sageAsk, sageClear, setSagePopup, sagePopupIsOpen, sageMode, setSageMode, SAGE_OVERVIEW } from '../sage/sageStore'
+import { findGuideSection } from '../sage/helpGuide'
+import type { SageRules } from '../sage/sageRules'
+import { seenLine, loggedInLine, SAGE_LOG_ROWS, type SageSnapshot } from '../sage/sageContext'
+import { useAIEnabled } from '../ai/useAIEnabled'
+import { loadWorldData } from './panels/MapPanel'
+import { loadLichKnowledge } from '../lichKnowledgeLoad'
+import { planStages, stagedBodyBudget, splitIntoParts, notesSystem, looksTruncated, fitNotes, promptCharBudget, NOTE_TOKENS } from '../ai/stagedSummary'
 import AIConsentModal from './AIConsentModal'
 import SlashPalette, { type SlashPaletteHandle } from './SlashPalette'
-import { loadAnalyticsEnabled, recordFire } from '../automationStats'
-import { loadTriggers, saveTriggers, type TriggerRule } from '../triggers'
+import { loadAnalyticsEnabled, recordFire, loadStats } from '../automationStats'
+import { loadTriggers, saveTriggers, type TriggerRule, type ActionType } from '../triggers'
 import { useTriggerEngine, playWavFile, vitalPercent, secondsLeft, type TriggerGameState } from '../hooks/useTriggerEngine'
 import { loadAliases, loadMacros, saveAliases, saveMacros, resolveAlias, resolveMacro, matchKeyCombo, getMacroToken, newMacro, parseCursorMarker, splitTypedCommands, type AliasRule, type MacroRule } from '../macros'
 import { IS_MAC, loadAdvanced, saveAdvanced, coerceLichInstall, resolveLichInstall, type LichInstall, CHARACTER_LICH_CHANGED_EVENT, CHARACTER_LICH_CHANGED_KEY } from '../lichSettings'
@@ -91,8 +100,9 @@ import WindowLayer from './WindowLayer'
 import ExperienceLayer from './ExperienceLayer'
 import ExperienceShelf from './ExperienceShelf'
 import { SORT_MODES, type SortMode } from '../expParse'
-import { resolvePlace, type PlaceKey } from './experiences/tableauPlaces'
-import { EXPERIENCES, experienceById, experienceAvailable, defaultHiddenMap, optionShown, loadExperiences, saveExperiences, deriveSpellState, parseGroupLines, type GroupState, parseMoonLine, mergeMoonReport, parseTimeLine, SUN_RISE_RE, SUN_SET_RE, WEATHER_GLANCE_RE, type ExperienceInstance, type SceneCast, type SceneSpeechItem, type SceneMoveItem, type MoonsState, type WeatherInfo, type CalendarInfo, type SpellState, type SceneMoment, type SpellPulse, emptySpellPulse, recordSpellPulse, SPELL_ENDED_TTL_MS, type FaceTurn, type InjurySource } from '../experiences'
+import { resolvePlace, PLACES, type PlaceKey } from './experiences/tableauPlaces'
+import { rosterEngaged, creatureStateWords } from './experiences/TableauExperience'
+import { EXPERIENCES, moonRemainingMinutes, liveSpellEffects, spellRemainingLabel, experienceById, experienceAvailable, defaultHiddenMap, optionShown, loadExperiences, saveExperiences, deriveSpellState, parseGroupLines, type GroupState, parseMoonLine, mergeMoonReport, parseTimeLine, SUN_RISE_RE, SUN_SET_RE, WEATHER_GLANCE_RE, type ExperienceInstance, type SceneCast, type SceneSpeechItem, type SceneMoveItem, type MoonsState, type WeatherInfo, type CalendarInfo, type SpellState, type SceneMoment, type SpellPulse, emptySpellPulse, recordSpellPulse, SPELL_ENDED_TTL_MS, type FaceTurn, type InjurySource } from '../experiences'
 import { parseCombatPosition, parseCombatBalance, parseCombatRange, parseAssessLine, RANGE_ORDER, parseFaceReply, mayBeEngagementLine, parseEngagementLine, applyEngagement, stepOutRange, balanceFromAssessStatus, mayBeStrikeLine, parseStrikeLine, type CombatRange, type AssessEntity, type Engagement, type EngagementEvent, type StrikeEvent } from '../../shared/combatExtract'
 import { guildToFocusOption } from '../focusTemplates'
 import { daMapsObserveCommand, daMapsObserveLine } from './panels/damaps/daMapsData'
@@ -129,7 +139,7 @@ import { THEMES, applyTheme, applyCustomTheme, registerThemeAppliedHook } from '
 import { exportCharacterProfile, scheduleProfileSave, scheduleProfileSaveIfIdle, scheduleSharedProfileSave, rememberCharacterTheme, rememberedCharacterTheme } from '../profile'
 import { scopedKey, GLOBAL_RULES_SCOPE, asGlobalRules } from '../characterScope'
 import { loadCommandHistory, saveCommandHistory, COMMAND_HISTORY_MAX } from '../commandHistory'
-import { loadCommandQueueSettings, saveCommandQueueSettings, shouldHold, nextRelease, queuedText, queueFullText, ESC_Q_MS, type HeldCommand } from '../commandQueue'
+import { loadCommandQueueSettings, saveCommandQueueSettings, shouldWatch, watchSent, notePrompt as noteWatchPrompt, noteRefusal, refusalSeconds, canHold, heldLines, nextRelease, queuedText, queueFullText, gaveUpText, ESC_Q_MS, MAX_TRIES, type HeldCommand, type SentWatch } from '../commandQueue'
 import { loadCommandHistorySettings, saveCommandHistorySettings, shouldRememberCommand } from '../commandHistorySettings'
 import { loadCharacterNoticesEnabled, saveCharacterNoticesEnabled } from '../characterNotices'
 import { useSessions, makeCharacterId } from '../SessionsContext'
@@ -145,7 +155,7 @@ import { MAX_FEED_CAPACITY } from '../overviewLayout'
 import {
   useOverviewOptions, getOverviewOptions, setOverviewOptions,
   useOverviewTarget, setOverviewTarget, claimOverviewTyping, typeIntoOverviewBar,
-  getViewMode, setViewMode, getDigests, digestFlags, type OverviewOptions,
+  getViewMode, setViewMode, getDigests, digestFlags, getOverviewTarget, type OverviewOptions,
 } from '../overviewStore'
 import { ATTENTION_DEFS } from '../attention'
 import OverviewCard from './overview/OverviewCard'
@@ -263,34 +273,6 @@ const CATCHUP_SKIP_STREAMS = new Set([
   'exp', 'inv', 'spells', 'activespells', 'percwindow', 'moonwindow', 'lichscripts', 'debug', 'raw',
 ])
 
-// ── Time-scoped review tiers (Sekmeht) ────────────────────────────────────────
-// "Clearly a 30 minute review is different than a 2 hour, 6 hour, 1 day, or
-// multiple days." As the window grows the ask shifts from NARRATIVE ("what did I
-// miss") to REPORT (totals, trends, milestones), and the answer earns more room.
-// Picked by window length alone — no hidden state (§10.3: never a black box).
-// `maxChars` = how much of the FULL deduped log body to feed the model (chars ≈
-// tokens/4). Grows with the window because bigger reviews want more source AND the
-// answer earns more room. All well within the model context; cost is BYOK. When
-// the deduped body exceeds this, the most-recent fits and the extracted TALLIES
-// still cover the whole window (main trims; header says so).
-interface CatchupTier { id: string; guidance: string; maxTokens: number; maxChars: number }
-const CATCHUP_TIERS: Array<{ maxMinutes: number; tier: CatchupTier }> = [
-  { maxMinutes: 45, tier: { id: 'recent', maxTokens: 500, maxChars: 45_000, guidance:
-    'This was a SHORT time away, so keep it close to what just happened, roughly in order. Quote or closely paraphrase anything that was said to you. It is fine to mention individual moments here rather than totals.' } },
-  { maxMinutes: 180, tier: { id: 'session', maxTokens: 700, maxChars: 90_000, guidance:
-    'This is about one play session. Give them a short, friendly recap — the conversations you had and how they went, what you fought or worked on, and anything worth knowing — starting to sum up repetitive activity instead of listing every instance.' } },
-  { maxMinutes: 720, tier: { id: 'extended', maxTokens: 900, maxChars: 140_000, guidance:
-    'This was a LONG session — a script likely ran on its own for much of it. Focus on the outcomes (what you gained, what you killed, anything that went wrong) and the few genuinely notable moments, and glide past routine repetition rather than narrating it.' } },
-  { maxMinutes: 2160, tier: { id: 'day', maxTokens: 1000, maxChars: 170_000, guidance:
-    "This covers about a day. Give them the shape of the day — the progress you made, any setbacks or deaths, money in and out, who you talked to — leaning on the outcomes and only calling out individual moments when they matter." } },
-  { maxMinutes: 20160, tier: { id: 'period', maxTokens: 1200, maxChars: 200_000, guidance:
-    'This spans several days, so talk in trends rather than moment-to-moment: how you progressed overall, what you spent your time on, who you saw most, and how things changed — naming a specific day only for a real standout.' } },
-  { maxMinutes: Infinity, tier: { id: 'historical', maxTokens: 1500, maxChars: 240_000, guidance:
-    'This is a long-term look back (weeks to a year). Give them a warm retrospective — the milestones, how you progressed, money over time, the people who kept turning up, and how your activity shifted — rather than a play-by-play.' } },
-]
-function catchupTier(minutes: number): CatchupTier {
-  return (CATCHUP_TIERS.find(t => minutes <= t.maxMinutes) ?? CATCHUP_TIERS[CATCHUP_TIERS.length - 1]).tier
-}
 
 function fmtDuration(ms: number): string {
   const mins = Math.max(1, Math.round(ms / 60_000))
@@ -336,43 +318,6 @@ function fmtCount(n: number): string {
   return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M'
 }
 
-// Naming the character is the highest-value line in this prompt: without it the
-// model has to GUESS which name in raw game text is the player.
-// `gameName` is the session's game ("DragonRealms" / "GemStone IV"), so a GS4
-// recap isn't told it runs inside a DragonRealms client.
-function catchupSystem(character: string, gameName: string, tier: CatchupTier, windowLabel: string, persona: string): string {
-  const p = persona.trim()
-  // Refer-to-as-"you" mechanic stays regardless of voice; only the TONE swaps.
-  const refer = `Refer to their character as "you" (the player IS ${character}); a script may have kept their character acting while they were away, so "you" covers that too.`
-  const voiceLine = p
-    // A user-chosen persona OVERRIDES the default warmth. It changes only HOW the
-    // recap is spoken — never the facts (the grounding rules below still bind).
-    ? `Deliver the entire recap in the voice, personality, and speaking style of ${p}. Fully commit to that persona — its word choice, cadence, and attitude — and let it colour every sentence. This affects only HOW you speak, never WHAT is true: keep every statement grounded in the log. ${refer}`
-    : `Write straight to them, in a warm and natural voice, like a helpful companion — not a status report. ${refer}`
-  return [
-    // VOICE (Sekmeht): sound like the player's in-client companion catching them
-    // up — warm, natural, flowing — NOT a report generator emitting disjointed
-    // "The character was primarily stationary" lines. A user persona (Settings →
-    // AI → Response voice) swaps that tone while keeping the facts intact.
-    `You are ${character}'s personal assistant inside their ${gameName} game client. ${character} stepped away and just came back, and you're filling them in on what they missed over ${windowLabel}.`,
-    voiceLine,
-    'The text below is their game log. Lines tagged like [thoughts] are side channels; untagged lines are the main game window. "You"/"your" inside the log refer to them.',
-    '',
-    tier.guidance,
-    '',
-    // Weave these in where the log supports them — NOT as a checklist (that's what
-    // produced the disjointed output). Absent categories are simply left out.
-    'Lead with whatever genuinely matters most or is most interesting, and let it read as a few smooth paragraphs — no headings, no bullet list, one topic flowing into the next. Where the log supports it, naturally work in:',
-    '- any deaths or close calls, and what threatened you',
-    '- fights — what was attacking you, and any wounds taken',
-    '- skills or ranks you gained',
-    '- who spoke to you and how those conversations went',
-    '- crafting or work orders finished, and money earned, spent, or banked',
-    '',
-    'Ground every statement in the log — never invent a detail. Skip anything the log gives you no evidence for rather than pointing out that it did not happen (do NOT end with a list of things that did not occur). If it was genuinely a quiet stretch, just say so warmly in a sentence.',
-    'Plain conversational prose only — no headers, no bullet points, no markdown.',
-  ].join('\n')
-}
 
 let fireLogId = 0
 
@@ -483,6 +428,16 @@ const EXPERIENCE_TAB_DEFS = EXPERIENCES.map(e => ({ id: e.id, label: e.label, op
 // Per family, still module-level (pitfall #82c): GS4 drops DR's Moons and
 // Spell Monitor from the + menu's [e] section.
 const EXPERIENCE_TAB_DEFS_GS4 = EXPERIENCE_TAB_DEFS.filter(d => experienceAvailable(experienceById(d.id)!, 'GS4'))
+// …and without the AI ones (Sage), for when "Enable AI features" is off. Four
+// fixed lists, so the + menu's prop keeps one identity per state.
+const noAI = (d: { id: string }) => !experienceById(d.id)?.needsAI
+const EXPERIENCE_TAB_DEFS_NOAI = EXPERIENCE_TAB_DEFS.filter(noAI)
+const EXPERIENCE_TAB_DEFS_GS4_NOAI = EXPERIENCE_TAB_DEFS_GS4.filter(noAI)
+function experienceTabDefs(family: GameFamily | undefined, aiOn: boolean) {
+  return family === 'GS4'
+    ? (aiOn ? EXPERIENCE_TAB_DEFS_GS4 : EXPERIENCE_TAB_DEFS_GS4_NOAI)
+    : (aiOn ? EXPERIENCE_TAB_DEFS : EXPERIENCE_TAB_DEFS_NOAI)
+}
 
 const NEVER_DISCOVER = new Set([
   'main', 'raw',
@@ -859,7 +814,7 @@ export default function GameWindow({
   // per-session state from app chrome; it is the reverse and perfectly legal.
   // They gate the card menu's window-move entries exactly as they gate the tab's.
   const { updateStatus, updateCharacterName, setActive, sessions: allSessions } = useSessions()
-  const { isPrimary } = useRoster()
+  const { isPrimary, roster } = useRoster()
   // The NAME, not the profile key: this must equal the id SessionsContext and
   // main mint (makeCharacterId(account, character, game)), or updateStatus,
   // setActive and every tab/card action miss this session. The game is already
@@ -887,20 +842,93 @@ export default function GameWindow({
   // Key presence is fetched once from main (safeStorage) into a ref so the sync
   // /ai status executor can report it. The consent modal state gates the first
   // Catch Me Up run; aiCatchupInFlight prevents a second concurrent summary.
-  const aiKeyPresentRef = useRef(false)
   const aiCatchupInFlight = useRef(false)
   const aiCancelRef = useRef<null | (() => void)>(null)
-  const [aiConsent, setAiConsent] = useState<null | { onAccept: () => void }>(null)
-  // Fetch key presence on mount AND whenever Settings changes the key (same-doc
-  // CustomEvent — the key lives in main's safeStorage, never localStorage, so a
-  // `storage` event can't carry it). Keeps /ai status honest without a remount.
-  useEffect(() => {
-    let cancelled = false
-    const refresh = () => window.api.aiKeyStatus().then(s => { if (!cancelled) aiKeyPresentRef.current = s.text }).catch(() => {})
-    refresh()
-    document.addEventListener('lichborne:ai-key-changed', refresh)
-    return () => { cancelled = true; document.removeEventListener('lichborne:ai-key-changed', refresh) }
-  }, [])
+  // `title` / `body` / `onDecline` are Sage's (v2.0.0); Catch Me Up leaves them
+  // out and gets its own wording.
+  const [aiConsent, setAiConsent] = useState<null | { onAccept: () => void; onDecline?: () => void; title?: string; body?: string }>(null)
+  // (Whether a Claude key is saved is tracked once per window in ai/aiClient.ts
+  // since v2.0.0, refreshed on `lichborne:ai-key-changed`; currentAIBackend()
+  // reads it.)
+  // A run in flight stops when this window's copy of the character goes away
+  // (tab closed, moved to another window). A staged LOCAL summary is a chain
+  // of calls driven from here: left alone it would keep the graphics card busy
+  // for minutes, writing to a line nobody can see.
+  useEffect(() => () => { aiCancelRef.current?.() }, [])
+
+  // ── Sage's host (v2.0.0, sage/sageStore.ts) ───────────────────────────────
+  // The store owns the conversation; this is its one link back to the session:
+  // who the character is, the Claude disclosure, and asking for a save. It is
+  // registered ONCE per profile and reads the live values through a ref,
+  // because unregistering stops a running answer (a reconnect-in-place or a
+  // re-render must not do that).
+  const sageHostRef = useRef({ character: session.character, account: session.account, game: session.game, useLich: session.useLich, gameName: gameFamilyName(gameFamily) })
+  sageHostRef.current = { character: session.character, account: session.account, game: session.game, useLich: session.useLich, gameName: gameFamilyName(gameFamily) }
+  useEffect(() => registerSageHost(profile, {
+    get character() { return sageHostRef.current.character },
+    get gameName() { return sageHostRef.current.gameName },
+    get account() { return sageHostRef.current.account },
+    // For the Overview's Sage (sageStore): which card this is, whether Sage
+    // answers about it (DragonRealms only for now), and whether its tab shows.
+    characterId,
+    dr: gameFamily === 'DR',
+    active: () => isActiveRef.current,
+    requestConsent: (onAccept, onDecline) => setAiConsent({
+      title: 'Sage — send your question to Anthropic?',
+      body: 'Sage asks Claude to answer your question. It sends the question, the parts of Lichborne\'s guide that match it, and, when your question needs them, your character\'s current state and lines from your game log.',
+      onAccept: () => { onAccept(); scheduleSharedProfileSave() },
+      onDecline,
+    }),
+    // Chat history is bookkeeping, not a setting: the lazy save (B550).
+    onSaved: () => { const h = sageHostRef.current; scheduleProfileSaveIfIdle(h.account, profile, h.game, h.useLich) },
+    typeCommand: text => sageTypeRef.current(text),
+    // Only ever a Lichborne command that opens or shows something
+    // (sageActions.commandKind): the result prints in the game window like a
+    // typed slash command's.
+    runCommand: line => sageRunRef.current(line),
+    rules: () => sageRulesRef.current(),
+    snapshot: question => sageSnapshotRef.current(question),
+    usesLich: () => sageHostRef.current.useLich,
+    world: () => sageWorldRef.current(),
+    knowledge: () => sageKnowledgeRef.current(),
+    infomon: () => sageInfomonRef.current(),
+    // The session log's tallies, through the same main-side reader Catch Me
+    // Up uses. No log text is asked for (a body budget of 0): Sage gets the
+    // counts only. Read only when a question about the log is asked.
+    logDigest: async minutes => {
+      if (!loadSessionLogSettings().enabled) return { digest: null, off: true }
+      const now = Date.now()
+      const digest = await window.api.sessionLogCatchupDigest(`sage-${now}`, profile, now - minutes * 60_000, now, 0, [sageHostRef.current.account])
+      return { digest }
+    },
+    // The session log's lines for the last few minutes, for a question about
+    // what is happening. The log holds every logged window and reaches past
+    // what is still on screen. Left out: Lichborne's own notices, and the
+    // windows that are a table and not events (the Catch Me Up skip list).
+    logLines: async minutes => {
+      // A log that isn't keeping the game text or your commands can't say
+      // what you are doing: the screen is used then.
+      const cap = loadSessionLogSettings()
+      if (!cap.enabled || !cap.captureMain || !cap.captureCommands) return null
+      const now = Date.now()
+      // Filtered in main, before its row cap (sessionLog.ts readRecent).
+      const rows = await window.api.sessionLogReadWindow(profile, now - minutes * 60_000, now, SAGE_LOG_ROWS, ['sys', AI_STREAM, ...CATCHUP_SKIP_STREAMS])
+      if (!rows.length) return null
+      return { lines: rows.map(r => r.stream === 'main' || r.stream === 'cmd' ? r.text : `[${r.stream}] ${r.text}`), at: rows.map(r => r.ts) }
+    },
+  }), [profile])
+  // Assigned further down, once the state it reads exists. Called only when a
+  // question is asked: nothing is gathered while Sage is idle.
+  const sageSnapshotRef = useRef<(question: string) => SageSnapshot | null>(() => null)
+  const sageRunRef = useRef<(line: string) => void>(() => {})
+  const sageRulesRef = useRef<() => SageRules | null>(() => null)
+  const sageTypeRef = useRef<(text: string) => void>(() => {})
+  const sageWorldRef = useRef<() => ReturnType<typeof loadWorldData>>(() => Promise.resolve(null))
+  const sageKnowledgeRef = useRef<() => ReturnType<typeof loadLichKnowledge>>(() => Promise.resolve(null))
+  // One read of Lich's DRInfomon memory (main/lichbridge/infomon.ts), kept for a
+  // few seconds so a follow-up question doesn't ask Lich again.
+  const sageInfomonRef = useRef<() => Promise<InfomonData | null>>(() => Promise.resolve(null))
+  const sageInfomonCacheRef = useRef<{ sessionId: string; at: number; data: InfomonData } | null>(null)
 
   const [roomState, setRoomState] = useState<RoomState>({ title: '', desc: '', objects: [], players: [], creatures: [], extra: [], exits: [] })
   // The town this character is in, for the Tableau's scenery (v0.20.3). Kept
@@ -1197,9 +1225,14 @@ export default function GameWindow({
   const healthPct = vitals.health && vitals.health.max > 0 ? Math.round((vitals.health.current / vitals.health.max) * 100) : null
   const [vitalLabels, setVitalLabels] = useState<Record<string, string>>({})
   const [rtExpires, setRtExpires]   = useState(0)
-  // F147: lines typed during roundtime, waiting to be sent (commandQueue.ts).
-  // The ref is the queue; `held` mirrors its text for the command bar's chip.
+  // F147: typed commands the game refused for roundtime, waiting to be sent
+  // again (commandQueue.ts). The ref is the queue; `held` mirrors its text for
+  // the command bar's chip. `watchesRef` is what was just sent and hasn't been
+  // answered yet; `typedLineRef` numbers typed lines (the queue's size counts
+  // lines, so every command of one line shares a slot).
   const heldRef = useRef<HeldCommand[]>([])
+  const watchesRef = useRef<SentWatch[]>([])
+  const typedLineRef = useRef(0)
   const [held, setHeld] = useState<string[]>([])
   const heldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const heldPromptSeqRef = useRef(0)
@@ -1471,6 +1504,12 @@ export default function GameWindow({
   // unknown id (kept on disk for a future build, never deleted), so counting
   // it would hold scene work on for a window nobody can see or close (B346).
   const expAnyOpen = experiences.some(i => i.open && !!experienceById(i.id)) || expTabIds.size > 0
+  // Sage (v2.0.0): its floating window is open (the app-bar button's lit state),
+  // and whether it is on screen anywhere (a docked tab counts) for /sage ask.
+  const expSceneOpen = experiences.some(i => i.open && i.id !== 'sage' && !!experienceById(i.id)) || [...expTabIds].some(id => id !== 'sage')
+  const aiOn = useAIEnabled()
+  const sageWindowOpen = experiences.some(i => i.open && i.id === 'sage')
+  const sageDocked = expTabIds.has('sage')
   // §35: the typed cast from main's SceneParser (scene-cast events) — the
   // Experiences' "who is here" source of truth (replaces any renderer-side
   // text re-parsing). Replay-snapshotted in main, so a window handoff or
@@ -1828,6 +1867,11 @@ export default function GameWindow({
   const [highlightPrefill,      setHighlightPrefill]      = useState<HighlightRule | undefined>(undefined)
   const [highlightTestText,     setHighlightTestText]     = useState<string | undefined>(undefined)
   const [triggerPrefillPattern, setTriggerPrefillPattern] = useState<string | undefined>(undefined)
+  // The action a prefilled new trigger starts with (`/trigger new … action=webhook`).
+  const [triggerPrefillAction, setTriggerPrefillAction] = useState<ActionType | undefined>(undefined)
+  // The slash context is built above where openTriggerEditor is defined, so it
+  // reaches it through this (the sendCommandRef shape).
+  const openTriggerEditorRef = useRef<(pattern: string, action?: ActionType) => void>(() => {})
   const [mutePrefill,           setMutePrefill]           = useState<MuteRule | undefined>(undefined)
   const [substitutePrefill,     setSubstitutePrefill]     = useState<SubstituteRule | undefined>(undefined)
   // v0.8.2: open EXISTING trigger by id (drives the Fires-log → GOTO button).
@@ -2932,6 +2976,15 @@ export default function GameWindow({
         case 'toggle-panels':      setShowPanelManager(v => !v); break
         case 'toggle-maps':        setShowMapOverlay(v => !v); break
         case 'toggle-experiences': setShowExpShelf(v => !v); break
+        // Sage's popup, attached to its app-bar button (the Experience is a
+        // separate thing you place yourself, from the shelf or a + menu).
+        // With AI off there is no Sage; the Tools menu can still be clicked,
+        // so say why nothing opened.
+        case 'toggle-sage':
+          if (gameFamily !== 'DR') showToast({ key: 'sage-dr', message: 'Sage is for DragonRealms characters for now.' })
+          else if (aiOn) setSagePopup('toggle')
+          else showToast({ key: 'sage-off', message: 'Sage is an AI feature, and AI is off. Turn it on in Settings → AI, or type /ai on.' })
+          break
         case 'toggle-contacts':
           if (showContacts) requestDialogClose('contacts')
           else { setOpenContactId(null); setShowContacts(true) }
@@ -3561,7 +3614,9 @@ export default function GameWindow({
   // same way an open Experience does — which is exactly why it defaults OFF and
   // its `/view set speech=on` hint says what it costs (it applies to every open
   // character at once, not just this one).
-  const sceneNeeded = expAnyOpen || (overviewOpen && overviewOptions.watchSpeech)
+  // Sage reads no scene events, so Sage alone must not turn the per-line scene
+  // work on (§35.6: that work is off until something that uses it is open).
+  const sceneNeeded = expSceneOpen || (overviewOpen && overviewOptions.watchSpeech)
   useEffect(() => {
     window.api.sceneActiveToggle(session.sessionId, sceneNeeded)
   }, [sceneNeeded, session.sessionId])
@@ -3720,6 +3775,8 @@ export default function GameWindow({
               // queue, so its echo can't land ahead of this turn's lines.
               heldPromptSeqRef.current++
               if (heldRef.current.length > 0) scheduleHeldRef.current(0)
+              // The reply to the oldest watched command is over (B698).
+              if (!batch.replay && watchesRef.current.length > 0) noteWatchPrompt(watchesRef.current, Date.now())
             }
             // A Genie map walk reads the game's reply to each step (genieWalk.ts).
             if (stream === 'main' && !prompt && !batch.replay && drMapsRef.current && walkerRef.current?.active) walkerRef.current.onLine(lineText)
@@ -4153,6 +4210,18 @@ export default function GameWindow({
                 if (d) batchRoomDesc = d
               }
               if (!isExpReadout(segments) && !suppressSync) newMain.push(mkLine())
+              // B698: "...wait N seconds." as the first reply to a typed command
+              // means the game refused it for roundtime, so it is held and sent
+              // again when the roundtime ends. The note goes right under the
+              // refusal. Read before mutes, so muting the refusal changes nothing.
+              if (!batch.replay && watchesRef.current.length > 0 && lineText.startsWith('...wait')) {
+                const secs = refusalSeconds(lineText)
+                const note = secs === null ? null : holdRefusedRef.current(secs)
+                if (note) {
+                  newMain.push({ id: lineId++, segments: [{ text: '— ' + note, preset: 'internal-system' }], timestamp: Date.now() })
+                  logRecords.push({ ts: Date.now(), stream: 'sys', text: note })
+                }
+              }
               // Weather & Moons: DR announces sunrise/sunset as ambient main
               // prose (pattern set mirrored verbatim from moonwatch.lic's own
               // detection). Cheap substring pre-gate before the regexes
@@ -5754,7 +5823,9 @@ export default function GameWindow({
     }
   }
 
-  function sendCommandSequence(commands: string[], delayMs: number) {
+  // `watchLine` (a typed line's number, 0 = don't) marks each command to be
+  // watched for a roundtime refusal (B698); macros and triggers never pass it.
+  function sendCommandSequence(commands: string[], delayMs: number, watchLine = 0, tries = 0) {
     const echoCmd = (cmd: string) => {
       setLines(prev => appendEcho(prev, cmd))
       // A typed command is a break: the next prompt shows even if identical to the
@@ -5764,6 +5835,7 @@ export default function GameWindow({
       noteSentRef.current(cmd)
       window.api.sendCommand(sessionIdRef.current,cmd)
       logToSession([{ ts: Date.now(), stream: 'cmd', text: `>${cmd}` }])
+      if (watchLine > 0 && shouldWatch(cmd, true)) watchSent(watchesRef.current, cmd, Date.now(), watchLine, tries)
     }
     if (delayMs > 0) {
       commands.forEach((cmd, i) => {
@@ -5932,8 +6004,15 @@ export default function GameWindow({
     // to forget). Read fresh so a mid-session model change is reflected. The same
     // fresh read carries the user's optional response VOICE/persona into the prompt.
     const aiCfg = loadAIConfig()
-    const modelName = modelLabel(aiCfg.textModel)
+    // v2.0.0: the backend is read ONCE per run. Every prompt below is sized for
+    // it, so it must not change under a run that is already going.
+    const backend = currentAIBackend()
+    const local = backend.provider === 'ollama'
+    const modelName = backend.label
     const persona = aiCfg.persona ?? ''
+    const gameName = gameFamilyName(gameFamily)
+    const finalSystem = catchupSystem(session.character, gameName, tier, label, persona)
+    const notesSystemChars = notesSystem(session.character, gameName, 12, 12).length
     // Surface the chosen VOICE in the header too (only when set), same as the
     // model — so it's visible what personality shaped the recap.
     const voiceTag = persona.trim() ? ` · voice: ${persona.trim()}` : ''
@@ -5951,14 +6030,53 @@ export default function GameWindow({
     // exist in a RENDERED surface (watched — gated on the zone's *Added flag)
     // AND be that surface's active tab (activeIds). Decided once per run, as
     // before, so the streaming updates follow the same target.
-    const toStream = watchedStreamsRef.current.has(AI_STREAM) && activeIdsRef.current.has(AI_STREAM)
+    //
+    // v2.0.0, one exception: a local run takes minutes, long enough to CLOSE
+    // the lbAI tab while it writes. The rest would then go to a stream nobody
+    // shows, so updateLive moves the run to the game window when the tab is
+    // gone (a tab merely put behind another one keeps it: that is ordinary
+    // stream behaviour).
+    let toStream = watchedStreamsRef.current.has(AI_STREAM) && activeIdsRef.current.has(AI_STREAM)
     const appendLine = (line: TextLine) => {
       if (toStream) setStreamLines(prev => ({ ...prev, [AI_STREAM]: [...(prev[AI_STREAM] ?? []), line].slice(-MAX_STREAM_LINES) }))
       else setLines(prev => appendTrimmed(prev, [line]))
     }
+    // The live line is kept LAST (Sekmeht, v2.0.0). A run on a local model
+    // takes a minute or more, and game or Lich text that arrived meanwhile
+    // used to land under the line, so the finished recap had a stray
+    // "Copying updated lich files…" inside its block. Each update now puts the
+    // line back at the end, with the time of the move so the window stays in
+    // time order; text that arrived during the run ends up above the recap.
+    // A line that scrolled out of a full buffer during a flood is added again
+    // instead of being lost.
+    const placeLast = (list: TextLine[], id: number, segs: TextSegment[], now: number): { rest: TextLine[]; line: TextLine } => {
+      const last = list[list.length - 1]
+      if (last && last.id === id) return { rest: list.slice(0, -1), line: { ...last, segments: segs } }
+      const i = list.findIndex(ln => ln.id === id)
+      return i === -1
+        ? { rest: list, line: { id, segments: segs, timestamp: now } }
+        : { rest: [...list.slice(0, i), ...list.slice(i + 1)], line: { ...list[i], segments: segs, timestamp: now } }
+    }
     const updateLive = (id: number, segs: TextSegment[]) => {
-      if (toStream) setStreamLines(prev => ({ ...prev, [AI_STREAM]: (prev[AI_STREAM] ?? []).map(ln => ln.id === id ? { ...ln, segments: segs } : ln) }))
-      else setLines(prev => prev.map(ln => ln.id === id ? { ...ln, segments: segs } : ln))
+      const now = Date.now()   // outside the updaters: StrictMode runs them twice
+      if (toStream && !watchedStreamsRef.current.has(AI_STREAM)) {
+        // The lbAI tab was closed mid-run: drop the half-written copy from the
+        // stream (it would show stale if the tab came back) and carry on in
+        // the game window, where placeLast adds the line again.
+        toStream = false
+        setStreamLines(prev => ({ ...prev, [AI_STREAM]: (prev[AI_STREAM] ?? []).filter(ln => ln.id !== id) }))
+      }
+      if (toStream) {
+        setStreamLines(prev => {
+          const { rest, line } = placeLast(prev[AI_STREAM] ?? [], id, segs, now)
+          return { ...prev, [AI_STREAM]: [...rest, line].slice(-MAX_STREAM_LINES) }
+        })
+      } else {
+        setLines(prev => {
+          const { rest, line } = placeLast(prev, id, segs, now)
+          return appendTrimmed(rest, [line])
+        })
+      }
     }
 
     const liveId = lineId++
@@ -5967,9 +6085,27 @@ export default function GameWindow({
     const status = (text: string) => updateLive(liveId, [
       { text: `— Catch Me Up · ${label}\n${text}\n`, preset: 'internal-system' },
     ])
+    // A pretend ">" under the finished recap (Sekmeht), so the window reads as
+    // ready for the next command again. The game's own next prompt usually
+    // never shows there: the recap is added outside the prompt bookkeeping, so
+    // a ">" identical to the one above it is collapsed as a repeat. Added only
+    // in the main window. Always called right after the final updateLive, which
+    // has just put the recap last, so the two updaters run back to back and the
+    // check inside is only a guard. It is flagged `prompt` like a real one: a
+    // typed command joins it (">look"), and the game's next identical prompt
+    // is folded into it instead of doubling.
+    const endPrompt = () => {
+      if (toStream) return
+      const id = lineId++   // outside the updater: StrictMode runs updaters twice
+      setLines(prev => prev[prev.length - 1]?.id === liveId
+        ? appendTrimmed(prev, [{ id, segments: [{ text: '>' }], timestamp: Date.now(), prompt: true }])
+        : prev)
+      lastMainLineRef.current = { text: '>', isPrompt: true }
+    }
     const nothing = () => {
       aiCatchupInFlight.current = false
       updateLive(liveId, [{ text: `— Catch Me Up · ${label}\nNothing happened.\n`, preset: 'internal-system' }])
+      endPrompt()
     }
 
     // ── SCREEN path: the pre-v0.17.1 behaviour. Used when session logging is off
@@ -5990,7 +6126,7 @@ export default function GameWindow({
       }
       const clipped = start > 0 ? `, recent ${fmtCount(rendered.length - start)}` : ''
       const windowSpan = fmtWindow(from, now)
-      startSummary(rendered.slice(start).join('\n'),
+      startSummary([], rendered.slice(start),
         `— Catch Me Up · ${windowSpan} · ${fmtCount(rows.length)} lines${clipped} · ${why} · via ${modelName}${voiceTag}`)
     }
 
@@ -6022,10 +6158,19 @@ export default function GameWindow({
         aiCatchupInFlight.current = false
         aiCancelRef.current = null
         updateLive(liveId, [{ text: `— Catch Me Up · ${label}\n(stopped)\n`, preset: 'internal-system' }])
+        endPrompt()
       }
       // The log is filed by profile key (DESIGN §56.7.3), the same key the
       // append above writes under, never the bare name.
-      window.api.sessionLogCatchupDigest(requestId, profile, from, now, tier.maxChars, [session.account])
+      // A local model reads far less per call than a cloud one: ask main for
+      // only as much log as the staged summary can read (stagedSummary.ts).
+      const bodyBudget = local
+        ? Math.min(tier.maxChars, stagedBodyBudget({
+            numCtx: backend.numCtx ?? 8192, answerTokens: tier.maxTokens,
+            finalSystemChars: finalSystem.length, notesSystemChars, factsChars: 1500,
+          }))
+        : tier.maxChars
+      window.api.sessionLogCatchupDigest(requestId, profile, from, now, bodyBudget, [session.account])
         .then(d => {
           if (buildCancelled) return
           offProgress()
@@ -6041,7 +6186,8 @@ export default function GameWindow({
           const caveats: string[] = []
           if (d.coveredFrom && d.coveredFrom > from + 60_000) caveats.push(`log from ${fmtClock(d.coveredFrom)}`)
           if (d.truncated) caveats.push('recent portion')
-          if (heavy) caveats.push('use sparingly')
+          // "Use sparingly" is about the cost on a Claude key; a local run is free.
+          if (heavy && !local) caveats.push('use sparingly')
           const cav = caveats.length ? ` · ${caveats.join(' · ')}` : ''
           const header = `— Catch Me Up · ${windowSpan} · ${metrics}${cav} · via ${modelName}${voiceTag}`
 
@@ -6052,36 +6198,9 @@ export default function GameWindow({
           // combat, etc., so we do NOT re-dump verbatim conversations here (that
           // was redundant and ate the budget). Main already trimmed the body to
           // tier.maxChars, so no second truncation is needed.
-          const facts: string[] = ['=== KEY FACTS (exact totals for the whole period — anchor your summary on these) ===']
-          if (d.deaths.length) facts.push(`Deaths: ${d.deaths.length}`)
-          if (d.exp.length) {
-            const top = d.exp.filter(e => e.ranks > 0).slice(0, 30)
-            if (top.length) facts.push(`Skill ranks gained: ${top.map(e => `${e.skill} +${e.ranks}`).join(', ')}`)
-          }
-          if (d.combat.totalHits > 0) {
-            facts.push(`Damage taken: ${d.combat.totalHits} hits${d.combat.worst ? `, worst a ${d.combat.worst}` : ''}`
-              + (d.combat.attackers.length ? `; by: ${d.combat.attackers.map(a => `${a.name} (${a.hits})`).join(', ')}` : '')
-              + (d.combat.byPart.length ? `; parts: ${d.combat.byPart.map(p => `${p.part} (${p.hits})`).join(', ')}` : ''))
-          }
-          if (d.workorders > 0) facts.push(`Work orders completed: ${d.workorders}`
-            + (d.workorderPay.length ? `, earning ${d.workorderPay.map(p => `${p.total.toLocaleString()} ${p.currency}`).join(' + ')}` : ''))
-          if (d.banking.length) facts.push(`Bank: ${d.banking.map(b => {
-            // netCopper uses Lich's verified denomination ratios (plat=10k copper).
-            const net = b.netCopper === 0 ? 'no change'
-              : `${b.netCopper > 0 ? '+' : '−'}${Math.abs(b.netCopper).toLocaleString()} copper`
-            return `${b.town} ${b.first} → ${b.last} (${net})`
-          }).join('; ')}`)
-          // Names only, most-talkative first (main sorts by count) — a bare count
-          // here just tempts the model into robotic "you exchanged 12 lines with X".
-          if (d.threads.length) facts.push(`People who spoke near you (most talkative first): ${d.threads.map(t => t.who).join(', ')}`)
+          const facts = catchupFacts(d)
 
-          const buffer = [
-            ...(facts.length > 1 ? facts : []),
-            '',
-            '=== FULL ACTIVITY LOG for the period (analyse everything below) ===',
-            ...d.body,
-          ].join('\n')
-          startSummary(buffer, header)
+          startSummary(facts.length > 1 ? facts : [], d.body, header)
         })
         .catch(err => {
           if (buildCancelled) return
@@ -6096,17 +6215,85 @@ export default function GameWindow({
     // which follows the game-text color rather than the dim system grey (it's content
     // you read, not a notice). Trailing newline separates it from the next paragraph
     // WITHOUT a spacer row (which would take its own [HH:MM] when timestamps are on).
-    function startSummary(buffer: string, header: string) {
-    const live = (body: string, bodyPreset: string) => updateLive(liveId, [
-      { text: header + '\n', preset: 'internal-system' },
-      { text: body, preset: bodyPreset },
+    //
+    // v2.0.0: `facts` (the exact tallies) and `body` (the log lines) arrive apart,
+    // because a LOCAL model may need the body read in parts (stagedSummary.ts):
+    // notes on each part, then the recap from the tallies plus those notes. A
+    // Claude run, or a body that fits one local call, is the single call it
+    // always was.
+    function startSummary(facts: string[], body: string[], header: string) {
+    const LOG_HEAD = '=== FULL ACTIVITY LOG for the period (analyse everything below) ==='
+    const whole = () => [...facts, '', LOG_HEAD, ...body].join('\n')
+    let head = header
+    const live = (text: string, bodyPreset: string) => updateLive(liveId, [
+      { text: head + '\n', preset: 'internal-system' },
+      { text, preset: bodyPreset },
     ])
-    const settle = (body: string, preset: string) => {
+    const settle = (text: string, preset: string) => {
       aiCatchupInFlight.current = false
       aiCancelRef.current = null
-      live(body + '\n', preset)
+      live(text + '\n', preset)
+      endPrompt()
     }
+    const fail = (msg: string) => {
+      // A failure is a NOTICE, not content — keep it on the dim system preset.
+      settle(`✕ Catch Me Up failed: ${msg}`, 'internal-system')
+      logToSession([{ ts: Date.now(), stream: 'sys', text: `Catch Me Up failed: ${msg}` }])
+    }
+    const waiting = (s: AILocalStatus, then: string) =>
+      live(s === 'queued' ? '— waiting for another AI request to finish…' : s === 'loading' ? '— loading the model…' : then, 'internal-system')
 
+    if (!local) { finalCall(whole()); return }
+
+    const plan = planStages({
+      bodyChars: body.reduce((n, l) => n + l.length + 1, 0),
+      factsChars: facts.join('\n').length + LOG_HEAD.length + 8,
+      numCtx: backend.numCtx ?? 8192, answerTokens: tier.maxTokens,
+      finalSystemChars: finalSystem.length, notesSystemChars,
+    })
+    if (plan.single) { finalCall(whole()); return }
+
+    // ── Staged: notes on each part, in order, then the recap from them. ──
+    const { parts, dropped } = splitIntoParts(body, plan.partChars, plan.maxParts)
+    // main may already have said "recent portion" (its own trim): say it once.
+    head = `${header} · read in ${parts.length} part${parts.length === 1 ? '' : 's'}${dropped > 0 && !header.includes('recent portion') ? ' · recent portion' : ''}`
+    const notes: string[] = []
+    const readPart = (i: number) => {
+      if (i >= parts.length) {
+        const lead = [
+          ...facts, '',
+          `=== NOTES on the period, in time order (the full log, condensed in ${parts.length} parts) ===`,
+        ].join('\n')
+        // Whatever the model wrote for notes, the final prompt must fit: a
+        // prompt over the context loses its start, system prompt included.
+        const room = promptCharBudget(backend.numCtx ?? 8192, tier.maxTokens, finalSystem.length) - lead.length - 1
+        finalCall([lead, ...fitNotes(notes, Math.max(0, room))].join('\n'))
+        return
+      }
+      const step = `— reading part ${i + 1} of ${parts.length}…`
+      live(step, 'internal-system')
+      let acc = ''
+      let handle: { abort: () => void }
+      try {
+        handle = aiChatStream(
+          { system: notesSystem(session.character, gameName, i + 1, parts.length), messages: [{ role: 'user', content: parts[i] }], maxTokens: NOTE_TOKENS, temperature: AI_TEMP_FACTUAL, backend },
+          {
+            onDelta: d => { acc += d },
+            onStatus: st => waiting(st, step),
+            onDone: () => { notes.push(`[part ${i + 1}]\n${acc.trim() || '- quiet stretch'}`); readPart(i + 1) },
+            onError: fail,
+          },
+        )
+      } catch (e) {
+        fail(e instanceof Error ? e.message : String(e))
+        return
+      }
+      aiCancelRef.current = () => { handle.abort(); settle('(stopped)', 'internal-system') }
+    }
+    readPart(0)
+
+    // The call that writes the recap itself, streamed onto the live line.
+    function finalCall(buffer: string) {
     let acc = ''
     let handle: { abort: () => void }
     // One attempt at the streaming call. `tries === 0` is the first pass; on an
@@ -6118,9 +6305,11 @@ export default function GameWindow({
       acc = ''
       try {
         handle = aiChatStream(
-          { system: catchupSystem(session.character, gameFamilyName(gameFamily), tier, label, persona), messages: [{ role: 'user', content: buffer }], maxTokens: tier.maxTokens },
+          // No temperature: the recap keeps the model's own (aiClient AI_TEMP_FACTUAL says why).
+          { system: finalSystem, messages: [{ role: 'user', content: buffer }], maxTokens: tier.maxTokens, backend },
           {
             onDelta: d => { acc += d; live(acc, 'ai') },
+            onStatus: st => { if (!acc) waiting(st, '— writing the recap…') },
             onDone: usage => {
               if (!acc.trim()) {
                 // Empty response. Auto-retry once (onDone can't fire after /ai
@@ -6134,15 +6323,20 @@ export default function GameWindow({
                 logToSession([{ ts: Date.now(), stream: 'sys', text: `Catch Me Up: empty response${tok} (via ${modelName})` }])
                 return
               }
-              const final = acc.trim()
+              // A local model that was sent more than its context holds reads
+              // only the end, and says nothing (Knowledge.md "Ollama"). The
+              // budget above should prevent it; say so if it happened anyway.
+              const cut = local && usage && looksTruncated(buffer.length + finalSystem.length, usage.inputTokens, backend.numCtx)
+                ? '\n(The model could only read part of this text. A bigger context size in Settings → AI would let it read more.)' : ''
+              // Stopped at the length cap: end at the last whole sentence and
+              // say so, rather than leave "that was a bit of a" hanging.
+              const capped = !!usage?.stoppedAtLimit
+              const final = (capped ? endAtSentence(acc.trim()) : acc.trim())
+                + (capped ? '\n(The recap reached its length limit, so it ends here.)' : '') + cut
               settle(final, 'ai')
-              logToSession([header, ...final.split('\n')].map(t => ({ ts: Date.now(), stream: 'sys', text: t })))
+              logToSession([head, ...final.split('\n')].map(t => ({ ts: Date.now(), stream: 'sys', text: t })))
             },
-            onError: msg => {
-              // A failure is a NOTICE, not content — keep it on the dim system preset.
-              settle(`✕ Catch Me Up failed: ${msg}`, 'internal-system')
-              logToSession([{ ts: Date.now(), stream: 'sys', text: `Catch Me Up failed: ${msg}` }])
-            },
+            onError: fail,
           },
         )
       } catch (e) {
@@ -6160,6 +6354,208 @@ export default function GameWindow({
       }
     }
     attempt(0)
+    }
+    }
+  }
+
+  // Sage's view of the character (v2.0.0, sage/sageContext.ts). A closure over
+  // this render's state, re-assigned every render (one assignment), and run
+  // only when a question is asked. Everything in it is already on screen
+  // somewhere; the recent text comes through collectHistory(), so AI output
+  // and state-table streams are left out exactly as they are for Catch Me Up.
+  // The map data, for questions about places. DragonRealms only (mapFamily.ts):
+  // there is no such data for GemStone IV. Read from this session's own Lich
+  // install, like every map view.
+  sageWorldRef.current = () => drMaps ? loadWorldData(lichPath, gameFamily) : Promise.resolve(null)
+  // What dr-scripts' data files know beyond places (remedies, recipes, script
+  // settings…): the same install, the same DragonRealms-only rule, read only
+  // when a question needs it (lichKnowledgeLoad.ts).
+  sageKnowledgeRef.current = () => drMaps ? loadLichKnowledge(lichPath) : Promise.resolve(null)
+  sageInfomonRef.current = async () => {
+    // Lich's DRInfomon is DragonRealms, and only there when the character came
+    // in through Lich and is still connected. Otherwise nothing is sent.
+    if (!session.useLich || gameFamily !== 'DR' || dropped) return null
+    const sid = sessionIdRef.current
+    const hit = sageInfomonCacheRef.current
+    if (hit && hit.sessionId === sid && Date.now() - hit.at < 8000) return hit.data
+    const data = await window.api.lichInfomon(sid)
+    if (data) sageInfomonCacheRef.current = { sessionId: sid, at: Date.now(), data }
+    return data
+  }
+  // The rules exactly as the engines run them: this character's first, then
+  // the All Characters ones (the same order every engine input is merged in).
+  sageRulesRef.current = () => {
+    const stats = analyticsEnabledRef.current ? loadStats(profile).rules : null
+    return {
+      highlights: [...highlights, ...globalHighlights],
+      triggers: [...triggers, ...globalTriggers],
+      macros: [...macros, ...globalMacros],
+      aliases: [...aliases, ...globalAliases],
+      mutes: [...mutes, ...globalMutes],
+      substitutes: [...substitutes, ...globalSubs],
+      globalIds: new Set([...globalHighlights, ...globalTriggers, ...globalMacros, ...globalAliases, ...globalMutes, ...globalSubs].map(r => r.id)),
+      groups: groups.map(g => ({ id: g.id, name: g.name, on: !!activeGroupStates[g.id] })),
+      mode: modes.find(m => m.id === activeModeId)?.name ?? null,
+      fires: stats ? Object.fromEntries(Object.entries(stats).map(([id, s]) => [id, { fires: s.fires, lastFiredAt: s.lastFiredAt }])) : null,
+    }
+  }
+  sageSnapshotRef.current = (question: string) => {
+    const now = Date.now()
+    const ctx = triggerCtxRef.current
+    const flat = (segs: TextSegment[]) => segs.map(s => s.text).join('').replace(/\s+/g, ' ').trim()
+    // Every wounded or scarred part, from the same view the Injuries panel and
+    // the doll read (injuryView). Empty means unhurt, and the pack says so.
+    const injuryParts = Object.entries(injuryView).flatMap(([id, part]) => {
+      const { wound, scar } = parseInjury(part.name)
+      if (!wound && !scar) return []
+      return [{
+        part: id === 'nsys' ? 'nerves' : injuryPartLabel(id, gameFamily).toLowerCase(),
+        wound: wound ? (WOUND_LABEL[wound] || 'a').toLowerCase() : '',
+        scar: scar ? `${(WOUND_LABEL[scar] || 'a').toLowerCase()} scar` : '',
+        bleeding: !!part.tend,
+      }]
+    })
+    const health = healthReport ? {
+      minutesAgo: Math.max(0, Math.round((now - healthReport.at) / 60_000)),
+      lines: [
+        ...healthReport.wounds.map(w => `${w.part}: ${w.internal ? 'inside' : 'outside'} ${w.scar ? 'scar' : 'wound'}, level ${w.severity} of 8`),
+        ...healthReport.bleeders.filter(b => b.bleeding).map(b => `${b.part}: bleeding (${b.rate})${b.tended ? ', tended' : ''}`),
+        ...(healthReport.lodged ?? []).map(l => `${l.item} lodged in the ${l.part}`),
+        ...(healthReport.burning ?? []).map(part => `${part}: on fire`),
+        ...(healthReport.poisoned ? ['poisoned'] : []),
+        ...(healthReport.diseased ? ['diseased'] : []),
+        ...(healthReport.infected ? ['wounds infected'] : []),
+      ],
+    } : null
+    // The moons, when moonwatch is feeding them: which are up and for how long.
+    const moonWords = moonsState
+      ? (['katamba', 'yavash', 'xibar'] as const).flatMap(name => {
+          const m = moonsState[name]
+          if (!m) return []
+          const left = Math.max(0, Math.round(moonRemainingMinutes(m, moonsState.reportedAt, now)))
+          return [`${name[0].toUpperCase()}${name.slice(1)} is ${m.up ? `up, sets in about ${left} min` : `down, rises in about ${left} min`}`]
+        }).join('; ')
+      : ''
+    const st = overviewStatsRef.current
+    const gains = Object.entries(st.ranksBySkill).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+    const sessionWords = st.startedAt ? [
+      `connected for ${Math.max(1, Math.round(((st.stoppedAt || now) - st.startedAt) / 60_000))} min`,
+      gains.length ? `ranks gained: ${gains.slice(0, 12).map(([k, n]) => `${k} +${n}`).join(', ')}` : 'no ranks gained yet',
+      `deaths: ${st.deaths}`,
+      `rooms visited: ${st.roomsVisited}`,
+    ].join('; ') : ''
+    const invLines = streamLines.inv
+    const sky = [
+      moonWords ? `moons: ${moonWords}` : '',
+      weather ? `weather: ${weather.indoor ? 'indoors, the sky is not visible' : weather.text}` : '',
+      calendar ? [calendar.timeOfDay, calendar.season, calendar.monthName, calendar.year ? `year ${calendar.year}` : ''].filter(Boolean).join(', ') : '',
+    ].filter(Boolean).join('; ')
+    const cb = experienceCombat
+    // The creatures in the fight, as the game itself reports them: its ASSESS
+    // (who faces whom, at what range; kept for 30 s, the Tableau's own limit)
+    // and its per-creature status list. Combat narration names no creature, so
+    // these two are the only honest "who is on me".
+    const bare = (n: string) => n.replace(/^(?:an?|the|some)\s+/i, '')
+    const assessFresh = cb.assess.length > 0 && now - cb.assessAt < 30_000 ? cb.assess : []
+    const you = assessFresh.find(e => e.self)
+    // Two drakes are both "lava drake": the game's own targeting number tells
+    // them apart, for the player and for the model (measured: without it a
+    // 12B model put the far one at melee).
+    const numbered = (name: string, n: number | null) => `${bare(name)}${n !== null ? ` #${n}` : ''}`
+    const assessWords = assessFresh.filter(e => !e.self).slice(0, 10).map(e =>
+      `${numbered(e.name, e.number)}${e.pc ? ' (a player)' : ''} is ${e.relation} ${e.target ?? 'someone'} at ${e.range === 'pole' ? 'pole weapon' : e.range} range${e.status ? `, ${e.status}` : ''}`)
+    const rosterWords = creatureRoster && creatureRoster.length ? creatureRoster.slice(0, 14).map(c => {
+      const state = c.flags.includes('dead') ? 'dead' : [rosterEngaged(c.flags) ? 'engaged with you' : 'not engaged with you', ...creatureStateWords(c.flags)].join(', ')
+      return `${c.name ? bare(c.name) : 'a creature'} (${state})`
+    }) : []
+    const closing = cb.engagements.slice(0, 6).map(e => e.by === 'you' ? `you closed on ${bare(e.name)} to ${e.range === 'pole' ? 'pole weapon' : e.range} range` : `${bare(e.name)} closed on you to ${e.range === 'pole' ? 'pole weapon' : e.range} range`)
+    const combat = [
+      cb.position !== null && cb.position !== undefined ? `position ${cb.position} on a scale of -9 (opponent far ahead) to +9 (you far ahead)` : '',
+      cb.balance !== null && cb.balance !== undefined ? `balance ${cb.balance} of 11` : '',
+      cb.range ? `nearest threat at ${cb.range} range` : '',
+      you?.target ? `you are ${you.relation} ${numbered(you.target, you.targetNumber)}` : '',
+      assessWords.length ? `from the last ASSESS, one creature each: ${assessWords.join('; ')}` : '',
+      rosterWords.length ? `creatures here by the game's own status list: ${rosterWords.join('; ')}` : '',
+      closing.length ? `range changes seen: ${closing.join('; ')}` : '',
+    ].filter(Boolean).join('. ')
+    // The effect that runs out first: one that is fading already, else the
+    // soonest timer. Compared here, not by the model.
+    const effects = liveSpellEffects(spellsState, now)
+    const endingFirst = effects.find(e => e.kind === 'fading')
+      ?? effects.filter(e => e.kind === 'timed' && e.expiresAt !== null).sort((a, b) => a.expiresAt! - b.expiresAt!)[0]
+    // How this character is connected, and who else is open in Lichborne.
+    const others = roster.filter(r => r.sessionId !== session.sessionId)
+    // Everyone, this character included, said whole: a list of only the
+    // OTHERS was read back as the answer to "who is logged in".
+    const loggedIn = loggedInLine({ name: session.character, connected: !dropped }, others.map(r => ({ name: r.character, connected: r.connected })))
+    const connection = [
+      session.attach ? 'attached to a Lich session that was already running (closing Lichborne leaves the character in the game)'
+        : session.useLich ? 'connected through Lich (scripts, the Lich Map and Lich\'s data are available)'
+        : 'connected directly to the game, without Lich (no Lich scripts, and Sage cannot ask Lich anything)',
+      `game instance ${session.game}`,
+      `game stream: ${richStreamSeenRef.current ? 'rich (clickable names)' : 'legacy'}`,
+    ].join('; ') + `. ${loggedIn}`
+    // People from the contact list: anyone in the room, or named in the question.
+    const here = flat(roomState.players).toLowerCase()
+    const asked = question.toLowerCase()
+    const people = contacts
+      .filter(c => c.name && (here.includes(c.name.toLowerCase()) || new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(asked)))
+      .slice(0, 8)
+      .map(c => [
+        c.name,
+        [c.race, c.gender, c.guild && c.guild !== 'Unknown' ? c.guild : '', c.circle ? `circle ${c.circle}` : ''].filter(Boolean).join(' '),
+        c.lastSeen ? seenLine(c.lastSeen, c.lastRoom) : '',
+        c.notes ? `notes: ${c.notes.replace(/\s+/g, ' ')}` : '',
+      ].filter(Boolean).join('; '))
+    return {
+      character: session.character,
+      gameName: gameFamilyName(gameFamily),
+      guild: characterGuild,
+      connected: !dropped,
+      room: {
+        id: roomState.roomId,
+        title: roomState.title,
+        desc: roomState.desc,
+        exits: roomState.exits,
+        players: flat(roomState.players),
+        creatures: flat(roomState.creatures),
+        objects: flat(roomState.objects),
+      },
+      vitals,
+      vitalValues: gameFamily === 'GS4',
+      indicators,
+      stance: ctx.stance,
+      rightHand: ctx.rightHand,
+      leftHand: ctx.leftHand,
+      preparedSpell: ctx.spell,
+      roundtimeSeconds: Math.max(0, Math.ceil((ctx.rtExpires - now) / 1000)),
+      castSeconds: Math.max(0, Math.ceil((ctExpires - now) / 1000)),
+      aimSeconds: Math.max(0, Math.ceil((aimExpires - now) / 1000)),
+      held,
+      town: place ? PLACES[place].name : '',
+      connection,
+      loggedIn,
+      activeSpells: effects.map(e => `${e.name} (${spellRemainingLabel(e, now)})`),
+      spellEndingFirst: endingFirst ? `${endingFirst.name} (${spellRemainingLabel(endingFirst, now)})` : '',
+      injuryParts,
+      health,
+      skills: Object.values(expSkills).map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean),
+      group: groupState ? groupState.members.map(m => `${m.name}${m.leader ? ' (leader)' : ''}: ${m.status}`) : [],
+      sky,
+      combat,
+      scripts: session.useLich ? lichScripts.map(sc => sc.paused ? `${sc.name} (paused)` : sc.name) : null,
+      // No reply and no feed yet: the list is unread, not empty.
+      scriptsKnown: lichLastUpdated > 0,
+      people,
+      about: [characterRace, characterGender].filter(Boolean).join(', '),
+      session: sessionWords,
+      worn: invLines ? invLines.map(l => flat(l.segments)).filter(t => t && !/^your worn items are:?$/i.test(t)) : null,
+      ...(() => {
+        // The lines and when each arrived, in step: Sage says how long ago the
+        // last command went ("what is Sekmeht doing").
+        const rows = collectHistory().slice(-80)
+        return { recent: rows.map(r => r.stream === 'main' ? r.text : `[${r.stream}] ${r.text}`), recentAt: rows.map(r => r.ts) }
+      })(),
     }
   }
 
@@ -6301,6 +6697,8 @@ export default function GameWindow({
         aimAutomations(tab)
         setSlashOpenRule({ tab, id: ruleId })
       },
+      // /trigger new: the editor on an unsaved trigger, its action chosen.
+      newTriggerDraft: (pattern, action) => openTriggerEditorRef.current(pattern, action),
       // ── Phase 3: client control (DESIGN §37.5) ──
       getModes: () => modes.map(m => ({ id: m.id, name: m.name })),
       getActiveModeId: () => activeModeId,
@@ -6364,19 +6762,25 @@ export default function GameWindow({
       // ── AI (BYOK — DESIGN §10). Config is app-wide (loadAIConfig); the key
       // presence comes from the main-fetched ref. aiCatchup gates on enable +
       // one-time consent (opening the disclosure modal), then fires runCatchup. ──
-      getAIState: () => { const c = loadAIConfig(); return { enabled: c.enabled, keyPresent: aiKeyPresentRef.current, model: c.textModel } },
+      getAIState: () => ({ enabled: loadAIConfig().enabled, backend: currentAIBackend() }),
       setAIEnabled: on => { const c = loadAIConfig(); saveAIConfig({ ...c, enabled: on }); scheduleSharedProfileSave() },
       aiCatchup: (minutes) => {
         const c = loadAIConfig()
         if (!c.enabled) return 'disabled'
         // Pre-check the key so we don't open the consent modal for a request that
-        // can't fire (enabled + no key → accept → "No key" error). aiKeyPresentRef
-        // is fresh in this window (mount + lichborne:ai-key-changed); a key set in
+        // can't fire (enabled + no key → accept → "No key" error). The key flag
+        // is fresh in this window (load + lichborne:ai-key-changed); a key set in
         // ANOTHER OS window could read stale here — the accepted cross-window
-        // display-staleness papercut, and catchup would still work if forced.
-        if (!aiKeyPresentRef.current) return 'nokey'
+        // display-staleness papercut.
+        //
+        // v2.0.0: "can it fire" is the BACKEND's question now (an Ollama model
+        // chosen, or a Claude key saved). And the disclosure is about text
+        // leaving the machine, so only the Claude path shows it: on Ollama
+        // nothing leaves this computer.
+        const backend = currentAIBackend()
+        if (!backend.ready) return 'notready'
         const fire = () => runCatchup(minutes)
-        if (!c.consent['catchup']) {
+        if (backend.provider === 'claude' && !c.consent['catchup']) {
           setAiConsent({ onAccept: () => {
             const cur = loadAIConfig()
             saveAIConfig({ ...cur, consent: { ...cur.consent, catchup: true } })
@@ -6409,6 +6813,40 @@ export default function GameWindow({
       // reports its outcome line when it lands (the /simucoin shape).
       wikiName: () => wikiAction.wikiName,
       wikiLookup: words => wikiAction.lookup(words, 'thing'),
+      // Sage (v2.0.0). Asking shows the window first when it isn't on screen,
+      // so the answer has somewhere to appear.
+      // The published guide, in the browser, at the section that fits.
+      openGuide: topic => {
+        const section = findGuideSection(topic)
+        if (!section) return null
+        window.api.openUrl(section.url)
+        return section.title
+      },
+      sageToggle: () => gameFamily !== 'DR' ? 'dr-only' : !loadAIConfig().enabled ? 'off' : setSagePopup('toggle') ? 'opened' : 'closed',
+      sageAsk: question => {
+        if (gameFamily !== 'DR') return 'dr-only'
+        if (!loadAIConfig().enabled) return 'off'
+        // In the Overview the popup shows the Overview's conversation, so the
+        // question goes there: about this character when the Overview's bar is
+        // aimed at it, else routed by its words (sageStore). Aimed at everyone,
+        // every character runs this command: the first one asks, and the rest
+        // find Sage busy with that same question, which is not an error.
+        if (getViewMode() === 'overview') {
+          const one = getOverviewTarget() !== null
+          if (!sageAsk(SAGE_OVERVIEW, question, one ? profile : undefined) && one) return false
+          if (!sagePopupIsOpen()) setSagePopup(true)
+          return true
+        }
+        if (!sageAsk(profile, question)) return false
+        // On screen = the popup is open, the Experience window is open, or its
+        // docked tab is the FRONT tab of its panel. A Sage tab behind another
+        // one would take the answer unseen (an Experience tab has no unread
+        // dot), so otherwise the popup opens.
+        if (!sagePopupIsOpen() && !sageWindowOpen && !(sageDocked && activeIdsRef.current.has('exp:sage'))) setSagePopup(true)
+        return true
+      },
+      sageClear: () => sageClear(getViewMode() === 'overview' ? SAGE_OVERVIEW : profile),
+      sageMode: next => { if (next) setSageMode(next); return sageMode() },
       contactGuildOptions: () => contactGuildOptions(session.game),
       contactFieldOptions: () => contactFieldOptions(session.game),
       contactWiki: names => {
@@ -6563,31 +7001,12 @@ export default function GameWindow({
       if (opts.clearInput) setCommand('')
       return
     }
-    // F147: typed during roundtime, with the queue on → held as ONE entry and
-    // sent through this function when the roundtime ends (commandQueue.ts).
-    // A full queue refuses with a line and leaves the text in the bar.
-    if (opts.typed && !dropped) {
-      const qs = loadCommandQueueSettings()
-      const now = Date.now()
-      if (shouldHold(text, now, triggerCtxRef.current.rtExpires, qs.enabled)) {
-        if (heldRef.current.length >= qs.size) {
-          emitClientLines([queueFullText(qs.size, text)])
-          return
-        }
-        heldRef.current.push({ text, since: now, seq: -1 })
-        syncHeld()
-        scheduleHeld(0)
-        // Show it where you typed it (Sekmeht): the `>command` echo, then which
-        // queue slot it took. The echo isn't logged as a command, because it
-        // hasn't been sent yet; it is logged (and echoed again) when it goes.
-        // The slot line goes to the log as [sys].
-        setLines(prev => appendEcho(prev, text))
-        lastMainLineRef.current = null
-        emitClientLines([queuedText(heldRef.current.length, qs.size)])
-        if (opts.clearInput) setCommand('')
-        return
-      }
-    }
+    // F147 / B698: with the queue on, a typed line is sent as always and each
+    // command it sends is WATCHED: if the game's first reply is "...wait N
+    // seconds.", that command is held and sent again when the roundtime ends
+    // (the refusal hook in the game-event handler). Nothing is held unless the
+    // game refused it, so EXP, LOOK and the like go straight through.
+    const watchLine = opts.typed && !dropped && loadCommandQueueSettings().enabled ? ++typedLineRef.current : 0
     // F59 (v0.15.2): ';' command separator — `n;n;e` is three commands (the
     // Genie model every convert types reflexively). splitTypedCommands
     // returns a LICH line (first non-space char ';') verbatim so `;commands`
@@ -6610,16 +7029,16 @@ export default function GameWindow({
       const resolved = resolveAlias(part, activeAliases, buildMacroVars())
       if (resolved) {
         if (analyticsEnabledRef.current) recordFire(profile, resolved.ruleId)
-        sendCommandSequence(resolved.commands, resolved.delayMs)
+        sendCommandSequence(resolved.commands, resolved.delayMs, watchLine)
         // B302 (Sekmeht, v1.3.2): the original input echoes and logs like every
         // other send (it used to go to the game unseen and unlogged).
         if (resolved.passThrough) {
           const delay = resolved.delayMs > 0 ? resolved.commands.length * resolved.delayMs : 0
           if (delay > 0) {
-            const h = setTimeout(() => sendCommandSequence([part], 0), delay)
+            const h = setTimeout(() => sendCommandSequence([part], 0, watchLine), delay)
             macroTimersRef.current.add(h)
           } else {
-            sendCommandSequence([part], 0)
+            sendCommandSequence([part], 0, watchLine)
           }
         }
       } else {
@@ -6628,6 +7047,7 @@ export default function GameWindow({
         noteSentRef.current(part)
         window.api.sendCommand(sessionIdRef.current, part)
         logToSession([{ ts: Date.now(), stream: 'cmd', text: `>${part}` }])
+        if (watchLine > 0 && shouldWatch(part, true)) watchSent(watchesRef.current, part, Date.now(), watchLine)
       }
     }
     if (opts.clearInput) setCommand('')
@@ -6639,11 +7059,32 @@ export default function GameWindow({
   }
 
   // ── Commands held for roundtime (F147, DESIGN §38.8) ─────────────────────
-  // One queue per character. Release follows commandQueue.ts's nextRelease;
-  // a released line goes back through dispatchUserText (not typed, so it is
-  // never held twice). Emptied by a disconnect, a reconnect-in-place and
-  // unmount, like the trigger queue.
+  // One queue per character, holding commands exactly as they were sent and
+  // refused. Release follows commandQueue.ts's nextRelease; a released command
+  // is sent as it is (no alias or `;` pass: it already went through those) and
+  // watched again. Emptied by a disconnect, a reconnect-in-place and unmount,
+  // like the trigger queue.
   function syncHeld() { setHeld(heldRef.current.map(h => h.text)) }
+  /** The game refused the oldest watched command with "...wait `secs`
+   *  seconds.": hold it. Returns the line to show under the refusal, or null
+   *  when the refusal wasn't ours (a script's). */
+  function holdRefused(secs: number): string | null {
+    const now = Date.now()
+    const w = noteRefusal(watchesRef.current, now)
+    if (!w) return null
+    const size = loadCommandQueueSettings().size
+    if (w.tries + 1 >= MAX_TRIES) return gaveUpText(w.text)
+    // A command going back in after a release had a slot already.
+    if (w.tries === 0 && !canHold(heldRef.current, w.group, size)) return queueFullText(size, w.text)
+    const entry: HeldCommand = { text: w.text, since: now, seq: heldPromptSeqRef.current, group: w.group, tries: w.tries + 1, after: now + secs * 1000 }
+    // One that was already released and refused again goes back to the front,
+    // so held commands keep their order.
+    if (w.tries > 0) heldRef.current.unshift(entry)
+    else heldRef.current.push(entry)
+    syncHeld()
+    scheduleHeld(0)
+    return queuedText(w.text, heldLines(heldRef.current), size)
+  }
   function scheduleHeld(ms: number) {
     if (heldTimerRef.current !== null) clearTimeout(heldTimerRef.current)
     heldTimerRef.current = setTimeout(() => {
@@ -6662,7 +7103,7 @@ export default function GameWindow({
       const head = q.shift()!
       // The next one waits for the prompt answering this one.
       if (q.length > 0) { q[0].since = now; q[0].seq = heldPromptSeqRef.current }
-      dispatchUserTextRef.current(head.text, { pushToHistory: false, clearInput: false })
+      sendCommandSequence([head.text], 0, head.group, head.tries)
     }
     if (q.length !== before) syncHeld()
   }
@@ -6670,20 +7111,22 @@ export default function GameWindow({
   function dropHeld(): number {
     const n = heldRef.current.length
     heldRef.current = []
+    watchesRef.current = []
     if (heldTimerRef.current !== null) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null }
     if (n > 0) setHeld([])
     return n
   }
   function clearHeldByUser() {
     const n = dropHeld()
-    if (n > 0) emitClientLines([`Cleared ${n === 1 ? 'the held command' : `${n} held commands`}; nothing was sent.`])
+    if (n > 0) emitClientLines([`Cleared ${n === 1 ? 'the held command; it' : `${n} held commands; they`} won't be sent.`])
   }
 
   // Latest-closure refs for the once-mounted listeners, effects and timers.
   const scheduleHeldRef = useRef(scheduleHeld)
   const dropHeldRef = useRef(dropHeld)
   const pumpHeldRef = useRef(pumpHeld)
-  useEffect(() => { scheduleHeldRef.current = scheduleHeld; dropHeldRef.current = dropHeld; pumpHeldRef.current = pumpHeld })
+  const holdRefusedRef = useRef(holdRefused)
+  useEffect(() => { scheduleHeldRef.current = scheduleHeld; dropHeldRef.current = dropHeld; pumpHeldRef.current = pumpHeld; holdRefusedRef.current = holdRefused })
 
   // Latest-version mirror of dispatchUserText so the global keydown
   // handler (mounted once with empty deps) can replay history through
@@ -6955,9 +7398,10 @@ export default function GameWindow({
     aimAutomations('highlights')
   }, [])
 
-  const openTriggerEditor = useCallback((pattern: string) => {
+  const openTriggerEditor = useCallback((pattern: string, action?: ActionType) => {
     setHighlightPrefill(undefined)
     setTriggerPrefillPattern(pattern)
+    setTriggerPrefillAction(action)
     setTriggerOpenId(undefined) // v0.8.2: clear stale Fires-GOTO state — otherwise
                                 // the TriggersPanel's openRuleId effect fires after
                                 // the prefillPattern effect and overwrites the new
@@ -6965,6 +7409,7 @@ export default function GameWindow({
     setHighlightOpenFireId(undefined)
     aimAutomations('triggers')
   }, [])
+  openTriggerEditorRef.current = openTriggerEditor
 
   // B381: stable (setters only, [] deps) so they can reach the memoized
   // StreamPanel through sharedFrameProps too — stream panels now offer Mute /
@@ -6997,7 +7442,9 @@ export default function GameWindow({
     onSendCommand: sendCommand,
     autoLinkUrls: settings.autoLinkUrls,
     webLinkSafety: settings.webLinkSafety,
-    mapAnimations: settings.mapAnimations,
+    // Epilepsy safe mode stops the map's room effects too (B702): they were
+    // governed only by their own switch, so with both on they kept pulsing.
+    mapAnimations: settings.mapAnimations && !settings.epilepsySafe,
     compactExp: settings.compactExp,
     debugEvents, onClearDebug: clearDebugEvents,
     rawXmlLines, onClearRawXml: clearRawXmlLines, sessionId: session.sessionId,
@@ -7044,7 +7491,7 @@ export default function GameWindow({
     // §34 dual-hosting: the + menu's [e] section + the tab renderer. Both
     // MUST ride sharedFrameProps (B193) so zone tabs and floating windows
     // behave identically.
-    experienceDefs: gameFamily === 'GS4' ? EXPERIENCE_TAB_DEFS_GS4 : EXPERIENCE_TAB_DEFS,
+    experienceDefs: experienceTabDefs(gameFamily, aiOn),
     renderExperienceTab,
     // F55 follow-up: the tab-hosted ⚙ reads/writes the SAME instance `hidden`
     // map the floating window uses. Plain per-render closures (PanelFrame is
@@ -7385,6 +7832,22 @@ export default function GameWindow({
     })
   }, [focusCommandInput])
 
+  // Sage (v2.0.0): put a whole line in the command bar for the player to read
+  // and send. It REPLACES what is there (the line is a complete command) and
+  // sends nothing. Same tail as directTo above.
+  const typeIntoCommandBar = useCallback((text: string) => {
+    setCommand(text)
+    commandRef.current = text
+    historyIdxRef.current = -1
+    requestAnimationFrame(() => {
+      focusCommandInput()
+      const inp = inputRef.current
+      if (inp && document.activeElement === inp) inp.setSelectionRange(text.length, text.length)
+    })
+  }, [focusCommandInput])
+  sageTypeRef.current = typeIntoCommandBar
+  sageRunRef.current = line => { if (line.startsWith('/') && !line.startsWith('//')) runSlashLine(line) }
+
   // Game links (rich stream, v0.21.0, DESIGN §55.5): the menu for a linked
   // name, the same on every surface. The actions are read from a ref so the
   // context value stays one identity for the session (a changing value would
@@ -7464,6 +7927,11 @@ export default function GameWindow({
     if (!def) return null
     // A DR-only Experience carried onto a GS4 character (Profile Transfer
     // copies open instances and tabs) says so instead of drawing DR data.
+    // An AI Experience (Sage) placed before AI was turned off: say how to get
+    // it back instead of showing it.
+    if (def.needsAI && !aiOn) {
+      return <div className="ui-empty">{def.label} is an AI feature, and AI is off. Turn it on in Settings → AI, or type /ai on.</div>
+    }
     if (!experienceAvailable(def, gameFamily)) {
       return <div className="ui-empty">{def.label} is a DragonRealms Experience; there is nothing for it to show in GemStone IV.</div>
     }
@@ -8216,7 +8684,7 @@ export default function GameWindow({
 
       {showMapOverlay && (
         <MapOverlay onClose={() => setShowMapOverlay(false)}>
-          <MapPanel roomTitle={roomState.title} roomDesc={roomState.desc} roomExits={roomState.exits} roomId={roomState.roomId} lichMapVersion={lichMapVersion} onSendCommand={sendCommand} mapAnimations={settings.mapAnimations} gameFamily={gameFamily} large />
+          <MapPanel roomTitle={roomState.title} roomDesc={roomState.desc} roomExits={roomState.exits} roomId={roomState.roomId} lichMapVersion={lichMapVersion} onSendCommand={sendCommand} mapAnimations={settings.mapAnimations && !settings.epilepsySafe} gameFamily={gameFamily} large />
         </MapOverlay>
       )}
 
@@ -8309,11 +8777,11 @@ export default function GameWindow({
 
       {aiConsent && (
         <AIConsentModal
-          title="Catch Me Up — send recent text to Anthropic?"
-          body="Catch Me Up asks Claude to summarize what happened recently so you can get back up to speed after being away."
+          title={aiConsent.title ?? 'Catch Me Up — send recent text to Anthropic?'}
+          body={aiConsent.body ?? 'Catch Me Up asks Claude to summarize what happened recently so you can get back up to speed after being away.'}
           provider="Anthropic (Claude)"
           onAccept={() => { const a = aiConsent; setAiConsent(null); a.onAccept() }}
-          onDecline={() => setAiConsent(null)}
+          onDecline={() => { const a = aiConsent; setAiConsent(null); a.onDecline?.() }}
         />
       )}
 
@@ -8374,6 +8842,7 @@ export default function GameWindow({
             highlightPrefill={highlightPrefill}
             highlightTestText={highlightTestText}
             triggerPrefillPattern={triggerPrefillPattern}
+            triggerPrefillAction={triggerPrefillAction}
             triggerOpenId={triggerOpenId ?? (slashOpenRule?.tab === 'triggers' ? slashOpenRule.id : undefined)}
             mutePrefill={mutePrefill}
             substitutePrefill={substitutePrefill}

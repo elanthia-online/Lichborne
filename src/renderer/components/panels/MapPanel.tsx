@@ -288,6 +288,27 @@ async function loadAtlas(db: Map<number, LichRoom>, lichPath: string): Promise<A
   return p
 }
 
+/**
+ * The world data for Sage (v2.0.0, sage/sageWorld.ts): Lich's map and the atlas
+ * of what is where. It goes through the SAME shared caches as every map view,
+ * so once a map has been open it costs a few file stats; otherwise this is the
+ * one-time load a map view would do (Lich's map is about 15 MB of JSON, parsed
+ * once per app). Asked for only when a question is about a place. Null when
+ * Lich's map isn't on this computer.
+ */
+export async function loadWorldData(lichPath: string, family: GameFamily | undefined): Promise<{ atlas: Atlas; db: Map<number, LichRoom>; byUid: Map<number, LichRoom> } | null> {
+  if (!lichPath) return null
+  try {
+    const found = await window.api.findLichMapFile(lichPath, family)
+    if (!found || 'missing' in found) return null
+    const bundle = await loadLichBundle(found.jsonPath, false, found.stamp ?? '')
+    const { atlas } = await loadAtlas(bundle.db, lichPath)
+    return { atlas, db: bundle.db, byUid: bundle.byUid }
+  } catch {
+    return null
+  }
+}
+
 // The Genie folder's fingerprint (main's `name:mtime:size` list) at the time
 // its zones were loaded, per folder. A map compares it with the folder's
 // current one when it is shown or the window regains focus, so a folder

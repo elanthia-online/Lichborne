@@ -41,7 +41,7 @@ Welcome! Lichborne is a modern DragonRealms and GemStone IV client for Windows, 
   - [Session logs](#session-logs)
   - [Slash commands](#slash-commands)
   - [Lichborne Experiences](#lichborne-experiences)
-  - [AI: Catch Me Up](#ai-catch-me-up)
+  - [AI: local models, Catch Me Up and Sage](#ai-local-models-catch-me-up-and-sage)
   - [The Lich Dashboard](#the-lich-dashboard)
   - [Coming from another client](#coming-from-another-client)
   - [Transfer a setup between your characters](#transfer-a-setup-between-your-characters)
@@ -73,33 +73,22 @@ A few ideas shape everything:
 
 ## What's New in the Latest Version
 
-**v1.3.3**
+**v2.0.0**
 
-- **Hold commands during roundtime.** Turn on **Settings → Behavior → Hold commands typed during roundtime** (or `/queue on`) and a command you type in roundtime waits and goes when it ends. The game window shows `>command` and "Added to the queue (1 of 1)", and a **Queued** chip on the command bar shows it; **Esc then Q** drops it. Off unless you turn it on. Thanks to Qij.
-- **Saved teams in File → Team Login.** Your teams are listed at the top; one click logs in whoever isn't on yet. After a team logs in, its tabs line up in the team's order, and a team that's all on gets an **Order tabs** button. Thanks to Qij.
-- **Fixes.** The icon bar shows **Stunned** even while you're bleeding (it used to show only Bleeding). A character connected without Lich now notices when the network drops without closing the connection, such as a phone hotspot going away. **Reconnect** works on a character that still looks connected (right-click its tab or Overview card): it logs out and back in, in one step. The "no reply from the game" line now comes after 15 seconds and points you there. Thanks to Qij.
+- **AI on your own computer.** AI can now run on a model installed in [Ollama](https://ollama.com) on your computer (Windows, macOS or Linux): free, and nothing you play is sent anywhere. Pick it in **Settings → AI**. A Claude API key still works if you prefer one. See [Setting AI up](#setting-ai-up).
+- **Sage, a helper you can ask.** Click the chat icon in the app bar (or type `/sage`) and ask in plain words: how something in Lichborne works, what is going on with your character, where the nearest bank is, what's on F5, why a highlight didn't fire. It opens on **Pick a question** (topics, then questions, each read from exactly the data it needs), with **Free chat** one click away. It answers from the guide, your character, Lich, the map data and your own rules, and its answers come with buttons you can act on. For DragonRealms characters for now. See [Sage](#sage).
+- **Sage in the Overview answers about all your characters.** "Is anyone hurt?" or "What is Agan holding?" from one place. See [Sage](#sage).
+- **Sage reads your session log.** "What am I doing?" looks at the last 5 minutes, newest first; "What have I done in the last hour?" shows exact counts (deaths, ranks gained, hits taken, who spoke).
+- **gemma3:4b is the recommended model.** It is what Lichborne is built and tested with, and Settings → AI shows the one command that gets it. See [Setting AI up](#setting-ai-up).
+- **Everything Sage can read is listed** in the [AI data catalog](Lichborne-AI-Datacatalog.md), generated from the code.
+- **Sage builds rules and finds places.** Ask for a trigger that posts to Discord and it picks the Webhook action and opens the editor on it. Ask what to hunt and each hunting ground comes with its own walk command. Ask where something is and the nearest one is named first.
+- **Sage knows what dr-scripts knows.** With Lich's dr-scripts on this computer, Sage looks things up in their data files: what heals your wounds and where the herb is sold, what a recipe takes, what a script setting does, your town's coin and services, what your ranks let you steal or study. See [Sage](#sage).
+- **`/trigger new "text" action=webhook`** opens the trigger editor on a new trigger with any action already chosen. And a value only one option has can be typed alone: `/highlight add "dove" regex`.
+- **Catch Me Up works on a local model.** A long window is read in parts and then written up. See [Catch Me Up](#catch-me-up).
+- **Keep the model loaded** (optional, off by default) makes a local model answer sooner; Sage and Catch Me Up say when a model is loading. See [Setting AI up](#setting-ai-up).
+- **`/guide [topic]`** opens this guide in your browser at the section you name.
 
-**v1.3.2**
-
-- **The game wikis.** Right-click a creature, item, person or word and choose **Look up on the GemStone IV Wiki** (or **on Elanthipedia** for DragonRealms), or type `/wiki` and some words. Contacts have **Race**, **Gender**, **Guild**, **Instance** and **Status** dropdowns that the wiki fills in, and GemStone contacts now have a Profession and a Level.
-- **Contact cards and PROFILE.** A contact's card is easier to read: one line for who they are, then labelled rows. Right-click a player (or use the card) for **Profile**, and the game's reply fills in their spouse and their roleplay and PvP stances. The right-click menu now puts their contact card and Profile first; edit or delete a contact from its card.
-- **A better Find.** On the Graph map, a name found in many towns is one line you can open to pick a town; your map's results come first, typos and plurals are forgiven, and an empty box shows your recent finds.
-- **Teams and tabs.** Choose the order a team logs in: in Team Login, drag an account by its ⠿ handle or use ↑ ↓, and a saved team keeps the order. Character tabs can be dragged into a new order too (or right-click → **Move tab left / right**), and Reconnect Last follows it.
-- **Map.** In the Graph map, a **?** room (one Lich's map doesn't have) now shows its description in the side panel, taken from the map itself. Switching floors on Damiza's maps slides the new floor into view if none of it would be on screen. Both were Damiza's ideas. The maps also keep your room number on every move when the game's room-number setting is off, and the Lich Map's tooltip and "location unknown" text follow your font size.
-- **Injuries Doll.** A Rakash in moonskin is now recognised from the coat in a LOOK at yourself, and drawn in that coat's colours: fur, markings and face masking. The wolf's face is redrawn as a proper werewolf. Every figure got a polish pass: laced boots, thumbs, a belted tunic and eye glints. The wound list no longer leaves an empty row under it: it is one row, growing to two when your wounds need it.
-- **Look and feel.** Labels across the dialogs share one look that reads well on every theme, and the connect and quit dialogs use the standard buttons. The Group and Mode pickers, right-click submenus and the Lich Map search all work from the keyboard. An Experience's ⚙ list opens in full even from a one-row strip. A menu item no longer opens a window hidden behind another one, and symbols like ⚙ ⚠ ♥ stay plain on a Mac.
-- **Fixes.** When Windows briefly refuses to delete a file ("EBADF: bad file descriptor", seen on some PCs), Lichborne now tries again, which fixes **Update maps** failing the first time. Reconnect Last and teams no longer skip a character who shares a name with one on in the other game. The Lich Dashboard won't save a Lich profile with a YAML mistake in it. An alias that also sends your original input shows and logs it. The Overview's idle counts only the game's main-window text, so chat channels don't change it.
-
-**v1.3.1** fixes the Injuries Doll's labels and health bar so they grow with its window, along with the figure.
-
-**v1.3.0**
-
-- **The Injuries Doll.** A new Experience that draws your character as a little pixel figure,
-  front and back, shaped by your race and gender, in your own colours from a `LOOK`. Each wounded body part
-  shows cuts and blood, and healed wounds leave scars. Press **Refresh** (or type `HEALTH`) and it also shows
-  where you're bleeding, bandages, bruising inside, infection and lost limbs. See [Injuries Doll](#injuries-doll).
-- **Security updates.** Lichborne now runs on Electron 45.7.0 with Chrome's latest security fixes, and a
-  Lichborne window can no longer open a pop-up or be pulled away to another page.
+Earlier versions are on the [releases page](https://github.com/elanthia-online/Lichborne/releases).
 
 ## On the Horizon (Roadmap)
 
@@ -108,7 +97,7 @@ Lichborne is actively developed. A few things we're heading toward — direction
 - **Windowed Panels becomes the default.** The floating-window layout is the future; the older docked "Static Panels" mode will eventually retire, with an automatic one-time conversion so no layout is ever lost.
 - **The rich stream everywhere.** v0.21.0 takes DragonRealms' rich stream through Lich 5.23 by default (switch back with **Lich Setup → Game stream → Legacy stream**); direct (no-Lich) connections follow once it has soaked with testers. The extra detail it carries (every name linked to the exact thing it names, the whole inventory tree) is what the next Experiences build on.
 - **More Lichborne Experiences.** The graphical scenes (Living Tableau, Moons, Spell Monitor, Injuries Doll) are the first of a larger set of "graphics for text players".
-- **More AI helpers.** Catch Me Up is the first BYOK ("bring your own key") AI feature. Others are designed and on the way — always optional, always with a working non-AI baseline, and always privacy-first.
+- **A sharper Sage.** Sage will learn to read more: your settings and layout, and your own script setup file (to say why a script isn't running right). More slash commands are coming so more of its answers are one click. GemStone IV support for Sage is planned separately. Always optional, always with a working non-AI baseline, and always privacy-first.
 - **A proper Discord community** for feedback and bug reports (join from **Help → Discord** in the app).
 - **Code signing**, to remove the first-install warnings (Windows SmartScreen now; Apple's paid certificate on a Mac if demand shows).
 
@@ -353,7 +342,7 @@ Either way, **drag a stream tab along its bar to reorder it**, and add streams w
 
 ### Themes & accessibility
 
-Open the **Theme** picker for a gallery of built-in light and dark themes, or craft your own in the **Theme Editor** (every color is adjustable). **Settings** holds font size, line height, and the accessibility options. Font size is this character's game text; **Window zoom** (also Ctrl+= / Ctrl+− / Ctrl+0) scales the whole window, every window, and is remembered when you restart. The accessibility options are high-contrast, color-blind palettes, large print, and an epilepsy-safe mode that calms animations. **Settings → Text styles** gives each kind of game text its own look — a font, size, bold/italic, capitals and a text effect for room names, descriptions, speech, whispers, thoughts, bold text and your own commands (sizes are a percentage of your game font, so they follow it). Room descriptions offer only the calm effects, since a moving effect over whole paragraphs is heavy on your computer, and a row tells you when an effect with its own pale colours would be hard to read on your light theme. Everything you build or pick is yours and travels with [Transfer](#transfer-a-setup-between-your-characters).
+Open the **Theme** picker for a gallery of built-in light and dark themes, or craft your own in the **Theme Editor** (every color is adjustable). **Settings** holds font size, line height, and the accessibility options. Each setting has one short line under it; point at the small **(i)** beside its name (or Tab to it) for the full explanation. Font size is this character's game text; **Window zoom** (also Ctrl+= / Ctrl+− / Ctrl+0) scales the whole window, every window, and is remembered when you restart. The accessibility options are high-contrast, color-blind palettes, large print, and an epilepsy-safe mode that calms animations. **Settings → Text styles** gives each kind of game text its own look — a font, size, bold/italic, capitals and a text effect for room names, descriptions, speech, whispers, thoughts, bold text and your own commands (sizes are a percentage of your game font, so they follow it). Room descriptions offer only the calm effects, since a moving effect over whole paragraphs is heavy on your computer, and a row tells you when an effect with its own pale colours would be hard to read on your light theme. Everything you build or pick is yours and travels with [Transfer](#transfer-a-setup-between-your-characters).
 
 ### Automations: highlights, triggers, macros, aliases
 
@@ -361,6 +350,9 @@ The **Automations** window (the **Automations** button on the app bar) is home b
 
 - **Highlights** — color words, names, or patterns wherever they appear in game text. Match a plain word, a phrase, or a full regex; choose whether it paints just the match or the whole line; give it a text color, background, bold, or a **text effect** — Glow, Shimmer, Rainbow, Pulse, Gold, Gradient, Fire, Frost, and more (animated effects hold still when epilepsy-safe mode is on). Overlapping highlights are resolved automatically (the most specific one wins per color property), so you never manage a priority list. Contact templates support the same effects — on the name, on the **tag**, or each with its own — and the template editor previews them live as you pick.
 - **Triggers** — "when I see X, do Y." The action can send a command, play a sound, echo a note to a stream (which you can colour, bold, give a background or a text effect, just like a highlight), pop up a **Toast** in Lichborne, and more. **Commands wait for your roundtime to clear** before they send, so a trigger's `stand` or `attack` doesn't get thrown away mid-fight — untick **Wait for roundtime** on a command that should go immediately (Lich `;` commands never wait). Hover over any field in the editor to see what it does, and use the **$** button to insert a variable like `$health` or `$rt`. Add **gates** (only while a Group/Mode is active) and a **cooldown** so a trigger can't spam. There's a quick form (`"pattern" do "command"`) for the common case and the full editor for multi-step triggers.
+  - **What a trigger can do (its actions):** **Command** sends a command to the game · **Echo** shows a message in a Lichborne window · **Toast** shows a Lichborne notification · **Notify** pops up a desktop notification, for when Lichborne is in the background · **Sound** plays a sound · **Flash** flashes the taskbar · **Beep** · **Log** adds a line to a text file · **Webhook** posts a message to a web address, such as a Discord channel webhook · **Variable** remembers a value as `$name`. A trigger can have several.
+  - **`/trigger new "tiny white dove" action=webhook`** opens the editor on a new trigger with that action already chosen; fill it in and click Save. Use any action's name.
+  - **Variables** in an action's text are replaced when it fires: `$line` (the line that matched), `$match`, `$1` (a regex group), `$characterName`, `$time`, `$health`, `$rt`, `$room`, `$right`, `$stunned` and the rest of the **$** menu.
 - **Macros** — bind a key (F1–F12, Ctrl/Alt/Shift combos, the numpad) to a command or a whole sequence (with optional delays between steps). Put an **`@`** anywhere in the command to drop your cursor there — perfect for fill-in-the-blank macros like `get @ from my pack`.
 - **Aliases** — typed shortcuts that expand as you send them: `hh` → `health;heal`. Use `$1`, `$2`, `$rest` to pass along whatever you typed after the alias.
 - **Mutes & Substitutes** — two more tabs, covered [just above](#mutes--substitutes).
@@ -427,7 +419,7 @@ Open the **Maps** button for two map views. Both track your current room live an
 - ✦ **Guildmaster / stat-trainer** rooms rise with XP particles
 - 🌀 **Transports** swirl with magical motes
 
-…and more. Arcs between rooms are colored by exit kind (cardinal / climb / door), and floating labels mark landmarks. A **legend (▤)** spells out every color and glyph. The room effects are controlled by the **Map animations** setting, which is off by default; turn it on for a livelier map. Either way, the map follows you instantly as you move, and the ring marking where you are keeps pulsing, on this map and the Lich map alike (**Epilepsy safe mode** stops the pulse).
+…and more. Arcs between rooms are colored by exit kind (cardinal / climb / door), and floating labels mark landmarks. A **legend (▤)** spells out every color and glyph. The room effects are controlled by the **Map animations** setting (Epilepsy safe mode always stops them), which is off by default; turn it on for a livelier map. Either way, the map follows you instantly as you move, and the ring marking where you are keeps pulsing, on this map and the Lich map alike (**Epilepsy safe mode** stops the pulse).
 
 **Getting around:** **left-click** a room to pin its route on the map (study it, no walking); **right-click** to actually walk there. On the Lich Map, and on Graph for a room Lich knows, Lich's `go2` walks you. Otherwise Lichborne walks you itself, one step at a time: the moves echo in your game window, each step waits for the game to show the room before the next goes out, and if a step fails (a shut door, you need to stand) the walk stops and tells you which step and why. A few spots that need a Genie script stop in the room before, with a note on what to do. The line under the map shows where you're headed, with **■** to stop, and taking a step yourself stops it too. Type `#goto bank` (a room's note) or `#goto 302` (its number) in the command bar to walk there on the map you're on. The walk options are in **Settings → Behavior** (**Map walking**): steps ahead, a pause after each room, retry a failed step once, and whether each step shows in the game window. Cross-zone exits are marked **↗**: left-click to peek at the neighbouring zone, right-click to walk through (the map switches only once you've truly arrived, never racing ahead). Hover any room for its id, exits, category, and a preview of the path you'd take.
 
@@ -513,7 +505,7 @@ Type `/` in the command bar and a completion **palette** opens, listing every cl
 
 `/highlight add "goblin" red` · `/mute add "swirling fog"` · `/sub add "a musty odor" "STINK"` · `/contact add "Bob" Friends` · `/alias add "hh" "health;heal"` · `/trigger add "fully rested" do "stand"` · `/mode Hunting` · `/panel open thoughts` · `/theme parchment` · `/log search "wedding"` · `/clear`
 
-Client commands **never reach the game** — a typo gets a hint instead of leaking to DR, and `//` sends a literal `/` line. Type `/help` for a plain-language overview, or `/help highlight` (or any command) for its exact arguments. Rules made this way are identical to editor-made ones. Full list in [Appendix A](#appendix-a--slash-command-reference).
+Client commands **never reach the game** — a typo gets a hint instead of leaking to DR, and `//` sends a literal `/` line. Extras are written `key=value` (`mode=regex`); a value only one option has can be typed alone, so `/highlight add "dove" regex` works too. Type `/help` for a plain-language overview, or `/help highlight` (or any command) for its exact arguments. `/guide maps` opens this guide in your browser at that section. Rules made this way are identical to editor-made ones. Full list in [Appendix A](#appendix-a--slash-command-reference).
 
 ### Lichborne Experiences
 
@@ -526,7 +518,7 @@ Client commands **never reach the game** — a typo gets a hint instead of leaki
 - Each Experience **costs nothing until you open it**, respects your **theme** and **epilepsy-safe** setting, and always treats the game text as the source of truth.
 - Hover an Experience for its own controls: **A− / A+** sizes all its text, and **⚙ "Show in this scene"** ticks exactly which layers you want to see. Your choices are remembered **per character**.
 
-There are four Experiences today, all **[Beta]**. Moons, Spell Monitor and the Injuries Doll read DragonRealms' sky, spells and wounds, so they're offered to DragonRealms characters only:
+There are five Experiences today, all **[Beta]**. Moons, Spell Monitor and the Injuries Doll read DragonRealms' sky, spells and wounds, so they're offered to DragonRealms characters only. The fifth, **Sage**, is the chat helper described under [AI](#ai-local-models-catch-me-up-and-sage); it appears on the shelf only while AI is turned on.
 
 #### Living Tableau
 
@@ -626,31 +618,141 @@ Your character as a little pixel figure, front and back, showing where you're hu
 
 *(Every layer above — bubbles, thoughts, combat rings, weather effects, seasons, and more — is an individual **⚙** toggle, so you can dial each Experience to taste.)*
 
-### AI: Catch Me Up
+### AI: local models, Catch Me Up and Sage
 
-Lichborne can use **Claude** to help you out — entirely on your terms.
+Lichborne has two AI helpers: **Catch Me Up**, which tells you what you missed, and **Sage**, which you can ask questions. Both are optional, and both can run on your own computer.
 
 **The ground rules (they never change):**
 
-- **Off by default, completely optional.** Nothing happens until you turn it on.
-- **Bring your own key.** You plug in *your own* Anthropic API key in **Settings → AI**, stored **encrypted on your machine** (never in your profile files, never sent to any Lichborne server — there isn't one). Pick your model there too — **Haiku 4.5** (fast & cheap, the default), **Sonnet 5**, **Opus 4.8**, or **Fable 5** (premium); higher tiers cost more per request, billed to your key.
-- **Opt-in per feature.** Each AI feature has a one-time disclosure you accept before it can send anything.
-- **AI advises and summarizes — it never plays the game.** It **cannot** send commands to DragonRealms, ever. That's a hard line, which keeps every AI feature inside Simutronics' rules.
-- **Your private info is protected.** Your account **PIN / identification numbers, passwords, and account username** are scrubbed from the text before anything is sent — while your log on disk stays untouched. Full details in **[AINOTICE.md](../AINOTICE.md)** (also linked in Help → About).
+- **Off by default, completely optional.** Nothing happens until you turn on **Enable AI features** in **Settings → AI** (or type `/ai on`).
+- **AI advises and summarizes. It never plays the game.** It **cannot** send a command to the game, ever. A command Sage suggests is typed into your command bar for you to read and send.
+- **Your private info is protected.** Your account **PIN / identification numbers, passwords, and account username** are scrubbed from the text about you before a model sees it, while your log on disk stays untouched. Full details in **[AINOTICE.md](../AINOTICE.md)** (also linked in Help → About). Every piece of data Sage can read, and every question that reads it, is listed in the **[AI data catalog](Lichborne-AI-Datacatalog.md)**.
+- **AI helps; it is never required.** Everything it does has a way to do it without AI.
 
-**The first feature — Catch Me Up.** Wandered off and came back? Type **`/ai catchup`** and it fills you in like a companion sitting in your client.
+#### Setting AI up
 
-- **Ask for any window.** Bare `/ai catchup` covers the **last 30 minutes**; or give it a span — `/ai catchup 27m`, `1.5h`, `2.5h`, `7d`, even `1y` (units: `m` minutes · `h` hours · `d` days · `mo` months · `y` years).
-- **It reads your session log** for that character across the exact window you asked for — so a 2.5-hour catchup really covers 2.5 hours, not just what's still on screen — and pays attention to what you care about coming back: **ranks and skills gained, what was attacking you and any wounds, deaths, who spoke to you and how it went, work orders finished, and money earned or banked.**
-- **It tunes itself to the window** — a quick "what did I miss" for 30 minutes, a proper retrospective for a year — and shows a **"Working on it…"** progress note while it reads long spans, then streams the recap in. It always says honestly what it covered.
-- **Logging off? It still works** — it falls back to summarizing what's on your screen, and tells you it did.
-- **Give it a personality (optional & fun).** Set a **Response voice** in Settings → AI — *a 90s TV news anchor*, *a salty pirate*, *an over-caffeinated bard* — and your recaps get delivered in that voice. It changes only *how* the summary reads, never the facts. Leave it blank for the usual warm, natural style.
-- **It tells you how it was made.** Every recap header is concise — the **start–end time** it covered (e.g. *14:05–16:05 (2h)*), tidy counts, the **model** it used (*via Sonnet 5*), and the **voice** if you set one — never a black box. If the model ever returns a blank response (an occasional hiccup), Catch Me Up quietly retries once on its own.
-- **Give it a home** — send AI output to its own **`lbAI`** stream (add it to any panel or window) so summaries stay out of your game scroll. It's **per-character**, and costs a fraction of a cent per summary on the default model.
+**Settings → AI → AI runs on** has two choices:
 
-**Slash commands:** `/ai` (status) · `/ai on` / `/ai off` · `/ai key` (opens Settings) · `/ai catchup [window]` · `/ai stop` (cancel a running summary).
+- **Ollama on this computer (recommended).** [Ollama](https://ollama.com) is a free program for Windows, macOS and Linux that runs AI models on your own computer. Nothing you play is sent anywhere, and there is nothing to pay.
+  1. Install Ollama from [ollama.com/download](https://ollama.com/download) (the page has it for Windows, macOS and Linux) and run it. On Windows it sits in the system tray, on a Mac in the menu bar; on Linux start it with `ollama serve`, or `sudo systemctl start ollama` when it is set up as a service.
+  2. Get a model: open a terminal and run `ollama pull gemma3:4b` (about 3.3 GB). **gemma3:4b is the model Lichborne recommends and is tested with**; it runs on most graphics cards and on Apple-silicon Macs, and Settings marks it "(recommended)" in the list. Any other chat model you install in Ollama works too.
+  3. In **Settings → AI**, press **Refresh**, pick the model from the list, and press **Test**. It tells you that it works and how fast.
+  - **No Ollama yet?** Nothing breaks and nothing waits. Settings → AI says Ollama wasn't found and shows the download link and the model command, and Sage's footer shows **Set up…**, which opens that page. Until a model is ready, Sage's picked questions still answer from your data.
+  - **Port** is where Ollama answers on this computer: 11434 unless you changed it (Ollama's `OLLAMA_HOST` setting). Lichborne never talks to Ollama on another computer.
+  - **Context size** is how much the model reads at once. 8k is the default; a bigger size reads more but needs more memory.
+  - A model has to load into memory before its first answer, which takes several seconds (longer for a big model). Sage and Catch Me Up say **Loading the model…** while that happens. Answers arrive faster with a recent graphics card or an Apple-silicon Mac. With no graphics card Ollama can use (an Intel Mac, for one), the model runs on the processor: it works, but a long Catch Me Up can take many minutes.
+  - **Keep the model loaded** (off by default). Ollama normally unloads a model after about five idle minutes, so a question now and then waits for the load each time. Turn this on and Lichborne asks Ollama to keep the model for 30 minutes after each use, and loads it when you click into Sage, so answers start sooner. A loaded model holds several GB of memory (graphics memory, where there is a graphics card), so leave it off if you need that memory for something else.
+  - Either way, Lichborne unloads the model it loaded when you turn AI off, choose another model, or close Lichborne.
+  - Lichborne only ever talks to Ollama on this computer. It does not install Ollama or download models for you.
+  - If you sign Ollama in to an ollama.com account it may also list **cloud models** (names ending in `:cloud`). Those run on Ollama's servers, so Lichborne leaves them out and won't use them.
+- **Claude API key (advanced).** Plug in *your own* Anthropic API key, stored **encrypted on your machine** (never in your profile files, never sent to any Lichborne server, because there isn't one). Pick your model there too: **Haiku 4.5** (fast and cheap, the default), **Sonnet 5**, **Opus 4.8**, or **Fable 5**; higher tiers cost more per request, billed to your key. Each feature asks once before it sends anything to Anthropic.
 
-*More AI helpers are designed and on the way — always optional, always with a working non-AI fallback, always privacy-first ([Roadmap](#on-the-horizon-roadmap)).*
+If you already had a Claude key saved, Lichborne keeps using it until you choose otherwise.
+
+#### Catch Me Up
+
+Wandered off and came back? Type **`/ai catchup`** and it fills you in like a companion sitting in your client.
+
+- **Ask for any window.** Bare `/ai catchup` covers the **last 30 minutes**; or give it a span: `/ai catchup 27m`, `1.5h`, `2.5h`, `7d`, even `1y` (units: `m` minutes · `h` hours · `d` days · `mo` months · `y` years).
+- **It reads your session log** for that character across the exact window you asked for, and pays attention to what you care about coming back: **ranks and skills gained, what was attacking you and any wounds, deaths, who spoke to you and how it went, work orders finished, and money earned or banked.**
+- **It tunes itself to the window**: a quick "what did I miss" for 30 minutes, a proper retrospective for a year. It shows a **"Working on it…"** note while it reads, then writes the recap. It always says honestly what it covered.
+- **On a local model, long windows are read in parts.** A model on your computer reads less at once than a cloud one, so Lichborne reads the log a part at a time ("part 3 of 7"), then writes the recap from the exact totals and its notes. A long window takes a few minutes.
+- **Logging off? It still works.** It falls back to summarizing what's on your screen, and tells you it did.
+- **Give it a personality (optional).** Set a **Response voice** in Settings → AI, such as *a 90s TV news anchor* or *a salty pirate*, and your recaps are delivered in that voice. It changes only *how* the summary reads, never the facts.
+- **It tells you how it was made.** Every recap header gives the **start–end time** it covered, tidy counts, the **model** that wrote it, and the **voice** if you set one.
+- **Give it a home.** Add the **`lbAI`** stream to any panel or window and recaps go there while it is showing, so they stay out of your game scroll.
+
+#### Sage
+
+**Sage** is a helper you can ask in plain words. Click the **chat icon** in the app bar, or type `/sage`. It is for DragonRealms characters for now.
+
+Ask it things like:
+
+- *How do I make a highlight?* · *How do I log in my whole team at once?*
+- *What just happened?* · *Am I bleeding?* · *Who is here with me?*
+- *How many ranks do I have in Evasion?* · *How much money is in my banks?* (through Lich)
+- *Where is the nearest bank?* · *Where can I forage for jadice flowers?*
+- *What's on F5?* · *Why didn't my lava drake highlight fire?*
+
+**Two ways to ask.** Sage opens on **Pick a question**: choose a topic, then a question.
+
+| Topic | For example |
+|---|---|
+| My character | *What guild and circle am I?* · *Am I hurt, and where?* · *What heals my wounds, and where do I get it?* · *How much money do I have in the bank?* · *What have I done in the last day?* (exact counts from your session log) |
+| Skills | *Which skills are mind locked?* · *What have I gained this session?* |
+| Hunting | *What should I hunt next?* · *What is in this fight, and what is on me?* |
+| Here and now | *Where am I?* · *What just happened?* · *What am I doing right now?* · *What have I done in the last hour?* · *What trap or lock is this?* · *What is the weather, the time, and which moons are up?* |
+| Find a place | *What does this town have, and what coin does it use?* · *Where is the nearest bank?* · *Where is my guild leader?* · *Where can I sell skins and hides?* (each with a Walk button) |
+| Train and craft | *Where can I practice climbing?* · *Where is the nearest forge?* · *Where is the Engineering Society?* · *What can I steal at my ranks?* · *Which anatomy charts can I study?* |
+| People | *Who here do I know?* · *Who is in my group?* · *Who has been talking near me?* · *How are my other characters doing?* |
+| My setup | *What macros do I have?* · *Which rule groups are on?* · *Which rules fire most, and which never fire?* · *What Lich scripts are running?* · *What settings do my running scripts read?* |
+| Lichborne help | *How do I make a highlight?* · *How do I set up Lich and connect?* · *What slash commands are there?* · *What is new in this version?* |
+
+Each question's button says where its answer is read from (**Lich**, **Game**, **dr-scripts**, **Lich map**, **Lichborne**), and Lichborne reads exactly that when you click. After an answer, **Next** offers questions that follow on. A question that only Lich can answer is greyed out on a character that isn't connected through Lich.
+
+Some answers are already a list when Lichborne reads them: which rule groups are on, the slash commands, the counts from your session log, who has been talking near you. Those are shown exactly as read, at once, and the model isn't asked.
+
+**Free chat** is the other tab: type anything in your own words. Lichborne then works out from your wording what to gather, which usually works and can miss. The answer itself is written by the AI model you run, so free chat is only as good as that model. Lichborne is built and tested with **gemma3:4b**; any model can misread the facts in front of it, and a bigger one can do better (the [Ollama library](https://ollama.com/library) lists what you can run). A note says this the first time you open Free chat. If a typed question gets a poor answer, look for it under **Pick a question**. `/sage mode pick` or `/sage mode chat` sets which one Sage starts in.
+
+**How it answers.** For each question Lichborne gathers the facts itself and hands them to the model: the matching parts of this guide and the slash commands, your character right now, what Lich knows about your character, the map data, your own rules, and your session log. From the log it reads the last 5 minutes for a question about what is happening ("What am I doing?", "What just happened?"), and exact counts for the last hour or day ("What have I done today?"); with session logging off it uses what is on screen. Asking Sage to "catch me up" gives you the Catch Me Up command on buttons, since a recap is that feature's job. Sage only reads what your question needs, and nothing while it sits idle. It first works out what the question is about: one about Lichborne gets the guide, one about your character or what just happened gets the game's own facts, and Lich is asked only when it holds the answer.
+
+Some answers come straight from Lichborne, with no model involved, and are tagged **Answered by Lichborne**. Ask it to make a rule and name every part, with the text to match in quotes, and Lichborne writes the command itself and gives you a button for it. Ask about game lore it doesn't hold, and it says so and offers the wiki.
+
+It does best with plain, direct questions. "Why am I bleeding?", "Which of my weapon skills is lowest?", "What is about to wear off?", "Which drake is on me?" and "What do I know about Qij?" are all things it can answer from what is in front of it. It does not know game lore (what a creature is weak to, what a spell does); for those it points you to the wiki. The model can't look anything up itself, so it can't wander off and make things up about your character.
+
+**Acting on an answer.**
+
+- A command in an answer has a small button. A **play** button runs a Lichborne command that only opens or shows something (the guide, a list of your highlights). A **return-arrow** button types the command into your command bar and stops: you press Enter. Every game command and Lich script is typed, never sent.
+- Under an answer there may be buttons made from the data: **Walk to** a place (types `;go2` and the room), **Guide:** a section (opens it in your browser), **All /highlight commands**, **Open "…" in the editor**, or **Look up … on the wiki**.
+- A command Lichborne doesn't have, one that won't run as written, or a room number Sage was never given, is marked with a warning triangle and gets no button. Every Lichborne command in an answer is run through the real command reader first, so `regex` is shown as `mode=regex`.
+- **Ask it to build a rule.** "Build me a trigger for "the dove" and send it to Discord" gets the **Webhook** action and a button that opens the trigger editor with it chosen; "send "stand" when I see "You fall"" gets the one-line **Command** trigger. Sage knows every trigger action and every `$variable` a trigger, macro or alias can use.
+
+**Checking an answer.** Sage can be wrong. **Sources** under each answer lists what it was given, and clicking a guide or command source opens it. **Show what Sage was given** shows the exact text the model saw.
+
+**Where it lives.** The app-bar icon opens a popup that stays open while you play. Sage is also a [Lichborne Experience](#lichborne-experiences): open it from the Experiences shelf as a floating window, or add it to a panel from the **+** menu. All of them show the same conversation. Each character has its own, kept between sessions (the last 40 messages); **New question** (**New chat** in free chat) starts over and forgets it.
+
+**In the Overview: ask about any of your characters.** In Session view Sage answers about the character whose tab you are on, and each character keeps its own conversation. Open the [Overview](#views-session-and-overview) and the same button opens one conversation about **all** your DragonRealms characters in that window:
+
+- **Name a character** ("What is Agan holding?") and the answer is about that one, read from that character's own data, Lich and map included.
+- **Select a card** and questions that name no one are about that character, the same way the Overview's input bar aims at it. Click empty space to go back to everyone.
+- **Otherwise it is about everyone.** "Is anyone hurt?", "Who is free to act?", "Where is everyone?" are answered from every character's state side by side, and Lichborne works out the comparing itself (who is hurt, who is in roundtime, who is in the same room).
+- A question that only makes sense for one character, like the nearest bank or what to hunt, asks you to name one.
+- In **Pick a question**, choose **Everyone** or a name first, then the question.
+- A button under an answer goes to the character the answer was about: a command to type lands in the Overview's input bar, aimed at that character.
+
+The quiet line under each answer says who it was about. GemStone characters are left out for now.
+
+**The light at the bottom left** shows whether your model is ready: **green** when it is loaded in memory and will answer at once, **yellow** while it is loading, **red** when it is not loaded (your next question loads it first, which takes a little while) or when Ollama is not running. With a Claude key there is nothing to load, so it is green whenever the key is set up. Turn on **Keep the model loaded** in **Settings → AI** if you want it to stay green.
+
+**Finding a place.** Ask where something is ("Where is the Barbarian guild?", "Where can I repair my armor?") and Sage names the nearest one first, by Lich's own routes from the room you are in, then the others. Each room is listed once, with its walk command.
+
+**What to hunt.** Ask "What should I hunt next?" and Sage compares your weapon and defence ranks with the rank range dr-scripts lists for each hunting ground. It names the best fits, says which of your skills each one suits, passes on any note about the place ("Estate Holder Only"), and gives each ground its own walk command (`;go2` to the first room dr-scripts lists for it) with a Walk button for each. "What should I hunt at 400 ranks?" lists the grounds whose range holds that number the same way. "Can I hunt lava drakes?" and "Am I too strong for lava drakes?" are answered the same way. Through Lich it uses your whole skill list; without Lich it uses the skills your Experience window is showing, so type `EXP ALL` first. The ranges are a guide to where your skills still learn, not a promise that a fight is safe.
+
+**What dr-scripts knows.** dr-scripts (the script collection most Lich players use) keeps data files in Lich's `scripts/data` folder, and Sage looks things up in them. The files only have to be on this computer; walk commands and your full skill list still need a character connected through Lich.
+
+- **Your town**: its coin, the money exchange and its fee, and every service with its room.
+- **Healing**: the herb for each wounded or scarred part, and the nearest shop that sells it.
+- **Script settings**: what a dr-scripts setting does when you ask by its name (`safe_room`), or which settings a script reads.
+- **Recipes**: what an item takes to craft, the chapter of the craft book it is in, and where its parts are sold. Ask by the item: "What do I need to make a broadsword?"
+- **Spells and abilities**: guild, skill, mana type, spellbook, and whether it is cyclic or a ritual.
+- **Your ranks against the lists**: what your Thievery lets you steal, which anatomy charts your Scholarship reaches, and what a Moon Mage of your circle can observe.
+- **Immortals**: an Immortal's aspect and the favor altars to it, nearest first.
+- **The box in front of you**: which kind of trap the game just described, and how hard it said the lock is.
+
+These files hold what scripts need, so they don't say everything. A spell's entry has its guild and skill, not what the spell does; Sage says so and offers the wiki. Some entries can be out of date. The files are read each time you ask, so after a dr-scripts update the next answer has the new data, with no restart. An answer that is already a list appears at once: it is shown as read, without asking the model. Under Lichborne help, the picked question about dr-scripts data files lists every file and what is taken from it.
+
+**Good to know.**
+
+- **Enter** asks; **Shift+Enter** starts a new line. The **up arrow** in an empty box brings back your earlier questions.
+- A question you were typing is still there when you close the popup and come back.
+- Scroll up to read and a **Latest** button appears; it reads **New below** when more has been written since.
+- You can ask, close the popup and keep playing. The app-bar icon shows a **ring** while Sage is answering and a **dot** when an answer is waiting.
+- **Ask again** appears under an answer you stopped, or one the guide gave because the model couldn't be reached.
+- Point at an answer to get its **copy** button. Point at its time for the date.
+
+**Without a model.** If AI is on but no model is ready, a picked question shows the data it read, as it is, and free chat answers with the matching parts of this guide. The footer says so and shows **Set up…**, which opens Settings → AI. The light there is green when your model is loaded, yellow while it loads, and red when it isn't loaded or Ollama isn't running. If AI is off, Sage isn't there at all.
+
+**Slash commands:** `/ai` (status) · `/ai on` / `/ai off` · `/ai key` (where to set AI up) · `/ai catchup [window]` · `/ai stop` · `/sage` (open or close) · `/sage ask <question>` · `/sage clear` · `/sage mode pick` / `/sage mode chat`.
 
 ### The Lich Dashboard
 
@@ -721,7 +823,7 @@ The little things your fingers already know:
 
 - **Repeat keys** — `Ctrl+Enter` re-sends your last command, `Alt+Enter` the one before, `NumpadEnter` sends what you've typed (or repeats the last if empty). Rebindable like any macro.
 - **Numpad movement** — set up automatically per character: `Num8/2/4/6` = N/S/W/E, corners are diagonals, `Num5` = out, `Num0` = down, `Num.` = up. Any key you've already bound is left alone.
-- **Hold commands during roundtime** — turn on **Settings → Behavior → Hold commands typed during roundtime** (or `/queue on`) and a command you type while in roundtime waits and goes when the roundtime ends, instead of the game telling you to wait. The game window shows the `>command` and a line saying which queue slot it took (for example "2 of 3"), and a **Queued** chip on the command bar shows what's waiting; **Esc then Q** (or the chip's ✕) drops it. You can let up to five wait. Handy for slipping in a tend or an appraise while a script runs. Thanks to Qij for the idea.
+- **Hold commands during roundtime** — turn on **Settings → Behavior → Hold commands refused during roundtime** (or `/queue on`). When the game answers a command you typed with "...wait 2 seconds.", Lichborne holds that command and sends it again when your roundtime ends. Commands the game takes during roundtime, like `exp` or `look`, go through as usual and are never held. Under the game's "...wait" line you get a line saying what was queued and which slot it took (for example "2 of 3"), and a **Queued** chip on the command bar shows what's waiting; **Esc then Q** (or the chip's ✕) drops it. You can let up to five typed lines wait. Handy for slipping in a tend or an appraise while a script runs. Thanks to Qij for the idea.
 - **Semicolon chaining** — type `n;n;e` on one line like Genie. Anything starting with `;` goes to Lich untouched; `\;` sends a literal semicolon.
 - **History that survives restarts** — ↑/↓ recall per character, ↑ keeps the half-typed line you were on (↓ brings it back), and **Esc** clears the bar.
 - **Just start typing** — printable keys land in the command bar wherever your focus is, so no keystrokes are lost mid-hunt.
@@ -765,6 +867,7 @@ Lich is the **recommended** way to play — it unlocks the map, timers, variable
 | Command history · search · numpad · semicolons | ✅ | ✅ |
 | Living Tableau Experience | ✅ | ✅ (reads game text) |
 | AI — Catch Me Up | ✅ | ✅ (reads your log) |
+| AI — Sage (DragonRealms) | ✅ adds your full skill list, character sheet, banks and `;go2` walks | ✅ the guide, your character as the game window shows it, your rules |
 | Import wizard · Transfer | ✅ | ✅ |
 | Moons Experience | ✅ (with `;moonwatch`) | ❌ waits for the moonwatch feed |
 | Spell Monitor Experience | ✅ | ✅ |
@@ -827,7 +930,7 @@ Type `/` for the live palette; type `/help` in-game for the always-current list,
 
 **Automation**
 - `/highlight add "pattern" <color>` · `/highlight edit "pattern"` · `/highlight list`
-- `/trigger add "pattern" do "command"` (add `rt=now` to send without waiting for roundtime) · `/trigger edit …` · `/trigger list`
+- `/trigger add "pattern" do "command"` (add `rt=now` to send without waiting for roundtime) · `/trigger new "pattern" action=webhook` (opens the editor with any action chosen: command, echo, toast, notify, sound, flash, beep, log, webhook, variable) · `/trigger edit …` · `/trigger list`
 - `/alias add "hh" "health;heal"` · `/alias list`
 - `/mute add "pattern"` · `/sub add "find" "replace"` (with a live before→after preview)
 - `/contact add "Name" <Template>` (also `guild=`, `race=`, `gender=`, `instance=`, `status=`, `notes=`) · `/template add "Name" <color> tag="[T]"`
@@ -840,7 +943,7 @@ Type `/` for the live palette; type `/help` in-game for the always-current list,
 - `/compass` (settings) · `/compass on|off` · `/compass size small|medium|large` · `/compass corner br|bl|tr|tl` · `/compass backing none|subtle|solid` · `/compass dim 25` · `/compass click on|off`
 - `/notices on|off` (toasts when your other characters come in, drop, or reconnect)
 - `/history` (status) · `/history min N` (skip remembering commands shorter than N characters)
-- `/queue` (status) · `/queue on` · `/queue off` · `/queue clear` · `/queue size N` (hold commands typed during roundtime, up to N at once)
+- `/queue` (status) · `/queue on` · `/queue off` · `/queue clear` · `/queue size N` (hold a command the game refuses during roundtime and send it when the roundtime ends, up to N typed lines at once)
 - `/view` (switch Session / Overview) · `/view status` · `/view sort` · `/view set` · `/view stream` (see [Views](#views-session-and-overview))
 - `/lich install` (which Lich install this character uses, and where that choice comes from)
 - `/richstream` (which game stream you're getting) · `/richstream auto|on|off|default` (from your next connect)
@@ -848,7 +951,11 @@ Type `/` for the live palette; type `/help` in-game for the always-current list,
 - `/colors` (shows every named color) · `/colors add "Buff drop" #ff9040` · `/colors rename "Buff drop" "Buffs"` · `/colors remove "Buffs"` · `/colors manage` (opens the Colors tab)
 
 **AI**
-- `/ai` (status) · `/ai on|off` · `/ai key` (points to Settings) · `/ai catchup [30m|2h|7d|1y]` · `/ai stop`
+- `/ai` (status) · `/ai on|off` · `/ai key` (where to set AI up) · `/ai catchup [30m|2h|7d|1y]` · `/ai stop`
+- `/sage` (open or close Sage) · `/sage ask <question>` · `/sage clear` · `/sage mode pick|chat`
+
+**Help**
+- `/help` · `/help <command>` · `/guide` (opens this guide in your browser) · `/guide <topic>` (opens it at that section, such as `/guide maps`)
 
 **Account**
 - `/simucoin` (balance + whether free coins are waiting) · `/simucoin check` · `/simucoin claim` — short form `/sc`

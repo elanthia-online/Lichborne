@@ -24,11 +24,24 @@
 // replies stop feeding the panel (they include hidden scripts; the feed, like
 // `;list`, leaves them out — Sekmeht's call). resetFeed() on a re-attach.
 //
+// THE DRINFOMON READ (v2.0.0, infomon.ts): queryInfomon() sends one fixed quiet
+// exec and resolves with what Lich's DRStats / DRSkill / DRSpells / DRRoom /
+// DRBanking hold. Its reply is a marked line of its own (`LBQ <nonce> …`), and
+// EVERY line of that shape is hidden, answered or not: a reply that arrives
+// after its timeout is still ours, and is several thousand characters of base64.
+// Sent only when asked (Sage, for a question that needs it); never on a timer,
+// because a script's upstream hook sees what we inject as typed (pitfall #76).
+//
 // SCRIPT_LIST_RE is pinned to Lich core's exact `;listall` format — keep it
 // narrow; every other `--- Lich:` message must pass through untouched.
 import type { BrowserWindow } from 'electron'
 import { CommandInjector, DEFAULT_LICH_CHAR } from './commandInjector'
-import type { LichScriptsUpdatePayload, SessionId } from '../../shared/types'
+import { infomonRuby, INFOMON_LINE_RE, decodeInfomon } from './infomon'
+import type { InfomonData, LichScriptsUpdatePayload, SessionId } from '../../shared/types'
+
+// How long a DRInfomon read may take. Lich answers in a few milliseconds; the
+// bank balances are a database read, which can wait on another session.
+const INFOMON_TIMEOUT_MS = 4000
 
 // Matches ONLY the `;listall` response format from Lich core (global_defs.rb:2286).
 // Accepts "no active scripts" OR a comma-separated list of script names with optional
@@ -65,8 +78,33 @@ export class LichBridge {
   // set, nothing injects `;listall` and the feed is the panel's ONLY source.
   private feedEntries: Array<{ name: string; paused: boolean }> | null = null
 
+  // The DRInfomon read in flight, if any. One at a time: a second caller
+  // shares the first one's answer.
+  private infomon: { nonce: string; promise: Promise<InfomonData | null>; settle: (d: InfomonData | null) => void } | null = null
+
   constructor(send: (cmd: string) => void) {
     this.injector = new CommandInjector(send)
+  }
+
+  /**
+   * Reads DRInfomon's memory through one quiet exec. Null when Lich doesn't
+   * answer in time or answers with an error (no DRInfomon: GemStone, or Lich
+   * still starting). Never rejects.
+   */
+  queryInfomon(): Promise<InfomonData | null> {
+    if (this.infomon) return this.infomon.promise
+    const nonce = Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+    let settle!: (d: InfomonData | null) => void
+    const promise = new Promise<InfomonData | null>(resolve => { settle = resolve })
+    const timer = setTimeout(() => finish(null), INFOMON_TIMEOUT_MS)
+    const finish = (d: InfomonData | null) => {
+      clearTimeout(timer)
+      if (this.infomon?.nonce === nonce) this.infomon = null
+      settle(d)
+    }
+    this.infomon = { nonce, promise, settle: finish }
+    try { this.injector.quietExec(infomonRuby(nonce)) } catch { finish(null) }
+    return promise
   }
 
   // A re-attach reuses the Session (and this bridge) for a new connection,
@@ -101,6 +139,14 @@ export class LichBridge {
   // Returns false when the line was consumed and should be skipped by the parser.
   // Returns true when the line should proceed through normal parsing.
   interceptLine(line: string, sessionId: SessionId, win: BrowserWindow | null): boolean {
+    // A DRInfomon reply. The cheap test first: this runs on every game line.
+    if (line.charCodeAt(0) === 76 /* L */ && line.startsWith('LBQ ')) {
+      const m = INFOMON_LINE_RE.exec(line)
+      if (m) {
+        if (this.infomon?.nonce === m[1]) this.infomon.settle(decodeInfomon(m[3], m[2] === '!'))
+        return false
+      }
+    }
     if (line.includes('<lichScripts')) {
       const entries = parseScriptListTag(line)
       if (entries) {

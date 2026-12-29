@@ -388,6 +388,72 @@ export interface SessionLogExportResult {
   location?: string       // path / folder written to, for the result message
 }
 
+// What one DRInfomon read returns (v2.0.0, main/lichbridge/infomon.ts): the
+// values Lich's DRStats / DRSkill / DRSpells / DRRoom / DRBanking hold in
+// memory for a DragonRealms character. Every field is optional or may be
+// empty: Lich knows a thing only once the game has shown it (the sheet after
+// an INFO, known spells after a SPELLS, a bank after a visit).
+export interface InfomonSkill {
+  name: string
+  rank: number
+  /** Percent of the way to the next rank, 0-100. */
+  percent: number
+  /** Learning pool, 0 (clear) to 34 (mind lock). */
+  mindstate: number
+  skillset: string
+  /** Ranks gained since Lich's baseline was last reset (this session). */
+  gained: number
+}
+export interface InfomonData {
+  race?: string
+  guild?: string
+  gender?: string
+  age?: number
+  circle?: number
+  /** strength, stamina, reflex, agility, intelligence, wisdom, discipline, charisma. */
+  stats: Record<string, number>
+  favors?: number
+  tdps?: number
+  /** -3 to 3. */
+  luck?: number
+  encumbrance?: string
+  nativeMana?: string
+  /** DRStats.balance, 0-11. */
+  balance?: number
+  skills: InfomonSkill[]
+  restedStoredSec?: number
+  restedUsableSec?: number
+  restedRefreshSec?: number
+  /** Skill name → ranks added or taken by an active effect. */
+  expModifiers: Record<string, number>
+  knownSpells: string[]
+  knownFeats: string[]
+  slivers: boolean
+  stellarPercent?: number
+  room?: {
+    /** Lich's own id for the room (the number ;go2 takes). */
+    lichId?: number
+    /** The map's name for the area ("Shard", "the Crossing"). */
+    location?: string
+    /** The map's tags on this room. Kept up for travel; other tags can be old. */
+    tags: string[]
+    /** Outdoors (the game lists "Obvious paths") or indoors ("Obvious exits"). */
+    outside?: boolean
+    npcs: string[]
+    deadNpcs: string[]
+    pcs: string[]
+    pcsProne: string[]
+    pcsSitting: string[]
+    groupMembers: string[]
+    objects: string[]
+  }
+  /** Bank town → balance in coppers, as Lich last saw it. */
+  banks: Record<string, number>
+  /** Every script Lich is running, hidden ones included. Undefined = not read. */
+  scripts?: { name: string; paused: boolean; hidden: boolean; args: string }[]
+  lichVersion?: string
+}
+
 export interface LichScriptsUpdatePayload {
   sessionId: SessionId
   entries: Array<{ name: string; paused: boolean }>
@@ -1065,9 +1131,72 @@ export interface AIChatRequest {
   requestId: string
   system?: string
   messages: AIChatMessage[]
-  model?: string       // overrides the config default (a Claude model id)
+  model?: string       // a Claude model id, or an installed Ollama model's name
   maxTokens?: number
+  // v2.0.0: which backend answers. Absent = 'claude' (every pre-2.0.0 caller).
+  provider?: AIProviderId
+  // Ollama only: its port on this computer, and the context to serve at.
+  ollamaPort?: number
+  numCtx?: number
+  // Ollama only: the sampling temperature. Absent = the model's own default.
+  temperature?: number
+  // Ollama only: the "Keep the model loaded" setting. True = ask Ollama to hold
+  // the model for half an hour after this call; absent = Ollama's own timing.
+  keepWarm?: boolean
 }
+
+// ── Text providers (v2.0.0) ──────────────────────────────────────────────────
+// 'ollama' = a model installed in Ollama on THIS computer (loopback only; the
+// recommended backend). 'claude' = the player's own Anthropic key.
+export type AIProviderId = 'ollama' | 'claude'
+
+export interface OllamaModelInfo {
+  name: string
+  sizeBytes: number
+  parameterSize: string      // "8.2B"
+  quantization: string       // "Q4_K_M"
+  maxContext: number         // the model's MAXIMUM context; it is served smaller
+  capabilities: string[]     // completion · tools · thinking · vision · embedding
+  text: boolean              // usable for chat (an embedding-only model is not, and a cloud model is never offered)
+  remote?: boolean           // an Ollama CLOUD model: it runs on Ollama's servers, so Lichborne won't use it
+  loadedContext?: number     // set while the model is in memory: the context it is serving
+}
+
+export interface OllamaStatus {
+  running: boolean           // false = nothing answered on the port (not installed, or not started)
+  version?: string
+  models: OllamaModelInfo[]
+  error?: string             // running, but the model list could not be read
+}
+
+export interface OllamaTestResult {
+  ok: boolean
+  error?: string
+  loadMs?: number            // time to load the model (0 when it was already in memory)
+  tokensPerSecond?: number   // generation speed
+}
+
+// Loading a model into memory ahead of a question (ai:ollama-warm).
+export interface OllamaWarmResult {
+  ok: boolean
+  already?: boolean          // it was in memory already; the call only restarted its idle timer
+  busy?: boolean             // a generation is running or waiting, which loads the model itself
+  ms?: number
+  error?: string
+}
+
+// Is the chosen model in memory right now (ai:ollama-loaded)? `until` is when
+// Ollama will unload it if nothing uses it again (its own `expires_at`).
+export interface OllamaLoadedResult {
+  running: boolean           // false = nothing answered on the port
+  loaded: boolean            // in memory at the context size asked about
+  until?: number             // epoch ms
+}
+
+// Where a local request is: waiting its turn (one generation at a time),
+// loading the model into memory, or writing.
+export type AILocalStatus = 'queued' | 'loading' | 'running'
+export interface AIChatStatus { requestId: string; status: AILocalStatus }
 
 // One logged line inside a requested time window (session-log:read-window).
 // Filtering happens in MAIN — a busy character logs 80k+ lines/day, so shipping
@@ -1139,7 +1268,17 @@ export interface CatchupDigest {
 }
 
 export interface AIChatChunk { requestId: string; delta: string }
-export interface AIUsage     { inputTokens: number; outputTokens: number }
+export interface AIUsage {
+  inputTokens: number
+  outputTokens: number
+  // Ollama only (v2.0.0): where the time went.
+  loadMs?: number
+  promptMs?: number
+  evalMs?: number
+  // Both providers: the answer was stopped at its length cap (Ollama's
+  // done_reason "length", Claude's stop_reason "max_tokens").
+  stoppedAtLimit?: boolean
+}
 export interface AIChatDone  { requestId: string; usage?: AIUsage }
 export interface AIChatError { requestId: string; message: string }
 
@@ -1215,6 +1354,7 @@ export interface MapDataRow {
   rooms:    number[]
   note?:    string      // a few words: a rank range, an NPC's name
   target?:  string      // a climbing spot: what you climb ("oak tree"), from base-athletics.yaml
+  info?:    string      // a hunting ground: what its comments in base-hunting.yaml say ("Estate Holder Only")
 }
 export interface MapDataFile {
   file:     string

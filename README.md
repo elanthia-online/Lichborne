@@ -44,7 +44,9 @@ Free, open source, and built by players who've used Wrayth, Genie and Frostbite 
 - **The Graph map** (DragonRealms). A hand-drawn map of every zone that follows you as you move. Lichborne downloads the maps for you (Damiza's Da'Maps, some of them painted, and the Genie maps team's) and it works with or without Lich. Right-click any room to walk there, or type `#goto bank`. Left-click one to read everything about it and keep your own notes on it.
 - **Graph with Lich.** Add Lich's map and Graph knows what's in every room. Type "jadice flower" or "bank" and every room that has it lights up, and **Go** walks you to the nearest one. Zoom out and see the whole of Elanthia, with the roads, boats and swims between its maps.
 - **Your setup is just files.** Layouts, highlights, macros and themes save per character as plain files you can back up or move. **Transfer** copies a whole setup to another character.
-- **Catch Me Up (optional AI).** Back from a break? Ask what you missed: who talked to you, what you fought, what you learned. Uses your own Anthropic key, is off until you turn it on, and never sends commands to the game. [What it sends](AINOTICE.md).
+- **Optional AI that can run on your own computer.** Use a free local model through [Ollama](https://ollama.com) (we recommend and test with `gemma3:4b`), so nothing you play leaves your computer, or your own Claude key. It is off until you turn it on, and it never sends commands to the game. [What it reads](AINOTICE.md), and the [full data catalog](docs/Lichborne-AI-Datacatalog.md).
+  - **Catch Me Up.** Back from a break? Ask what you missed: who talked to you, what you fought, what you learned.
+  - **Sage.** Pick a question or ask in plain words: how Lichborne works, what is going on with your character, where the nearest bank is, what to hunt next. It can build a trigger for you too. Its answers come with buttons you can act on. DragonRealms for now.
 
 > [!TIP]
 > Coming from Genie, Frostbite or Wrayth? The **import wizard** brings your highlights, macros, name lists, gags and substitutes with you.
@@ -149,7 +151,7 @@ On a Mac, use `Cmd` for zoom. Set your own macro keys in **Automations**.
 ## Learn more
 
 - 📖 **[User Guide](docs/Lichborne-User-Guide.md)** — every feature and how to set it up
-- 🔒 **[AI Notice](AINOTICE.md)** — what the AI feature sends and what it never sends
+- 🔒 **[AI Notice](AINOTICE.md)** — what the AI features read, and what never leaves your computer
 - 💬 **[Discord](https://discord.gg/ZDkXCeR72J)** — questions and help (also in Lichborne under **Help → Discord**)
 
 ---

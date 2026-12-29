@@ -22,8 +22,9 @@ import type {
   SessionLogExportSpec, SessionLogExportResult, SessionLogDiskUsage, SessionLogWindowRow,
   CatchupDigest, CatchupProgress,
   AICapability, AIKeyStatus, AITestResult, AIChatRequest, AIChatChunk, AIChatDone, AIChatError,
+  OllamaStatus, OllamaTestResult, OllamaWarmResult, OllamaLoadedResult, AIChatStatus,
   SimuCoinStatus, CharacterNotice, RoutedToast,
-  GenieMapsStatus, GenieMapsProgress, GenieMapsResult, MapDataResult,
+  GenieMapsStatus, GenieMapsProgress, GenieMapsResult, MapDataResult, InfomonData,
   DaMapsStatus, DaMapsProgress, DaMapsResult, DaMapsFiles,
 } from '../shared/types'
 
@@ -78,6 +79,8 @@ declare global {
 
       // ── Per-session Lich command injection ───────────────────────────────────
       lichPollScripts:     (sessionId: SessionId)                              => Promise<void>
+      /** What Lich's DRInfomon holds in memory. Null without Lich, on GemStone, or when Lich doesn't answer. */
+      lichInfomon:         (sessionId: SessionId)                              => Promise<InfomonData | null>
       lichPauseScript:     (sessionId: SessionId, name: string)                => Promise<void>
       lichResumeScript:    (sessionId: SessionId, name: string)                => Promise<void>
       lichKillScript:      (sessionId: SessionId, name: string)                => Promise<void>
@@ -144,6 +147,9 @@ declare global {
       wikiLookup: (gameCode: string, name: string, kind: 'thing' | 'person') => Promise<import('../shared/wikis').WikiLookup>
       wikiPeople: (gameCode: string, names: string[]) => Promise<{ people?: Record<string, import('../shared/wikis').WikiPerson | null>; error?: string }>
       lichMapDataStamp: (lichPath: string) => Promise<string>
+      // Sage — what those data files know beyond places
+      lichKnowledge: (lichPath: string) => Promise<import('../shared/lichKnowledge').KnowledgeResult>
+      lichKnowledgeStamp: (lichPath: string) => Promise<string>
       genieCacheFingerprint: (dir: string) => Promise<string>
       // Genie maps download — the Lichborne-managed {userData}/GenieMaps
       genieMapsStatus: () => Promise<GenieMapsStatus>
@@ -205,7 +211,7 @@ declare global {
       sessionLogBuildExport: (character: string, spec: SessionLogExportSpec) => Promise<SessionLogExportResult>
       sessionLogDiskUsage: (character: string) => Promise<SessionLogDiskUsage>
       sessionLogOpenFolder: (character: string) => void
-      sessionLogReadWindow: (character: string, fromTs: number, toTs: number, maxRows: number)
+      sessionLogReadWindow: (character: string, fromTs: number, toTs: number, maxRows: number, skip?: string[])
         => Promise<SessionLogWindowRow[]>
       sessionLogCatchupDigest: (requestId: string, character: string, fromTs: number, toTs: number, maxBodyChars: number, redactLiterals: string[])
         => Promise<CatchupDigest>
@@ -215,6 +221,12 @@ declare global {
       aiClearKey:  (cap: AICapability) => Promise<void>
       aiKeyStatus: () => Promise<AIKeyStatus>
       aiTestKey:   (cap: AICapability, model?: string) => Promise<AITestResult>
+      aiOllamaStatus: (port?: number) => Promise<OllamaStatus>
+      aiOllamaTest:   (port: number | undefined, model: string, numCtx?: number, keepWarm?: boolean) => Promise<OllamaTestResult>
+      aiOllamaWarm:    (port: number | undefined, model: string, numCtx?: number) => Promise<OllamaWarmResult>
+      aiOllamaLoaded:  (port: number | undefined, model: string, numCtx?: number) => Promise<OllamaLoadedResult>
+      aiOllamaRelease: (keep: { port: number; model: string } | null) => Promise<void>
+      onAIChatStatus: (cb: (s: AIChatStatus) => void) => () => void
       aiChat:      (req: AIChatRequest) => void
       aiChatAbort: (requestId: string) => void
       onAIChatChunk: (cb: (c: AIChatChunk) => void) => () => void

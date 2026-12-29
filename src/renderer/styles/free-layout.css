@@ -518,7 +518,9 @@
   transition: background var(--ui-transition), color var(--ui-transition), border-color var(--ui-transition);
 }
 .pm-mode-switch:hover { background: var(--bg-hover); border-color: var(--accent); }
-.pm-mode-here { color: var(--text-dim); font-size: 0.78rem; }
+/* The active card's footer is the "In use" chip, sized to line up with the
+   other card's switch button so the two footers sit on one line. */
+.pm-mode-foot { display: flex; align-items: center; min-height: 2rem; }
 
 /* Rows that carry an explanation stack label-over-description and top-align
    their action, instead of the single-line centred layout. */

@@ -24,6 +24,34 @@
 
 export type ActionType = 'command' | 'echo' | 'notify' | 'toast' | 'sound' | 'webhook' | 'variable' | 'flash' | 'beep' | 'log'
 
+// Every action a trigger can have, in the order the editor's picker lists
+// them. ONE list for the editor (its picker and each action card's one-line
+// description, UX standard #8), the `/trigger new … action=` command, and
+// Sage's reference text (sage/sageMaking.ts), so the three can't disagree.
+// `fill` = what the player fills in for that action, in plain words.
+export const TRIGGER_ACTIONS: { type: ActionType; name: string; desc: string; fill: string }[] = [
+  { type: 'command',  name: 'Command',  desc: 'Sends a command to the game, as if you typed it.',
+    fill: 'the command to send (several can be chained), and whether it waits for roundtime' },
+  { type: 'echo',     name: 'Echo',     desc: 'Shows a message in a Lichborne window. Nothing is sent to the game.',
+    fill: 'the message, which window it goes to, and its color or effect' },
+  { type: 'toast',    name: 'Toast',    desc: 'Shows a Lichborne notification in the window you are using, even when this fires for another character or window. Click it to go to that character.',
+    fill: 'a title and a message' },
+  { type: 'notify',   name: 'Notify',   desc: "Pops up your system's desktop notification — for when Lichborne is in the background or minimized.",
+    fill: 'a title and a message' },
+  { type: 'sound',    name: 'Sound',    desc: 'Plays a sound.',
+    fill: 'one of the built-in sounds (chime, alert, alarm, ping) or a sound file of your own' },
+  { type: 'flash',    name: 'Flash',    desc: 'Flashes Lichborne in the taskbar to get your attention.',
+    fill: 'nothing' },
+  { type: 'beep',     name: 'Beep',     desc: 'Plays a short beep.',
+    fill: 'nothing' },
+  { type: 'log',      name: 'Log',      desc: 'Adds a line to a text file.',
+    fill: 'the file and the line to add' },
+  { type: 'webhook',  name: 'Webhook',  desc: 'Posts a message to a web address, such as a Discord channel webhook.',
+    fill: "the web address (for Discord, the channel's webhook URL) and the message to post, which starts as $line" },
+  { type: 'variable', name: 'Variable', desc: 'Remembers a value under a name you can use later as $name.',
+    fill: 'the name and the value' },
+]
+
 export type WatchStream = 'any' | string
 
 export type GateVariable =

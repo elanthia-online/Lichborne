@@ -3,6 +3,7 @@ import { EXPERIENCES, experienceAvailable } from '../experiences'
 import type { GameFamily } from '../../shared/types'
 import { backdropHandlers } from "../utils/backdropClose"
 import { useEscapeClose } from '../hooks/useEscapeClose'
+import { useAIEnabled } from '../ai/useAIEnabled'
 import '../styles/experiences.css'
 
 // The Experiences shelf (DESIGN.md §34.5) — the app-bar "Experiences" button
@@ -31,6 +32,8 @@ export default function ExperienceShelf({ openIds, onToggle, onClose, gameFamily
   const rootRef = useRef<HTMLDivElement>(null)
   useEscapeClose(onClose, { ref: rootRef })
   const titleId = useId()
+  // Sage is an AI feature: with AI off it isn't offered here.
+  const aiOn = useAIEnabled()
   return (
     <div ref={rootRef} className="ui-modal-backdrop exp-shelf-backdrop" {...backdropHandlers(() => onClose())}>
       <div className="ui-modal exp-shelf" role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -39,7 +42,7 @@ export default function ExperienceShelf({ openIds, onToggle, onClose, gameFamily
           <button type="button" className="ui-close" onClick={onClose} title="Close" aria-label="Close">✕</button>
         </div>
         <div className="ui-modal-body exp-shelf-body">
-          {EXPERIENCES.filter(def => experienceAvailable(def, gameFamily)).map(def => {
+          {EXPERIENCES.filter(def => experienceAvailable(def, gameFamily, aiOn)).map(def => {
             const isOpen = openIds.has(def.id)
             return (
               <div key={def.id} className={`exp-shelf-row${isOpen ? ' exp-shelf-row--open' : ''}`}>

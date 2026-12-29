@@ -30,6 +30,8 @@ export class CommandInjector {
   pauseScript(name: string)               { this.send(`${this.lichChar}pause ${name}`) }
   resumeScript(name: string)              { this.send(`${this.lichChar}unpause ${name}`) }
   killScript(name: string)                { this.send(`${this.lichChar}kill ${name}`) }
+  /** A quiet exec: no "active" / "has exited" lines. `ruby` is fixed text of ours, never input. */
+  quietExec(ruby: string)                 { this.send(`${this.lichChar}eq ${ruby}`) }
   startScript(name: string, args?: string) {
     this.send(args ? `${this.lichChar}${name} ${args}` : `${this.lichChar}${name}`)
   }

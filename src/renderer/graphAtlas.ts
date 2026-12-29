@@ -36,6 +36,8 @@ export interface Thing {
   note?:    string
   /** A climbing spot: what you climb ("oak tree"). */
   target?:  string
+  /** A hunting ground: the notes dr-scripts' file carries on it. Read by Sage. */
+  info?:    string
 }
 
 export interface Atlas {
@@ -97,7 +99,7 @@ function* atlasSteps(rows: readonly MapDataRow[], lichRooms: Iterable<LichRoom>)
     const id = `${r.category}:${thingKey(r.town ?? '')}:${thingKey(r.name)}`
     let t = byId.get(id)
     if (!t) {
-      byId.set(id, t = { id, category: r.category, name: r.name, town: r.town, rooms: [], note: r.note, ...(r.target ? { target: r.target } : {}) })
+      byId.set(id, t = { id, category: r.category, name: r.name, town: r.town, rooms: [], note: r.note, ...(r.target ? { target: r.target } : {}), ...(r.info ? { info: r.info } : {}) })
     }
     for (const room of r.rooms) addRoom(t, room)
     fromFiles.add(r.category)

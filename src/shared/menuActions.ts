@@ -22,6 +22,8 @@ export const SESSION_ACTIONS = [
   'toggle-panels',
   'toggle-maps',
   'toggle-experiences',
+  // v2.0.0: open or close Sage's chat window (an Experience) for the active character.
+  'toggle-sage',
   'toggle-contacts',
   'toggle-automations',
   'toggle-lich',

@@ -23,7 +23,7 @@
    - 7.7 Sharing Themes
 8. [Settings](#8-settings)
 9. [Character Profiles](#9-character-profiles)
-10. [AI Features](#10-ai-features)
+10. [AI Features](#10-ai-features) (v2.0.0: §10.5 Ollama, §10.6 Catch Me Up on a local model, §10.7 Sage)
 11. [Backlog](#11-backlog)
 12. [Layout Designer](#12-layout-designer)
 13. [Multi-Character Support](#13-multi-character-support)
@@ -302,7 +302,7 @@ A dedicated UI lets the user shape the layout in two independent dimensions: whi
 | Middle-Right | Middle of the right panel column |
 | Bottom-Right | Bottom of the right panel column |
 
-Each slot is independently *added to* or *removed from* the layout via the **Panel Locations** section at the top of the manager. "Add Panel" snaps the slot into the game window (empty placeholder until streams arrive); "Remove Panel" hides the slot and returns its streams to the Available Streams pool below. Each slot's added/removed state is per-character, persists in the YAML profile (`mainTopAdded` / `topAdded` / `midAdded` / `bottomAdded` in the state map), and survives across launches.
+Each slot is independently *added to* or *removed from* the layout via the **Panel Locations** section at the top of the manager. "Add Panel" snaps the slot into the game window (empty placeholder until streams arrive); "Remove Panel" hides the slot and returns its streams to the Available Streams pool below. (Since v2.0.0 each slot is one checkbox, "In layout", that does both: §43.7.) Each slot's added/removed state is per-character, persists in the YAML profile (`mainTopAdded` / `topAdded` / `midAdded` / `bottomAdded` in the state map), and survives across launches.
 
 **Right-column sizing follows the count of added slots:**
 - 0 added → right column + vertical divider don't render; main text gets the full width
@@ -1179,6 +1179,8 @@ On login, the client receives the character name from SGE. It looks up a matchin
 
 ## 10. AI Features
 
+**v2.0.0 adds a second text provider (Ollama on this computer, §10.5), Catch Me Up on a local model (§10.6) and Sage (§10.7).** Where §10.1 to §10.4 say "BYOK" or "Claude", read them as the Claude provider; guardrail 2 now reads: opt-in, and nothing leaves the machine unless the player chose the Claude provider and accepted that feature's disclosure.
+
 **Status: v0.16.0 — Phase 0 (BYOK foundation) + Phase 1 (Catch Me Up) scheduled.** This section is the
 *matured, authoritative* AI spec; it **supersedes** the original OpenAI-only sketch (which assumed a single
 OpenAI key powering every AI feature). The full AI-feature backlog (AI1–AI10) lives in §32.3, and the
@@ -1277,6 +1279,20 @@ for scale, §10.4):
 - **Six TIME-SCOPED tiers** (`CATCHUP_TIERS`) — recent ≤45m → session → extended → day → period →
   historical ≤1y — each with its own prompt guidance (narrative at 30m, retrospective at 1y), `maxTokens`,
   and `maxChars` budget (45k→240k).
+- **The recap's length is asked for, and the cap is only a backstop (B701, v2.0.0).** Until v2.0.0 a tier
+  had a token cap and the prompt said nothing about length. On gemma3:4b the 30-minute tier (500 tokens)
+  was stopped at the cap in 5 runs of 5, mid-sentence: left to itself that model writes 350 to 520 words,
+  about 1.35 tokens a word. Each tier now has `words` (250, 320, 380, 420, 480, 560), stated in the prompt
+  ("about N words… always finish your last sentence"), and `maxTokens` at about twice that (750, 900, 1000,
+  1100, 1300, 1500). A recap that still reaches the cap (`usage.stoppedAtLimit`: Ollama's `done_reason:
+  "length"`, Claude's `stop_reason: "max_tokens"`) is cut back to its last whole sentence by
+  `endAtSentence` and gets a line saying it reached its length limit; when no sentence ends in its second
+  half, the text is kept with an ellipsis. Measured after, 5 runs a tier on the same notes
+  (`tmp-ollama/recaplen.ts`): 30 minutes 284 to 321 words, 2 hours 360 to 419, 10 hours 316 to 394; 0 of
+  30 at the cap (two rounds), every recap ending on a whole sentence. The model overshoots the asked
+  length by up to a third, which is why the cap is double. A second prompt line ("do not end with a
+  question, and do not offer to do anything") took closing offers such as "Do you want me to send a
+  healer?" from 6 recaps in 15 to 1 or 2 rhetorical questions in 15: the recap cannot act in the game.
 - **The model analyses EVERYTHING, not a sample (Sekmeht)** — the payload is the FULL deduped log body (up to
   the tier budget) + an EMPHASIS fact-sheet of exact whole-window tallies. **Dedup makes "everything"
   affordable**; if the deduped body still overflows, the most-recent fits and the tallies still cover the full
@@ -1470,7 +1486,1125 @@ log) on the cheapest input. **What shipped in v0.16.0:**
 - **The §32.3 backlog** (AI2 RP Muse, AI3 Oracle, AI5 Chronicle, AI6 Ask Your Logs, AI7 War Council,
   AI8 Loom, AI10 Mentor) — each ships its non-AI baseline first, then the AI tier over the shared adapter.
 
+### 10.5 A second text provider: Ollama on this computer (v2.0.0)
+
+**Off until turned on.** AI ships off (`DEFAULT_AI_CONFIG.enabled: false`), with no provider, model or
+consent stored. No `_shared.yaml` ships with Lichborne, so a new install has no `ai` block and takes
+that default. `loadAIConfig` reads `enabled` as true only for a stored boolean `true` (v2.0.0), so a
+hand-edited value can't switch it on.
+
+**Why.** Catch Me Up needed a personal Claude key, most players don't have one, and Sekmeht won't host or
+bill a service. So the `text` capability has two providers, and the local one is the recommendation. The
+Claude key stays as the advanced option and the fallback.
+
+**Decisions (Sekmeht, 2026-12-24/25).**
+- Ollama is the default for a new setup; a player who already saved a Claude key keeps using it until they
+  choose otherwise (`effectiveProvider`: a stored choice wins, else Claude when a key is saved, else Ollama).
+  `AIConfig.provider` and `.ollama` are optional and stored only once chosen (B544's rule).
+- **Loopback only.** The address is always `127.0.0.1`; only the port is a setting, and main enforces it
+  (`ollamaBase`). "Nothing leaves this computer" is a promise the notice makes. A remote Ollama would need
+  its own disclosure and is not built.
+- **Local models only.** A signed-in Ollama also lists cloud models (`…:cloud`, `remote_host` in `/api/tags`), which it forwards to ollama.com. `ollamaStatus` flags them `remote` and never offers one, and `assertLocalModel` (inside `ollamaChatStream`, so every caller is covered) refuses one before anything is sent, whatever the saved setting says. Found in the 2026-12-25 bug check from Ollama's API docs; Settings names the ones it left out. Ollama's web search and web fetch are hosted too and are not used.
+- Lichborne never installs, starts or stops Ollama and never downloads a model. It finds Ollama by its port
+  only (no PATH probing, pitfall #117), so there is no per-platform code.
+- Built for a local model first: sizes, prompts and tests assume an 8k context. Claude is the fallback.
+
+**The provider** (`src/main/ai/ollamaProvider.ts`, electron-free so a plain-node harness can drive it):
+`ollamaChatStream` reads `/api/chat`'s NDJSON stream with raw `fetch`; `ollamaStatus` reads `/api/version`
+and `/api/tags`. Four rules, each measured against Ollama 0.40.25 (Knowledge.md, "Ollama"):
+- `num_ctx` is sent on every request. Ollama serves a model at a much smaller context than its maximum, and
+  a prompt over it is cut silently from the FRONT, system message included.
+- `think: false` is sent, and only `message.content` reaches `onDelta`.
+- A line carrying `error` throws, and so does a stream that ends with no `done` line.
+- No first byte for 240 s, or no chunk for 90 s, fails the call (a cold model took 44 s to load in testing).
+
+**Routing** (`src/main/ai/index.ts`). `AIChatRequest.provider` picks the provider per request; absent means
+Claude, so older callers are unchanged. Local calls run **one at a time across the whole app** (`runLocal`,
+the `serializeLichLaunch` promise chain): a local model uses the whole graphics card. A request that waits is
+told so on `ai:chat-status` (`queued`, then `loading` when the model isn't in memory, then `running`), and one
+stopped while waiting never starts. `ai:ollama-status` and
+`ai:ollama-test` (a tiny real call reporting load time and speed) serve Settings.
+
+**The renderer** asks `currentAIBackend()` (`ai/aiClient.ts`) once per run: provider, model, context size,
+`ready` and a plain `why` when not. Whether a Claude key exists lives in main, so that flag is cached and
+refreshed on `lichborne:ai-key-changed`. `useAIEnabled` is the live master switch for surfaces that must
+appear and disappear with it. `saveAIConfig` announces `AI_CONFIG_EVENT`.
+
+**Settings → AI** (`SettingsPanel.tsx`): Enable AI features; **AI runs on** (Ollama on this computer /
+Claude API key); the Ollama block (status, the installed chat models, Refresh, Test, **Keep the model loaded** (off by
+default), Context size 4k/8k/16k/32k, and a copyable `ollama pull` line when no model is installed); the Claude block unchanged; Response voice;
+the usage line (local requests are counted and cost nothing).
+
+**Consent.** The consent modal exists for text leaving the machine. On Ollama nothing does, so there is no
+modal and Settings says so. On Claude, Catch Me Up keeps its modal and Sage has its own (`consent.sage`).
+`redactForAI` runs on text about the player on both providers.
+
+**The model in memory, and "Keep the model loaded"** (Sekmeht, 2026-12-25: "some people might not want it to
+stay hot"; off by default). Ollama unloads a model after 5 idle minutes by default, and loading the Gemma 12B
+took 4 to 21 s with the file in the disk cache and 44 s without, so a player who asks a question every ten
+minutes waited for a load each time.
+- **A chat always says when it is loading.** In main, a local chat first asks `/api/ps` whether the model is
+  in memory at this context size (`ollamaLoaded`). If not, it sends `ai:chat-status` `'loading'`, loads the
+  model with a no-message request (`ollamaWarm`), then sends `'running'` and starts the chat. Sage shows
+  "Loading the model…", Catch Me Up "— loading the model…". A Stop during the load ends the wait; the load
+  itself finishes. This is on whatever the setting says.
+- **The setting** is `AIConfig.ollama.keepWarm` (Settings → AI → **Keep the model loaded**), carried on
+  `AIBackend.keepWarm` and `AIChatRequest.keepWarm`. On: every call sends `keep_alive: "30m"`
+  (`OLLAMA_KEEP_ALIVE`), and Sage asks for the model when its box is clicked into (`warmLocalModel` →
+  `ai:ollama-warm`), which loads it or restarts its 30 minutes. The footer reads "Loading <model>…" only when
+  that takes more than 400 ms. Off: no `keep_alive` is sent and nothing is pre-loaded, so Ollama's own timing
+  applies (5 minutes, or whatever the player set in Ollama).
+- **One load is shared** (`warmLocal` in ai/index.ts): a question asked while a pre-load is running waits on
+  that load instead of starting another. A pre-load is skipped while a generation is running or waiting.
+- **Lichborne gives the memory back, in both modes.** Main remembers which models this run loaded or used
+  (`usedLocal`). `releaseLocalModels(keep)` unloads the rest with `keep_alive: 0` (12 ms measured). The
+  renderer calls it (`ai:ollama-release`) when the config stops wanting a model: AI switched off, Claude
+  chosen, another model picked, or the setting turned off (a loaded model goes on using the last
+  `keep_alive` it was given, so turning the setting off has to let it go). Settings calls it after a Test
+  when AI is off. Main calls it at quit, capped at one second. A model Lichborne never touched is left alone.
+  Known edge: a player using the same model from another program at that moment has it reloaded there.
+- A pre-load has to use the same `num_ctx` as the chats: a model is loaded at a context size, and a different
+  one is a second full load.
+- **No slash command, by decision:** it is Ollama set-up, beside the model and the context size, which have
+  none either (the `/ai key` and no-`/ai model` precedent).
+- Tests: `tmp-ollama/warmtest.ts` (22, the provider against a stand-in server), `ipctest.ts` (18, the real
+  `ai:*` handlers with Electron stubbed: status order, the shared load, Stop during a load, release),
+  `warmreal.ts` (11, the real Ollama).
+
+**Temperature** (2026-12-25). Lichborne sent none, so answers used the model's own default (1 for the Gemma
+12B, 0.6 for Qwen3). `AIChatOpts.temperature` → `AIChatRequest.temperature` → `options.temperature`, local
+models only. Measured on the Gemma 12B before choosing:
+- **Sage** (`tmp-sage/tempask.ts`, 10 questions × 4 askings): 33, 33 and 32 of 40 correct at the default,
+  0.2 and 0, and 3.2, 1.4 and 1.0 different answers per question. Sage sends `AI_TEMP_FACTUAL` = 0.2.
+- **Catch Me Up's part notes** (`tmp-ollama/notestemp.ts`, 3 parts × 3 runs): one number that wasn't in the
+  log at the default, none at 0.2. They send 0.2.
+- **The recap** (`tmp-ollama/recaptemp.ts`, 3 runs each, plain and in a pirate voice): no more accurate at 0.5
+  or 0.2 (no invented number at any setting), and the voice came through weaker (8.7, 7.0 and 5.3 pirate
+  words a recap). It sends none and keeps the model's default.
+The same run found two answer problems that temperature didn't cause; both are fixed (§10.7, "Found by the
+temperature run").
+
+**The official model is gemma3:4b** (Sekmeht, 2026-12-27: "I want gemma3:4b to be the official model for
+Lichborne. Any suggestion should mention this model and testing should benchmark with this model").
+`RECOMMENDED_OLLAMA_MODEL` in aiConfig.ts is the one place the name lives: Settings shows `ollama pull
+gemma3:4b` (about 3.3 GB) and marks the model "(recommended)" in its list, and the slash help, the guide,
+the README, the AI notice and the release notes name it. Lichborne still never downloads a model. The
+Sage and Ollama harnesses default to it. **Baseline on gemma3:4b: free chat 76 of 103, picked questions 73 of 76, all-character questions 5 of 7, "what is X doing" 15 of 15 (2026-12-28, num_ctx 8192, about 1 s an answer; the first run, a day earlier, was 73 of 103 and 70 of 74).**
+The Gemma 12B on the same code scores 103 of 103 on free chat, so the gap is what a 4B model does with
+the same reference text: one-fragment answers, the wrong item picked from a list, typographic quotes in
+commands (straightened in code since), "I will open the editor", and reference text stretched to fit.
+The way up is the one that fixed "what is Sekmeht doing" (§10.9): state the answer in the pack. Pick a
+question, the default mode, is where the small model does well (73 of 76). Catch Me Up has not been
+benchmarked on it yet.
+
+**Windows, macOS and Linux (bug check, 2026-12-28).** Ollama runs on all three and Lichborne finds it
+the same way on each: one loopback port. The pass read every v2.0.0 file against the macOS and Linux
+checklist and harnessed what it could on Windows; nothing was run on a Mac or on Linux.
+- *What was wrong was wording.* Settings said "your own PC", "it sits in the system tray", "your
+  graphics card" and "graphics memory", and one error said "this PC". Now: "this computer";
+  `ollamaStartHint(platform)` says how to start an installed Ollama on the system in use (Start menu
+  and tray on Windows, Applications and the menu bar on macOS, `ollama serve` or
+  `sudo systemctl start ollama` on Linux; read from docs.ollama.com/windows, /macos, /linux and /faq);
+  and the graphics wording allows for a Mac and for a computer with no card Ollama can use.
+- *The first-byte wait was a flat four minutes.* Ollama sends nothing while it reads the prompt.
+  Forced onto the processor (`num_gpu: 0`), an 8B model on an 8-core desktop read 57 tokens a second
+  (3,462 tokens in 61 s after a 19 s load; it then wrote 6 tokens a second). A full 8k prompt is about
+  two and a half minutes there, and several times that on a laptop or an Intel Mac, which Ollama's
+  docs list as processor-only. So a long Catch Me Up part could be called "stuck" on such a machine
+  and blamed on memory. `firstByteMs(promptChars)` is now four minutes plus 20 ms a character (about
+  four times slower than the measurement; the factor is an estimate), capped at twenty, and the
+  message for "never started" names slowness as well as memory. A Sage question (about 3,000
+  characters) waits five minutes at most; Stop works throughout.
+- *An older Ollama.* `/api/ps` is matched on `context_length`. A reply without it would make the
+  model read as never loaded: a red light for ever and "Loading the model…" before every answer. It
+  is matched by name when the field is missing. No such version was on hand; this is a precaution.
+- *Errors.* `describeModelError` gives the smaller-model hint for out-of-memory wordings and for a
+  model process the system ended ("llama runner process has terminated: signal: killed", what
+  Linux's out-of-memory killer leaves). Wordings other than "requires more system memory" are as
+  remembered, not reproduced; a wrong guess only loses the hint.
+- *The port had no control.* It was a stored setting nothing could change. Settings → AI now has a
+  **Port** field (1 to 65535, applied on Enter or blur). The address stays `127.0.0.1`.
+- *Line endings.* Vite inlines the User Guide as it is checked out: CRLF in a Windows build, LF in a
+  macOS or Linux one. `guideDocs` and `guideSectionText` give identical output from both
+  (`tmp-sage/eol.ts`: 118 documents, the What's New text).
+- *Found clean:* no file path is built in the renderer; the Lich query is plain Ruby with no path in
+  it; the session-log tail read opens and closes one file; no new delete or rename; no new shortcut
+  (the question box already ignores Enter during text composition); fonts come from variables;
+  every import matches its file's case; the package files changed only in version.
+- Harness: `tmp-ollama/platform.ts` (15 checks, a stand-in server on a free port).
+
+### 10.6 Catch Me Up on a local model (v2.0.0)
+
+A local model reads about 8k tokens at once; the tiers of §10.3 send up to 240,000 characters. So
+(`src/renderer/ai/stagedSummary.ts`, pure and harnessed):
+- **Every prompt is sized to fit before it is sent.** `promptCharBudget(numCtx, answerTokens, systemChars)`
+  uses `CHARS_PER_TOKEN = 2.4`, measured on real game text. `looksTruncated` is the check after the fact.
+- **A log that doesn't fit one prompt is read in parts** (`planStages`, `splitIntoParts`, at most
+  `MAX_PARTS = 12`): short factual notes per part (`NOTE_TOKENS = 350`, `notesSystem`), then the recap from
+  the exact tallies plus the notes. `fitNotes` trims the notes to the last call's budget whatever the model
+  wrote. Past the cap, the most recent text is kept and the header says so. This is the map-reduce §10.4
+  predicted, built for Catch Me Up's own window only.
+- The tallies stay exact for the whole window either way (main's digest, §10.3). The Claude path is unchanged.
+- `/ai stop` cancels between and during parts. The header names the model (`· via <model> (local)`).
+- `ai/catchupPrompt.ts` now holds the tiers and the system prompt, moved out of GameWindow unchanged, so a
+  harness and a model comparison use the exact text the app sends.
+
+**Where the recap lands** (Sekmeht, 2026-12-25). A local run takes minutes, long enough for game text to
+arrive under the live line. The live line is now kept LAST while it is written (`placeLast`), so the recap
+ends up below anything that arrived during the run, and a pretend `>` follows it so the window reads as it
+does after any other output. It goes to the `lbAI` stream when that tab is showing, and if the tab is closed
+mid-run the half-written copy is dropped and the recap continues in the main window.
+
+### 10.7 Sage — a chat helper grounded in what Lichborne holds (v2.0.0)
+
+**What it is.** A chat the player asks in plain words: how Lichborne works, what is going on with the
+character, where something is, what a rule does. Experience #5 (`id: 'sage'`), **DragonRealms characters
+only for now** (Sekmeht, 2026-12-25: a GemStone release is planned separately, and what Sage reads beyond
+the guide is DR data), and an AI feature: with "Enable AI features" off it is not reachable at all (no
+app-bar button, no shelf row, no `+` menu entry, `/sage` says why).
+
+**The one architectural rule: Lichborne gathers, the model only words it.** The model calls no tools. Small
+local models are unreliable at tool calls, and guardrail #1 leaves a tool nothing to do. Each question is
+sent as the system prompt, a few earlier turns, and one user message of labelled reference text ("packs")
+plus the question, all sized to the model's context first (`sagePrompt.buildSageMessages`; the question is
+never cut, packs share the room by weight). Every fact is stated outright, "none" included: asked about
+wounds with no line to read, a 12B model answered from the Injuries Doll's description in the guide.
+
+**Shape.**
+- **Store, not props** (`sage/sageStore.ts`): one conversation per profile key in a module store read with
+  `useSyncExternalStore` and cached snapshots (pitfall #129). An Experience unmounts on a tab switch and an
+  answer must keep streaming; the popup, a floating window and a docked tab must show one conversation; and
+  token deltas must never ride the shared `ExperienceProps` (pitfall #140). Deltas are folded to one update
+  per 60 ms. The last 40 messages are saved to `scopedKey(profile, 'sageChat')` (lazy profile save, not a
+  Transfer category) and never written to the session log.
+- **Host** (`SageHost`): GameWindow registers one per profile and Sage reaches the session only through it:
+  `snapshot`, `world`, `infomon`, `rules`, `typeCommand`, `runCommand`, `requestConsent`, `onSaved`. Live
+  values are read through refs at ask time; nothing is gathered while Sage is idle.
+- **Popup** (`SagePopup.tsx`): the app-bar icon opens a popup attached to it (Sekmeht: not a separate
+  window). It is not a dialog: it never joins the Esc stack, so macros and type-anywhere keep working, and
+  it sits at z 90, above the game area and below every dialog. The Experience is the same chat, placed by
+  the player. `SageChat` is the shared column.
+
+**Sources are a registry** (`sage/sageSources.ts`, the slash-registry idea). One entry per source: id, label,
+a plain sentence on what it reads, whether it is about the player (`personal`: redacted before sending), an
+optional `prefetch` (`world` or `lich`), and `gather(ctx)` returning packs, Sources chips and action buttons.
+`sageStore.run` is a loop over the list. `sageSourceList()` is the list for Settings and the notice.
+
+| Source | Applies when | From |
+|---|---|---|
+| `character` | always | GameWindow's snapshot: room, vitals, status, hands, spells, injuries (`sageContext.characterState`) |
+| `detail` | the question names a topic | HEALTH reading, skills, group, sky, combat, scripts, contacts here or named, session, worn items |
+| `recent` | a question about the moment, or one the guide doesn't cover | `collectHistory()`, newest 3,000 characters |
+| `lich` | a character question, DR through Lich | one quiet exec (below), `sageInfomon.infomonPack` |
+| `roomnote` | Lich named the room | the player's map note for it |
+| `rules` | the question names a kind of rule | `sageRules.rulesPack` (below) |
+| `world` | a place question | the Graph atlas and Lich's map (`sageWorld.worldPack`), nearest first by Lich's route times, which rank and are never shown |
+| `help` | retrieval matches | the User Guide (`?raw` at build time, split at headings) and one document per slash noun built from the live registry (`helpCorpus`, BM25 in `sageRetrieval`) |
+
+**The Lich read** (`src/main/lichbridge/infomon.ts`, `LichBridge.queryInfomon`, IPC `lich:infomon`). One
+fixed, read-only quiet exec (`;eq`) sent only when a question is about the character: DRStats, DRSkill,
+DRSpells, DRRoom, DRBanking, the script list. The reply is one line, `LBQ <12-hex nonce> <base64 JSON>`,
+written with `_respond`; LichBridge hides every line of that shape and settles the matching nonce. One in
+flight, a 4 s timeout, never rejects; GameWindow caches a reply for 8 s. Refused unless the session is
+connected, through Lich and DR. The map is touched only when already loaded (`Map.loaded?`), because
+`Room.current` would otherwise load it from disk. An upstream-hook script sees the exec line as typed input
+(pitfall #76), which is why it is sent on demand and never on a timer. Lich facts: Knowledge.md, "Reading
+Lich's memory from a front end".
+
+**The rules pack** (`sage/sageRules.ts`). The engines' own lists (the character's first, then All
+Characters). Lichborne works out the exact parts: on or off and why (switched off, or its group is off),
+broken / duplicate / clash from the Automation Analytics analyzers, fire counts when Analytics is on, and,
+for a "why didn't it…" question about a rule that is ON, whether recent game lines contain text it matches
+(the real pattern builders). A clash is a line of its own, naming the rule that runs. A webhook address is
+never written.
+
+**Follow-ups** (`sageVerify.followUpGather`). A question that leans on the last one is GATHERED for together
+with it (chained through `SageMessage.gather`); the model is still asked the question as typed.
+
+**Every action is a command** (`sage/sageActions.ts`). A command in an answer, a button under it and a
+clickable source are all a line the player could have typed.
+- A Lichborne slash command whose registry entry is marked `shows` (it only opens or shows something) **runs
+  on the click** (Sekmeht, 2026-12-25). 34 are marked; `'bare'` means only with no argument (`/theme` lists,
+  `/theme ivory` switches).
+- Everything else is **typed into the command bar and never sent**: every game command, every Lich script,
+  and any slash command that changes a rule or a setting.
+- Buttons under an answer are built from the gathered DATA, never from the model's wording: "Walk to
+  <place>" (`;go2 <room>`, Lich characters only), "Guide: <section>", "All /<noun> commands", "Open … in
+  the editor", and a wiki lookup for a game question nothing covered.
+- So a new slash command that opens a window is also a new thing Sage can do, with no Sage code.
+
+**Checks on an answer** (`sageVerify.checkCommand`, `sagePrompt.tidyAnswer`). A slash command Lichborne
+doesn't have, a made-up verb or `key=` option, and a `;go2` to a room number Sage was never given are shown
+with a warning and no button. A Lich script the reference text named gets its semicolon back when the model
+drops it (Sekmeht: "anytime a lich script is mentioned to run, the semicolon is needed").
+
+**Slash commands are parsed, not just named** (Sekmeht, 2026-12-27, with a screenshot: `/highlight add
+"tiny white dove" regex`, which the palette refuses). Before this only a command's name, verb and `key=`
+were checked, because an answer often writes a placeholder where an argument goes. Now:
+- The parser itself reads a bare word that is a value of exactly one option as that option (§37), so the
+  command above runs. Sekmeht asked whether color and mode should swap places instead: with this, order
+  no longer matters, and nobody's `/highlight add "x" red` changes.
+- `fixSlashCommands` rewrites such a word in full before the answer is shown (`mode=regex`), so what a
+  player copies is what /help documents. It also puts a command on a line of its own into backticks (an
+  8B model writes them bare) and drops code fences.
+- `checkCommand` flags a command the parser still refuses, with the parser's message. Patterns
+  (`<color>`, `[bold]`, `on|off`, an argument's own name) and bare mentions are left alone.
+- `optionsAsked` adds one sentence to a command's reference text when the question names one of its
+  options: "In a /highlight command, "regex" is written mode=regex." Only for a question that wants
+  something made: with it on "Why didn't my lava drake highlight fire?", a 12B model answered that the
+  fire effect was not applied.
+Measured on ten such questions plus a follow-up: Gemma 12B 11 of 11; dolphin3:8b 5, then 8 of 11 (its
+misses are left-out options, not syntax). Two prompt sentences about key=value made no difference on
+Gemma (11 of 11 in all four combinations, twice) and were dropped.
+
+**Building a rule** (`sageMaking.ts`; Sekmeht, 2026-12-27: "if someone says build me a trigger for
+"the dove" and wants it sent to discord, the LLM should suggest the webhook action… it should also
+understand the variables available"). Asked to make a trigger, macro or alias, Sage is given the
+trigger actions and the `$variables`, built from the lists the editors show, so they can't drift. The
+action is picked in code from the question's words and stated with its command and a button:
+`/trigger add "You fall" do "stand"` for something typed to the game, `/trigger new "the dove"
+action=webhook` for anything else. Which quoted text is the pattern and which the command is read from
+the words before each; when that is unclear no ready-made command is offered. Gemma 12B: 9 of 9.
+No slash command makes a non-command trigger outright, by the standing decision that gates and
+multi-action triggers are the editor's; `/trigger new` opens the editor instead.
+
+**A guide edit can change an answer.** The picker's table of example questions (§10.8) out-ranked the
+Automations section in the help search, and "How do I highlight the words lava drake in red?" lost its
+/highlight reference. `plainMarkdown` now drops table rows holding an italic question, as it already
+did for lists. Found only because the full question set was rerun. It happened again the same day
+(a new sentence in the Sage section), so `sageHits` stopped judging by the top hit alone: for a
+question about Lichborne, the first hit that covers it goes first, and the slash command the question
+names by its own word is always sent.
+
+**Bug check of the above (same day).** `regex mode=text` set the option twice and the later one won
+silently: now an error. A line that only OPENS with a command ("/highlight add makes a highlight.") was
+wrapped in backticks whole: now only a line that parses. The rule-building pack went to "Which of my
+triggers fire most?" and to "why didn't my trigger fire", with a line telling the model to ask what the
+trigger should do: now it goes only where a rule is to be made, or its actions or variables are asked
+about. `seenLine` counted a 23-hour day (a clock change) as no day: rounded.
+
+**Two more repairs from the same runs.** A 12B model sometimes writes a Lichborne command without its
+slash (`mute add "You are still stunned"`); `fixSlashCommands` puts it back when the name is real, the
+next word is one of its verbs and the line then parses. And "When did I last see Saragos?" was answered
+with the place until the contact line said the date first and in words (`seenLine`). Final run on the
+Gemma 12B at 8192: free chat 103 of 103, picked questions 50 of 50 (run again after everything in
+this section: the same).
+
+**Showing its work.** Sources chips under each answer; "Show what Sage was given" shows the exact prompt
+(kept in memory for the newest 12 answers).
+
+**Without a model** (guardrail #3). AI on but no model ready, or a failed call: the matching guide sections
+in the guide's own words, with the same Sources and buttons.
+
+**Found by the temperature run** (2026-12-25, `tmp-sage/tempask.ts`; neither was caused by temperature, and
+with both fixed the Gemma 12B scored 40 of 40 at 0.2).
+- **A skill Lich's list doesn't have.** "How many ranks of Stealth do I have?", with no skill called Stealth
+  in the data, got the full skill list, and the model answered with another skill's number ("1203 ranks",
+  Evasion's) at a low temperature and "0 ranks" at the default. `unknownSkillAsked` (sageInfomon.ts) now
+  notices a rank question about a name the list lacks, and the pack says so and lists the skill NAMES with
+  no numbers. A whole skill set ("weapon ranks") or no skill at all ("ranks this session") is not treated
+  that way. In a real session Lich lists every skill, so this is the misspelled or made-up name.
+- **"What did I miss?" found the wrong guide sections.** The keyword search ranked sections that happen to
+  say "away" above Catch Me Up, so the answer named the feature and gave no command. `missed`, `miss`,
+  `recap` and `afk` now map to the command's own word (`SYNONYMS` in sageRetrieval.ts), and the text
+  found holds `/ai catchup`. This is the weakness a meaning-based search (embeddings) would remove.
+
+**Sorting the question, and the signal pass** (2026-12-26; Sekmeht: "make a catalog of signals that Sage has
+access to … what we should have or keep, or drop, or maybe is a gap"). Every signal was listed and measured
+(`tmp-sage/catalog.ts`: the real predicates and pack builders over a made-up character, 32 questions). The
+finding was that the biggest problem was what went out when it shouldn't:
+- guide sections rode on 20 of 22 questions that were not about the client, and in 14 every section was off
+  topic by its title ("What circle am I?" got Contacts). This is how "what wounds do I have" came to be
+  answered from the Injuries Doll's description on 12-25;
+- Lich was sent its quiet query on 4 of 10 client questions (the words "where", "who", "spell");
+- about 2,900 characters of combat text went with "What am I holding?".
+
+Each source had its own keyword list for "is this mine". Now the question is sorted once
+([sageIntent.ts](../src/renderer/sage/sageIntent.ts), rules, no model call) and the sources read the result:
+
+| Kind | Example | Gets |
+|---|---|---|
+| client | "How do I make a highlight?", "Where is the setting for link safety?" | the guide and commands, your rules, a short state; Lich and the map are not asked |
+| self | "What am I holding?", "How many ranks of Evasion?" | state lines, the detail asked about, Lich when it holds the answer; no guide, no game text |
+| moment | "What just happened?", "Why am I bleeding?" | the recent game text, placed FIRST, plus state |
+| world | "Where is the nearest bank?" | the map data, and Lich for the room to measure from |
+| chat | "thanks" | nothing but the state lines |
+| unsorted | "What is a lava drake weak to?" | state, 1,500 chars of game text, the wiki button; the guide only when the question names a section's whole title |
+
+A client question is one that names a part of Lichborne (`CLIENT_STRONG`), or has how-to wording plus a
+word the game uses too (`CLIENT_WEAK`: map, contact, log, lich…), or is about the player's rules. On 59
+labelled questions the sorter is right on 58; the miss is "What does the red ring on a creature mean?",
+which names nothing of the client. After: no Lich query on a client question, no guide text off a client
+question, average prompt 5,730 → 3,047 characters on the same 32 questions.
+
+Trimmed or dropped: the room description (place and moment questions only), the "Experience" one-liner,
+race and gender when Lich's sheet is sent, Lich's balance (the client's is live), Lich's map tags (out of
+date outside travel), Lich's copy of who and what is in the room (kept: the dead, the prone, the sitting),
+luck and mana type unless asked. Added, all from state the client already held: the creatures in the fight
+by the game's own ASSESS and status list, the town without Lich (`resolvePlace`), how the character is
+connected and who else is open, cast time, aim and held commands, and an **About Lichborne** source
+(version, system, credits). Example questions in the guide ("- *Where is the nearest bank?*") are no
+longer indexed: they matched themselves. A guide sub-section brings its parent section along ("Injuries
+Doll" says what it shows; how to open any Experience is said once, above it).
+
+**Tested as a player would use it** (`tmp-sage/realask.ts`): 70 everyday questions (the room, the
+character, contacts, what is happening, settings, making rules, places) through the real ask path and the
+Gemma 12B, the character standing in a real room of the real Lich map. First run 52 of 58; what it found:
+- **Comparisons.** The model named one of two mind-locked skills, called a 1,102-rank weapon the lowest
+  when another had 412, said the 12-minute effect would wear off before the 4-minute one, and put the far
+  one of two same-named drakes at melee. Each answer is now worked out by Lichborne and stated ("Mind
+  locked right now: …", "Weapon: the lowest is …", "The first to run out will be …", `lava drake #2`).
+- **"Why am I bleeding?"** was answered from the state ("because of a wound"). The game text now comes
+  first for a moment question and the prompt asks for the cause by name; 4 of 4 named the drake.
+- **A contact named in a question** ("when did I last see Saragos") now brings that contact whatever the
+  other words are.
+- **Buttons.** A wiki button was offered for "what exits are there" and "is Binu okay"; "who else of mine
+  is logged in" got Walk buttons to two mines. Both fixed (`sageAnsweredHere`, the names-here rule, and
+  "mine" counting only as a place).
+Final: 70 of 70 at num_ctx 8192 (1.7 s an answer), 68 of 70 at 4096 (the two misses were vaguer how-to
+answers, with the guide text cut). One model, one made-up character, each question asked once per run: a
+check that the plumbing works, not a guarantee about any answer.
+
+**A second, independent check (2026-12-27).** A fresh reader was given the Sage code and the invariants,
+not the author's conclusions, and asked for confirmed bugs only. Nothing sends to the game, no personal
+text skips redaction, no Ollama call can leave loopback, and the prompt stays inside its budget (5,119 of
+5,129 chars with oversize packs at a 4096 context). What it did find, each checked against the code, fixed
+and pinned by a harness case:
+- **A follow-up was sorted as the pair.** `sageAsk` fused the question with the one before and sorted the
+  result. "thanks" after a skills question became a skills question (Lich queried, a full prompt built);
+  "who is that?" after a how-to became a how-to (the guide, no game text). `sageSort` now sorts by the
+  question's own words when they say what it is about, by the pair only when they don't, and keeps the
+  earlier words in the gathering text only when both questions are on the same side.
+- **Game questions read as client questions** on a word both use: "How do I search for traps?", "Where can
+  I buy a scroll?", "Can I transfer coins between banks?", "the key for this door", "the command to hide",
+  "what triggers the trap", "am I bound?", "where can I buy a doll". Those words left `CLIENT_WEAK` and
+  the strong list; their client readings are phrases in `CLIENT_PHRASE` ("search the scrollback",
+  "transfer my settings", a key that is bound). "Triggers" followed by what it sets off is read as the
+  verb. A macro is "bound to" a key, never a bare "bound".
+- **The credits rode on "who made this sword?"** The About source now needs what was made to be
+  Lichborne, Sage, or a bare "this" / "it".
+- **"None" for things not read.** "Lich scripts running: none" when the list had simply never been read
+  (it fills only while a Lich Scripts panel is open); "TDPs: 0. Favors: 0." beside "stats not known yet".
+  Both now say what is known (`scriptsKnown`; a 0 is stated only once INFO was read).
+- **A tie named one skill.** Three weapon skills at 0 ranks gave "the lowest is Bow". Ties are said as ties.
+- **"My combat ranks"** was answered "no skill called combat"; it is a way of saying a group of skills.
+- **"What should I hunt at circle 30"** took 30 as ranks. A number beside "circle" or "level" is passed over.
+- **The semicolon fixer** turned the game command `pick my lockbox` into `;pick my lockbox` when a
+  `;pick` script had been named, and mangled text lying between two code spans. It now reads one code
+  span at a time and leaves a script's name alone when an object follows it the way English writes one.
+- **Two edges in the store.** A throw while starting a run would have left the chat busy until Stop (now
+  settled with the guide's answer and the reason); agreeing to the Claude disclosure after stopping the
+  question didn't save the agreement (it does now, and only the answer is skipped).
+Left as it is: a question is never cut, so a 2,000-character question overflows a 2048-token context (a
+size reachable only by setting it by hand for a small model). After the fixes: 737 harness cases, the
+labelled sorting check unchanged (58 of 59), and the 70 everyday questions 70 of 70 on the Gemma 12B.
+
+**"What should I hunt next?" (2026-12-27, Sekmeht).** Sage answered "I don't have the specific game
+information… check the wiki", with dr-scripts' `base-hunting.yaml` (a rank range per hunting ground) and
+the character's ranks both within reach. Three causes, all in how the question was gathered for:
+- **Lich was never asked.** `wantsInfomon` looks for words about the character's sheet, and "hunt" is not
+  one, so no skill list was read.
+- **The map data was searched for the word.** With no number in the question ("at 50 ranks" was the only
+  form the hunting ranges were used for), the pack was a word search for "hunt" and "next", which found
+  a shrine of the Huntress.
+- **The prompt told the model to decline.** Its rule on game questions named "what to hunt" as the example
+  of something the reference text doesn't cover.
+
+**The join is made in code** (`sageWorld.ts`), by the rule that a comparison is never left to the model:
+- `wantsHuntAdvice`: a hunting question that asks for a recommendation and gives no number. Unless it
+  names a ground the list has ("where can I hunt lava drakes" stays a search for that ground).
+- `combatRanks`: the three defences (Evasion, Shield Usage, Parry Ability) and the attack skills the
+  character has ranks in (the fourteen weapon skills and Targeted Magic), by Lich's own spellings
+  (`base-skills.yaml`). From Lich's skill list when it answered, else from the Experience window's lines.
+- `huntFit`: one ground against those ranks. Each skill is in range, past it (outgrown, no longer
+  learning there) or under it (the creatures are beyond that skill). A defence in range scores 2, an
+  attack skill 1.
+- `huntAdvice`: the pack. The ranks used, then the four best grounds (best score first; among equals,
+  nearest by Lich's routes), each with its range, what dr-scripts' authors wrote on it and its room with
+  the walk command, then "The best fit by ranks: …". When every ground listed suits the same skills, that
+  is said once above the list. With no ranks known it says so, says how to get them (EXP ALL) and that a
+  number can be given instead, and names no creature.
+- A named ground gets the same fit beside it in the ordinary listing ("For this character: In range: …"),
+  so "Can I hunt lava drakes?" and "Am I too strong for lava drakes?" are answered rather than located.
+  `wantsHuntRanks` (the word "hunt", or a fit phrase: too strong, strong enough, ready for, handle,
+  outgrown) is what asks Lich and loads the map for these. `wantsWorld` was left as the place words: it
+  is what `sageIntent` sorts by, and a question sorted as a place question gets no recent game text.
+- A number the player gave is never held against their own ranks, and a range a thousand ranks wide (one
+  ground in the file, a creature that scales to whoever fights it) is listed last, or left out of the
+  number search.
+
+**A judgment, named as one (Principle #10).** The file's header says only "rank range". Holding it against
+the defences and the attack skills, and counting a defence double, is our reading of how players choose a
+ground; it is not something dr-scripts states. It lives in `DEFENCES`, `ATTACKS` and `huntFit`.
+
+**The range reader was wrong for four grounds** (`commentRanges` in main's lichMapData.ts, B695). It took
+any number pair ending a comment line as the range, so "range is a guestimate based on criter level 70-74"
+stretched Ember bulls hillside (325-500) to 70-500, and "creature level 107 - 111" did the same to two
+Storm bull grounds. For the hunting file the range must now stand on the line with the wiki address or be
+set off by two or more spaces (the file's own right-aligned format); a key with a hyphen
+(`red-gold_atiket`) is read too. Measured on the installed file: 327 of 370 grounds have a range, 4
+changed, 1 gained. The Graph map's Find and room card read the same rows, so they are corrected too.
+`commentInfo` reads what the other comment lines say (212 grounds have some) into `MapDataRow.info` /
+`Thing.info`; only Sage shows it for now.
+
+**Measured on the Gemma 12B (`realask.cjs only=hunt`):** seven questions, all answered from the list
+("You should hunt **Lava drakes** (range 900-1300) at `;go2 10990`…", two others named, the Walk buttons
+on the top two). The first version handed over six grounds with the fit on every line: the model recited
+all six, and once said a skill past the range was in it. Four grounds and the fit said once fixed both.
+
+**Every ground with its walk; the nearest place first** (Sekmeht, 2026-12-27, reading the test output:
+"each critter would have a ;go2 clickable action", and "if you are in Therengia, it should suggest the
+Therengia hall, not the Crossing first"). The order was already by Lich's routes: from Riverhaven the
+Therengia hall came first, from Dirge the Crossing's. What changed:
+- Each hunting ground is given with ONE room, the first dr-scripts lists for it (`entryRoom`; the
+  nearest of its rooms when Lich has no route to the first), and the model is told to name each with
+  its range and walk command. All four get a Walk button (`WorldPack.walks`). "What should I hunt at
+  400 ranks" is cut from ten grounds to four for the same reason four was chosen above: handed ten, the
+  model listed ten names and no command.
+- A search says "The nearest to the character is …" before the list, so the answer leads with it and
+  calls it the nearest. The sentence spells out the walk command too: without it the model named the
+  nearest hall and left the command off in about one asking in four (the button was still there). A
+  second entry of the same name at the same room is dropped (dr-scripts files
+  one guild leader under two towns), and a Lich tag lists only rooms not already shown: from the
+  Crossing, "where is the Barbarian guild" named room 7892 three times before.
+Checked from five rooms in different provinces (`tmp-sage/nearest.ts`) and on the Gemma 12B: "The
+nearest Barbarian guild is the Barbarian Guild, Main Hall (Zoluren) at `;go2 7892`", then the others.
+The whole set after the change: 77 of 77 on the final code (an earlier full run missed one unrelated contact question, answering where and not when; it passed in three reruns).
+
+**"What circle and guild am I?" (2026-12-27, Sekmeht, B696).** Answered "You are in the Barbarian circle.
+Your guild is the Boar Clan (Stumara), Crossing (Agonar), and Ratha (Anhh'shre)". Two causes:
+- **The word "guild" is one of the map data's place words**, so the pack of guild leaders' rooms rode along
+  (and two Walk buttons with it), and the model answered from the longer text. The same happened to "How
+  much is in my bank?" (banks and Walk buttons) and "Am I an empath?" (the empaths' rooms). A place noun
+  the character HAS or IS is now taken out before the place words are looked for (`OWNED`: "my bank",
+  "what guild am I", "am I an empath"); a question that still holds a seeking word ("where is my bank",
+  "where is my guild leader") is a place question as before.
+- **The sheet line read as one phrase**: "Character sheet: Human Male Barbarian, circle 150". Even with the
+  map data gone it invites "the Barbarian circle". Each fact is now under its own name: "Guild: Barbarian.
+  Circle (the character's level in that guild): 150. Race: Human. Gender: Male. Age: 34."
+"Am I an empath?" then got "I don't have that information" from "Guild: Barbarian", so the yes or no is
+stated in the pack ("No: the character is a Barbarian, not an Empath."), and a guild's name asked of the
+character makes Sage ask Lich. Six sheet questions on the Gemma 12B: 2 of 6 before, 6 of 6 after; the
+whole set 83 of 83.
+
+**The chat column's comforts (2026-12-27, a polish pass).** All in `SageExperience.tsx`, `SagePopup.tsx`
+and the Sage block of experiences.css; the store was not changed.
+- **A kept draft.** The column unmounts whenever the popup closes, a panel tab hides or the character
+  changes, so a half-typed question lived and died with it. It is now kept per profile in a module map
+  (`drafts`), memory only.
+- **Recall.** Up / Down step through the questions already asked, only from an empty box or while the box
+  still holds the question stepped to (otherwise they move the caret). The list is keyed on the newest
+  question's id as well as the count, because a full conversation (40 messages) drops its oldest pair as
+  it gains a new one and the count alone never changes.
+- **Latest.** Scrolled up, the log fades out at its bottom edge and a pill offers the way back; it reads
+  "New below" with an accent ring when more has been written since (a mark of message count and last
+  text length taken at the moment you left). The log and the pill share `.sage-log-wrap`; the fade reads
+  `--sage-surface`, which the popup re-points at the dialog surface.
+- **Days.** A conversation is kept between sessions, so a bare "19:22" could be any day. A divider names
+  the day wherever it changes, and above the first message when that isn't today (`sage/sageDays.ts`,
+  pure, harnessed). Yesterday is the calendar day before, not 24 hours back. The time's tooltip is the
+  full date; neither ticks (pitfall #145).
+- **The button's mark.** `SageBadge` (SagePopup.tsx) draws a hollow ring on the app-bar icon while Sage
+  is answering with the popup closed, and a filled dot when an answer finished unseen (no `.sage-log`
+  on screen at that moment). Still: fill tells them apart, so nothing animates. It is a leaf with its
+  own subscription, so the app bar never re-renders as an answer streams; what it last saw is kept per
+  character at module level because the leaf is re-keyed on a character switch.
+- **Ask again.** Offered under the newest answer only where asking again could go differently: the guide
+  answered (the model failed, couldn't be reached, was stopped, or wasn't set up then) and a model is set
+  up now, or a model's answer was stopped part-way. It asks the same question as a new turn. Not on a
+  normal answer (the up arrow covers that), and not while no model is set up, when it would only return
+  the same guide text. "Set up" is the config, not a live check: with Ollama still down a second ask
+  fails the same way and says so.
+- **Smaller things.** A slim scrollbar with no arrow buttons (two classes deep to beat global.css, and
+  `-webkit-` rules only, pitfalls #144 and #138). A full stop or comma after a command chip stays on the
+  chip's line (`.sage-nb`; the chip gives up 1.3em so the pair fits). Copy shows a tick in place instead
+  of a toast. A message that arrives while the column is mounted eases in once (`seenRef`), and the
+  popup grows from its notch; both are dropped under epilepsy-safe. Starters are two about Lichborne and
+  two about the game.
+Checked with `tmp-sage/shot/` (the real component on dark and Classic Light at 13 and 18 px; `ONLY=`
+picks frames, since a capture shows only the first screenful).
+
+### 10.8 The catalog, and two ways to ask (2026-12-27)
+
+**Why.** Two answers went wrong on the same day for one reason: Lichborne guessed from a question's words
+which data to send. "What should I hunt next?" got no skills; "What circle and guild am I?" got the guild
+leaders' rooms. The data was right both times. Sekmeht: "make this an MCP server inside of lich… then
+it's up to the LLM to pick and choose", then "if we just organized it and made it clearer for any LLM",
+then "we should have 2 modes, the default clickable 'What do you want to know'… then we can control those
+conversations", and "tag all of the different data elements so we know how these can be mapped".
+
+**Measured first** (`tmp-sage/toolpick.ts`, the local Gemma 12B, 81 everyday questions, nothing executed):
+
+| Who chooses the data | First pick right | Extra time | Notes |
+|---|---|---|---|
+| The model, by tool call (14 tools, each labelled with its source) | 64 of 81 by a strict key, about 68 read fairly | 1.4 s | invented a tool name on 7 questions (`lich_borne_contacts`); fell back to the character sheet when unsure |
+| The model, picking from a fixed list (JSON) | 50 of 81 | 4.3 s | often asked for nearly every source |
+| Code (the sorter in sageIntent.ts) | answers right on 83 of 83 | none | every miss is fixed by hand |
+
+So a 12B local model is not yet a reliable router, and the default way to ask became one where nothing has
+to be routed.
+
+**The catalog** (`sage/sageCatalog.ts`). `SAGE_DATA` is one entry per data point: a named thing Sage can
+read. Each is tagged:
+
+| Tag | Values | Used for |
+|---|---|---|
+| `from` | Lich's memory · Lich's map · dr-scripts' data files · the game as Lichborne shows it · Lichborne itself | the pack's heading, the Sources chip, the question's button |
+| `about` | character, sheet, condition, injuries, skills, magic, money, gear, room, creatures, fight, people, sky, moment, session, connection, scripts, rules, hunting, places, help, app | matching a question to data (`dataPointsAbout`); the next step for free chat and for a tool list |
+| `fresh` | live · read when you ask · as last seen · from a file | the pack's heading, so "as last seen" is said beside a bank balance |
+| `needsLich`, `personal`, `fetch` | | greying a question out; redaction; what to load first |
+
+About 35 data points today: twelve from the game stream, three from Lichborne's own records, eight from
+Lich's memory, seven for the player's rules, three for the map data, and the guide, the About facts and
+the catalog itself. Each reads through the builder free chat already uses, asked for by name
+(`characterState({ only })`, `infomonPack({ sections })`), so a fact is worded once.
+
+**Pick a question** (the default). Nine topics, 77 questions (`SAGE_GUIDED`; 50 until 2026-12-27, when Train and craft, more places, "my other characters", rule use, Catch Me Up and nine help questions were added, see §10.9), each listing its data
+points. A click reads exactly those, heads each with its tags, and the model words the answer. No sorter,
+no search by the question's words, no earlier turns. With no model ready, or when the model fails, the
+data is shown as it is under each source's name (message kind `facts`); "What can Sage read?" is always
+shown that way. A question only Lich can answer is greyed out, with why, on a character not on Lich.
+After an answer the picker closes its list and offers that question's follow-ups ("Next").
+
+**Free chat** is unchanged: the sorter and the source registry (§10.7). **Its first-time note**
+(Sekmeht, 2026-12-27): the first time free chat is opened with a model set up, a card above the box says
+the answer is written by the player's own model from what Lichborne gathered, that a small model can get
+it wrong, where to see other models (the Ollama library, opened in the browser; left out on Claude), and
+that Pick a question reads straight from the data. "Got it" hides it for this computer
+(`lichborne.sage.chatNote` in localStorage, in sageStore beside the mode). After that the Free chat tab's
+tooltip and one line of the empty chat's small print carry the short version. With no model set up it
+isn't shown: free chat then only shows guide sections, and the footer already says so.
+
+**Measured** (`realask.cjs guided`, Gemma 12B at 8192; 50 of 50 after two questions about trigger actions and variables were added): 48 of 48 picked questions answered from their
+data, average prompt 1,565 characters (free chat averages 3,269), 2.9 s. The first run was 47 of 48: the
+catalog list was cut off at the answer limit, which is why that question is now shown directly.
+
+**What this is not yet.** Free chat is not routed onto the catalog, and there is no server. The order
+agreed: the catalog and the picker (this), then a read-only data server on the Lich side to replace the
+quiet `;eq` read (a `.lic` script looks feasible: the installed Ruby 4.0.10 has `webrick` and `json`
+and no MCP gem; read, not built), then model-picked routing where a model measures well. A server must
+be read-only and loopback-only: a tool that sends a game command is unattended scripting. Half the
+catalog is Lichborne's and must keep working without Lich (Principle #2).
+
+**Slash surface.** `/sage mode [pick|chat]`. No command picks a question: the picker is a click surface,
+and `/sage ask` covers typing one.
+
+**Slash surface.** `/sage` (bare toggles the popup), `/sage ask <question>`, `/sage clear`, `/sage mode`; `/guide [topic]`
+opens the published guide at the best section (`helpGuide.findGuideSection`; anchors are made the way the
+published page writes them, and the harness holds them to the guide's own contents links). Tools menu item
+and the `toggle-sage` session action.
+
+**Decisions recorded.**
+- No wiki text is fetched by Sage in this version; it offers `/wiki`. A "Read the wiki page" button (one
+  page, on the click) is agreed and not built.
+- No ⚙ switch per source yet. Agreed: a "What Sage may read" list, with personal sources off by default
+  for Claude.
+- No slash `global` flag, no tool calls, no background gathering.
+
+**Planned next** (Sekmeht, 2026-12-25; the full gap analysis is the plan file
+`lichborne-sage-sources-and-actions.md`): `/macro` and the open-a-window commands (`/settings`,
+`/automations`, `/contacts`, `/map …`, `/layout`, `/experience …`); dr-scripts' own settings help
+(`base-help.yaml`), the scripts on disk, and a **script doctor** that reads a character's setup file and a
+script to say why it isn't running right (Lichborne finds YAML errors, unknown settings and the last Lich
+error; the model explains; nothing is ever edited); a settings registry with `/set`; session-log questions;
+"Ask Sage about this" on menus.
+
+**Harnesses** (machine-local): `tmp-rules-harness` (955 cases, the Sage ones included), `tmp-sage/`
+(`infomon.ts` runs the query in real Ruby against stand-ins; `go2.ts`, `lichask.ts`, `rulesask.ts`,
+`followask.ts` ask the real local model; `tempask.ts` asks ten questions with checkable answers several
+times at each temperature and is the one to rerun after changing a pack's wording; `retrq.ts` prints what
+the help search finds for a question; `shot/` screenshots the real component on dark and light themes),
+`tmp-ollama/` (the provider against a real Ollama).
+
+### 10.9 The Overview's Sage, more picked questions, and the model light (2026-12-27)
+
+Three asks from Sekmeht in one sitting.
+
+**The Overview's Sage: one conversation about every character.** "Right now Sekmeht's Sage opens
+questions about Sekmeht, then Agan Agan's, but Overview should answer questions about anything."
+In Session view nothing changed: the app-bar button opens the active character's own conversation.
+With the Overview open it opens ONE conversation for the window (chat key `SAGE_OVERVIEW`, kept in
+localStorage under `lichborne.sage.overviewChat`, never in a profile: it belongs to no character).
+DragonRealms characters only, like the rest of Sage (`SageHost.dr`; a GemStone character's host
+is registered but never in scope).
+
+- **Whose question is it** (`overviewRoute` in sageStore.ts), in order: a character the question
+  NAMES (two or more: those, together); for a follow-up that leans on the question before it, the
+  same one (`SageMessage.about`); the only DR character, when there is one; the card selected in
+  the Overview (`getOverviewTarget`, the input bar's own target), unless the question says
+  "everyone"; otherwise EVERYONE. A question about Lichborne needs no character and is answered
+  as usual through the showing tab's host.
+- **One character** is answered exactly as that character's own Sage would: the same sorter,
+  sources, Lich query and map, through that character's `SageHost`. Only the chat it lands in
+  differs. The line under the answer says "About Agan".
+- **Everyone** ([sageEveryone.ts](../src/renderer/sage/sageEveryone.ts), pure): each character's
+  snapshot as one block (`characterState` without the room description, plus the detail topics
+  the question asks for, plus the newest game lines for a "what just happened"), under statements
+  Lichborne works out by comparing them: who is not connected, in trouble (dead, stunned,
+  bleeding…), wounded and where, below full health and who is lowest, in roundtime and who is
+  free, and who is in the same room. Every "none" is said outright. No Lich query and no map: a
+  place or a hunting ground is nearest to, or right for, one character, so such a question with
+  no name gets "That depends on the character…" (route `name`) and nothing is guessed.
+  With no model the text is shown as it is (kind `facts`).
+- **Picking** (`OverviewPicker`): an **About** row (Everyone, then each character; it follows the
+  selected card), then either seven everyone questions (asked through the same route with the
+  scope forced) or that character's usual topics (`sageAskGuided(SAGE_OVERVIEW, id, profile)`).
+- **Clicks** carry the answer's `about`: a show command runs in that character's window; a
+  command to type goes into the OVERVIEW's input bar aimed at that character
+  (`setOverviewTarget` + `typeIntoOverviewBar`), because the character's own bar is covered.
+  Known limit: a show command that prints into a game window (`/help highlight`) prints into
+  that character's window, which the Overview covers; it is there when you go back.
+- **Redaction** uses every account in scope (`SageHost.accounts`), since one prompt can now hold
+  several characters' text.
+- **`/sage ask` and `/sage clear`** act on the Overview's conversation while the Overview is open.
+- **Claude's disclosure** is asked by the showing tab's window (a hidden tab can't show a dialog).
+
+Measured on Gemma 12B (`tmp-sage/everyoneask.ts`, three made-up characters): 7 of 7 (6 of 7 until
+the fixture's own contradiction, creatures in the room with an empty combat state, was fixed).
+Only the earlier turns about the same character (or about everyone) are sent with an Overview
+question, so an answer about one character never sits in front of a question about another.
+Routing is harnessed
+with AI off (`tmp-rules-harness`, "overview sage: …"), including that a GemStone character is
+never in an answer.
+
+**More picked questions** (Sekmeht: "I like the worth adding, for sure. And thin help topic is
+good"). 50 → 73 questions, a ninth topic, five new data points:
+
+- **Train and craft** (new topic): climbing, swimming, the nearest forge, and the five crafting
+  societies. All `map.find` with search words tried on the real map data first (`tmp-sage/findq.ts`).
+- **Find a place**: locksmith, tannery ("Where can I sell skins and hides?"), healing herbs.
+- **People**: "How are my other characters doing?" (`me.others`: the everyone text for the
+  player's OTHER characters, passed in as `SageCatalogCtx.others`).
+- **My setup**: "Which rules fire most, and which never fire?" (`rules.usage` → `rulesUsage` in
+  sageRules.ts: the most-fired rule named outright, the top eight, the never-fired; with
+  Automation Analytics off it says nothing is being counted).
+- **Here and now**: "Catch me up on what I missed" (`app.catchup`, direct): what Catch Me Up
+  does and three buttons that put `/ai catchup 30m|2h|1d` in the command bar. It is not a show
+  command, so the player sends it.
+- **Lichborne help**: setting up Lich, contacts, the Overview, panels, the log, the roundtime
+  queue, setting up a model, "What slash commands are there?" (`app.commands`, direct, from
+  `NOUN_HELP`) and "What is new in this version?" (`app.whatsNew`, direct). The search index
+  leaves the guide's What's New section out on purpose, so it is read whole
+  (`guideSectionText` in helpCorpus.ts, `whatsNewText` in helpGuide.ts, passed in as
+  `ctx.whatsNew` so the catalog stays free of the `?raw` import).
+
+Still not built, by decision pending: a "something is wrong" topic and fill-in questions.
+
+Measured after all of it (Gemma 12B at 8192, 2026-12-27): picked questions 73 of 73, free chat 103 of
+103. The free-chat run first came back 102: "…a trigger that sends "stand" when I see "You fall",
+even during roundtime" had been answered with rt=now by the model's own reading of the option's
+hint, and after the guide's wording changed it wrote the plain command instead, three askings in
+three. `makingPack` now reads "even during roundtime", "right away" and "without waiting"
+(`NO_WAIT`) and puts `rt=now` on the stated command and its button itself. The same lesson as the
+other packs: anything exact is stated in code, and a guide edit can move an answer.
+
+**What a character is doing (B699, 2026-12-27).** Sekmeht asked the Overview's Sage "what is
+Sekmeht doing" while the `;pick` script opened boxes, and got "Sekmeht is sitting." Three causes:
+the question had none of the sorter's words, so it was sorted as nothing; the state lines
+(with "Status: sitting") therefore led and only 1,500 characters of game text followed; and the
+model was gemma3:4b. Fixed in code, in `sageContext.ts`:
+
+- `wantsActivity(question)`: "what is X doing / up to / working on / busy with", "is X idle /
+  busy". Not "how is everyone doing" (how they are) or "what should I be doing" (advice). Such a
+  question is now about the moment (`sageIntent`), so the game text leads.
+- `sentCommands(recent, at)`: the commands in the newest game lines, from their echo lines.
+  Lich echoes a script's command as `[pick]>stow my diamond`; Lichborne writes a typed one onto
+  its prompt (`s>stand`). A script's echo is timed by its own line; a typed command by the
+  game's next line, since its prompt may be minutes old. `SageSnapshot.recentAt` (optional)
+  carries the arrival times.
+- `activityText(snap)`: the statements. Busy or idle, decided here (the last command over two
+  minutes old and no roundtime is idle); the Lich script playing the character and how many
+  commands it sent, by first word; the command it is on now, how long ago, and the game's reply
+  (the lines up to the next prompt); the commands before it; roundtime; scripts running; and the
+  posture last, as "It is sitting while it does this (a posture is not an activity)". With no
+  command in the lines, the character's own "You …" lines are quoted, or it is called idle.
+- The pack is first in the prompt (the `recent` source returns it ahead of the game text),
+  leads each character's block in an all-character answer, and is data point `now.doing` with
+  the picked question "What am I doing right now?" (74 questions, 44 data points). The
+  Overview's Everyone list gained "What is everyone doing right now?".
+- `recentText` leaves out bare prompt lines (`s>`, `sR>`). The character's own contact entry
+  no longer brings the contact-list detail along (in the Overview every question about Sekmeht
+  names Sekmeht).
+
+Measured on the scene from the report (`tmp-sage/doingask.ts`, three askings each of four
+one-character questions and one all-character question): gemma3:4b went from "Sekmeht is
+sitting." to "Sekmeht is carefully working at disarming a mildewy mahogany chest…" and "No,
+Sekmeht is not idle. The character is currently disarming a mahogany chest using the `;pick`
+script", 15 of 15. The first cut (a list of the commands and a rule about posture) still
+opened with the posture on the 4B model and invented which hand held the chest; writing the
+busy line, the current command and the game's reply out is what moved it. The Gemma 12B names
+the script and lists the earlier commands as well (5 of 5).
+
+**A recap request, and the two prefixes (B700, 2026-12-27).** Typed in free chat, "catch me up on what I
+missed" was sorted as a question about the client and given the guide. gemma3:4b answered "I have
+summarized the last 30 minutes…" with a fight taken from its own earlier hunting suggestion in the
+conversation, and gave the command as `;ai catchup 30m`. Two fixes, both in code:
+
+- `wantsCatchup` (sageIntent.ts) recognises a REQUEST for a recap. `sageAsk` answers it as the picked
+  question `here.catchup` (direct: the text and three `/ai catchup` buttons, no model), keeping the
+  typed words. A question about the feature still goes to the guide.
+- `fixSlashCommands` keeps the prefixes apart (Sekmeht: "Lichborne commands are /, lich commands are
+  ;"): a semicolon on a Lichborne command becomes a slash, a slash on a Lich script becomes a
+  semicolon. `LICH_OWN` lists Lich's own commands that share a name with a slash noun (`;alias add`,
+  `;vars set`), which are never touched, and a script the reference text named keeps its semicolon.
+
+**The session log as a data point (2026-12-27).** Sekmeht: "logs should be something that should be a
+data element and be available." Two data points, `log.hour` and `log.day` (46 data points, 76
+questions), read through the main-side reader Catch Me Up already uses (`buildCatchupDigest`), asked
+with a body budget of 0. So Sage gets the digest's exact tallies and none of the log's text: deaths
+(with their times), skill ranks gained, hits taken by attacker and body part, work orders, bank
+changes, and who spoke nearby. `logTallies` (sageLog.ts) states each one, "none" included, says
+when logging is off, when the log could not be read and when it has no lines, and says how far back
+the log really reaches when it starts later than asked. The picked questions "What have I done in
+the last hour?" and "What have I done in the last day?" are `direct`: the tallies are shown as
+read, with no model. A typed "how many ranks did I gain today?" is routed to them (`logQuestion`).
+A prose recap remains Catch Me Up's. Not done: other stretches (a week), the Overview (the log is
+per character; pick a name there), and free-chat questions with no stretch of time in them, which
+are about this play session and answered from Lichborne's live session record.
+
+**The log's last 5 minutes for a question about the moment (2026-12-28).** Sekmeht: "I'd like for logs
+to be an available dataset for Sage. For example, what am I doing right now could look at the last 5
+minutes of logs but with an emphasis on the most recent activities." Until then such a question read
+the 80 newest lines on screen. Now `SageHost.logLines` reads the last `SAGE_LOG_MINUTES` of the
+session log (every logged window, minus Lichborne's notices and the table-like windows Catch Me Up
+skips), and the store hangs them on the snapshot as `history`. `momentLines` picks the log's lines when
+they were read and the screen's otherwise, and both the activity statement and the game-text pack
+read through it. The emphasis is by construction: the command under way and the game's reply come
+first, then the nine commands before it, then the count for the whole 5 minutes ("130 commands:
+disarm 27 times, get 26 times…"); the text pack keeps the newest lines that fit. Data points
+`now.doing` and `log.recent` (47 data points) carry it into Pick a question ("What am I doing right
+now?", "What just happened?"). On gemma3:4b with five minutes of box-opening behind the scene from
+the report: 10 of 10 (`tmp-sage/doingask.ts log`). With logging off the answer says it came from
+the game window.
+
+**More questions read the log (2026-12-28).** Sekmeht: "with logging a new datapoint, I think other
+questions should be able to read from it." Added: a game question the sorter can't place reads the
+last 5 minutes too; the Overview's all-character answer reads each character's log before a model
+is asked; "What is in this fight?" gets `log.recent`; "Am I hurt, and where?" gets `log.hits` (what
+landed the hits, where, and any deaths, from the hour's tallies); and a new picked question, "Who
+has been talking near me?", shows `log.spoke` as read. 49 data points, 77 questions. Each question
+is given only the reading it needs. Also from this round: with no command in the lines, the
+activity statement now says the newest of the character's own "You …" lines as "what it is doing
+now" (listed oldest first, gemma3:4b answered "You are standing"). Picked questions on gemma3:4b
+after it: 76 of 77, then 75 of 77 on the next run (the steady miss is "How do I see all my characters at once?", a guide answer; "Which rule groups are on?" flips between runs).
+
+**The last two picked misses (2026-12-28, Sekmeht: "what can we do to get our picked questions to 100%").**
+Neither question needed dropping; both were what Sage handed the model.
+"Which rule groups are on?" was given "Rule groups: Hunting (off). Group Mode: Town." and gemma3:4b
+answered "Town is on": nothing said that no group was on, and a mode read as a group. `groupsLine`
+(sageRules.ts) now says it outright ("Rule groups on right now: none. Rule groups off: Hunting. Group
+Mode: Town (a mode is a saved choice of which groups are on; it is not a group)."), a question about
+the groups alone no longer carries the rule counts, and the picked question is shown as read
+(`direct`), like the other questions whose data is already a list.
+"How do I see all my characters at once?" searches the guide for "Overview". The search ranked the
+section's part 3 first (the All button, macros) and part 1 (what the Overview is and how to switch to
+it) last, and the model answered from the first part it read. Two changes, for picked help questions
+only: `inReadingOrder` puts the parts of one section in the guide's order within the places the
+search gave them, and a question can set `take` to hand over fewer parts. Order alone gave parts 1, 3
+and 4 and still missed 1 asking of 3; with `take: 1` (part 1 alone) the answer named `/view` and the
+top-bar control 10 times of 10. Free chat keeps the search's order, because its questions are about
+one detail and the part that covers it should stay first. Result on gemma3:4b: picked questions 77 of
+77, three runs in a row; free chat 78 of 103 on the same code (76 before; that set moves a question or
+two between runs).
+
+**Free chat sends less (2026-12-28, Sekmeht: "some kind of structure, tagging, categorization of the
+data so the LLM knows what to choose better").** The 25 free-chat questions gemma3:4b missed were the
+same on two runs, and most were not missing labels: every pack was already headed with its origin.
+The model was handed too much. A picked question hands over one or two data points; a typed question
+about Lichborne averaged about 7,600 characters, and every question carried all of the character's
+state. So the choosing is done by Lichborne, with the tags the catalog already has.
+1. *A question about Lichborne carries none of the character's state.* The `character` source
+   returns nothing for `intent.client`. Three misses were that state leaking into a how-to answer.
+   Free chat: 78 → 82 of 103.
+2. *The state lines are sent by subject* (`sageSubjects.ts`). `SUBJECT_WORDS` lists the words that
+   name each catalog subject; the character's own names count too (an active spell, a player or
+   creature in the room, a contact). Each part of the state lines carries the tags of its `now.*`
+   data point (`STATE_SUBJECTS`), and only the tagged parts go, plus who the character is. "What am
+   I holding?" sends two lines. A question that names no subject sends every part, so a missed word
+   costs nothing new. A new subject, `timers`, was split from `condition`, and active spells are
+   tagged `magic` only, so "am I hurt" no longer brings the roundtime and the spell list.
+   Free chat: 87 to 90 of 103 over three runs; average prompt 3,741 characters.
+Two things found on the way. "How much money do I have in the bank?" was read as a search for a bank
+(`OWNED` in sageWorld.ts now takes that phrasing out). And with only the timers sent, "why hasn't my
+attack gone through" was answered from the combat lines in 3 askings of 4, until the held-command
+line was reworded to say what happened to the command. Picked questions stayed 77 of 77 and the
+Gemma 12B 103 of 103. Still missed on gemma3:4b: a named item among several ("How long until Bear
+runs out?" is answered with another spell even when the spell list is the only line sent), commands
+with several options, and lore Lichborne doesn't hold. Those are the next three steps: the named
+item's own line first, the command Lichborne built as the answer, and "nothing held" said in code.
+The generated data catalog prints the subject table.
+
+**The three steps after that (same day, Sekmeht: "yeah").**
+3. *The detail sections follow the subjects too, and the spell line is written for a small model.*
+   The two spell questions were still missed, and an experiment (`tmp-sage/spellword.ts`) showed why:
+   the spell line alone was read right 15 times of 15. What broke it was a second block riding
+   along: the detail source's own words matched "wear off" (worn items) and "how long" (the play
+   session). A detail section now goes only when its words match and the question named its
+   subject (`TOPIC_SUBJECTS`). Run again with several askings per question, "Bear (4m)" was still
+   misread in 4 of 8; "Bear (4 minutes)" was right 8 of 8, but "which lasts longest" then failed 8
+   of 8 until the line said that as well. `spellsLine` writes the times out and states both ends:
+   48 of 48. Free chat: 90 to 91 of 103, the character group 22 of 22.
+4. *A rule the question names every part of is built by Lichborne* (`sageBuild.ts`). Eight misses
+   were commands: a red highlight written `#ff0000`, a bold highlight without its bold, and three
+   triggers where the button under the answer (built in code) was right and the model's own command
+   was not. The decision (Sekmeht): the code's version wins. `buildCommand` writes the whole
+   `/highlight add`, `/mute add` or `/trigger` command when the text is in quotes and one is asked
+   to be made, checks it with `parseSlash`, and the chat shows it as the answer with a sentence on
+   what it does (kind `direct`, tagged "Answered by Lichborne"). No model is asked, so it is the same
+   on any model or none. Anything not whole goes to the model as before. Free chat: 95 to 96.
+5. *Game lore is answered in code* (`wantsLore`). Lichborne holds no lore, and asked what a lava
+   drake is weak to the model answered "flame". A question the sorter cannot place that asks what a
+   thing is, does, drops or is weak to gets "Lichborne doesn't hold that" and the wiki button. Free
+   chat: 95 to 99 of 103 over four runs; the Gemma 12B 103 of 103; picked questions 77 of 77.
+Still missed on gemma3:4b: two room questions answered with a fragment or a quoted line ("Is
+anything dead in here?" → "A lava drake."), a trigger with no text in quotes, and two hunting
+questions where it lists fewer grounds than it was given.
+
+**Bug check of the five steps (same day; never released, so no B-numbers).** Probed with awkward
+questions (`tmp-sage/probe.ts`), on the principle that a built answer is never seen by a model, so
+whatever the builder misreads reaches the player as a confident wrong command.
+- *Built when it should not be.* "How do I make the highlight for "lava drake" bold?" is a change
+  to a rule that exists, and an add made a second one; "hide the "Thoughts" tab" and "mute the
+  "ding" sound" became mutes of game text. Now: "the/my highlight|trigger|mute" is never built,
+  "hide" counts only with lines or text, and interface and sound words rule a mute out.
+- *Built with part of the request missing.* "With a glow", "underlined", "only in the thoughts
+  window", "called Drakes", "for my Hunting group" and "dark red" were dropped without a word. Now
+  a request the one-line command can't express is left to the model; glow is read; a shade joins
+  its colour when Lichborne has that name (darkred) and is refused when it doesn't; two text
+  colours, or "fire" on its own, are refused.
+- *A rule the character already has.* The command is still built, but the answer opens with "You
+  already have a highlight for …; this command makes a second one" and carries a button that opens
+  the existing rule in its editor.
+- *The parser must read the text back.* A quoted text ending in a backslash would swallow the
+  closing quote; the built command is refused unless `parseSlash` returns the same text.
+- *State parts dropped by the subject matching.* "What's my stance?" lost the stance line (the
+  status part is now tagged `fight` too), "Who is hurt?" the room (a bare "who" names people,
+  except "who else of mine" and "who am I"), "Can I cast yet?" the roundtime, and "Is it day?" the
+  sky section, because a detail section was gated even when the question named no subject at all.
+After the fixes: gemma3:4b free chat 96 to 98 of 103, picked 77 of 77, Gemma 12B 103 of 103.
+
+**Two picked questions that answered about another character (Sekmeht, 2026-12-28).** Playing Agan,
+a Moon Mage, with Sekmeht, a Barbarian, also logged in: "Which of my characters are logged in?"
+answered "Sekmeht is currently logged in", and "Where is my guild leader?" answered with the
+Barbarian guild. It read as one character's chat reaching the other's. It was not: a picked question
+sends no earlier turns, and each character's Sage reads through its own host. Both reproduced from
+the data alone.
+- *Logged in.* The connection line listed "other characters open in Lichborne: Sekmeht (connected)".
+  The character asking was nowhere in it, so the model named who it was given. `loggedInLine` now
+  says the whole answer ("Characters logged in through Lichborne right now (2): Agan (this character)
+  and Sekmeht."), a data point of its own (`me.characters`) carries it, and the picked question is
+  shown as read, with no model.
+- *Guild leader.* The picked question searched for "guild leaders Moon Mage". `worldPack` tries a
+  question whole and then in parts, and adds what each finds. The whole phrase found the Moon Mage
+  leaders; the part "guild leaders" then added the first six guild leaders in the alphabet, which
+  are all Barbarian, and one of those was nearer. Run over about 45 place questions on the real map
+  (`tmp-sage/placediff.ts`), the same fault sent "where is the Moon Mage guild" to the Barbarians,
+  "the Crossing bank" (asked in Shard) to Shard's bank and "where can I hunt lava drakes" to a shop
+  selling calavarite runestones. Now a match that names only some of the question's words another
+  match names is dropped. A Lich tag is counted as naming "guild", "leader" and "hall", since the
+  Barbarian guild's tag is just "barbarian" and is often the nearest hall.
+- *The first six towns.* Fixing that showed a second fault under it. Each search kept its best six
+  matches, and equal matches come out in the alphabet's order of towns (dr-scripts files one entry
+  per town), so only six towns were ever measured for distance. From Shard, the nearest gem shop,
+  vault, pawn shop, exchange, tannery, repairer and NPC empath were all in other towns; from the
+  Crossing most were right by the luck of the alphabet. Now every town's entry of a name already
+  among the best six is gathered before distances are compared.
+- *Free chat.* Typed, "Where is my guild leader?" searched for any guild's leader; it is now
+  looked up under the character's guild (below). It also brought the group list (the word "leader"), and gemma3:4b
+  answered "Your guild leader, Qij": the group's leader. The group list no longer goes with a
+  question about a guild leader.
+- *Bug check of the fix (same day).* Probed on the real map with every guild from the Crossing
+  and from Shard, and with longer typed questions (`tmp-sage/placeprobe.ts`). The word search was
+  still wrong for two characters: a Commoner, who has no guild, was sent to the Barbarian leader
+  ("guild" and "leaders" were all that matched), and a Bard in the Crossing was sent to Barder
+  Town, a Lich tag that only starts with "bard". And "my guild leader in Shard" ignored Shard. So
+  the question is no longer searched for at all: `guildLeaderPack` looks up the exact
+  `Guild leaders: <guild>` entries dr-scripts files (all eleven guilds are there), takes that
+  town's when the question names one, and says outright when the guild has no leader listed or is
+  not known. The picked question and free chat (`asksOwnGuildLeader`) both use it. In free chat a
+  follow-up that names another place ("and the bank?") is searched by itself. All twelve cases from
+  both rooms come out right. Left as they were, because they are older and about word search in
+  general: a town named beside something the data lacks ("a leather backpack in the Crossing")
+  answers with that town's best-known places, and "deposit coins" finds the forage item "coin".
+- Of 90 searches (45 questions from two rooms) 24 changed their nearest place, every one a
+  correction; harness 955; gemma3:4b free chat 99 to 100 of 105 (two questions added), picked 77 of 77.
+- On starting a new chat for each picked question (Sekmeht's first thought): not needed for
+  correctness, since a picked question already stands alone, and it would clear answers a player may
+  want to scroll back to. Free chat keeps its conversation, and starting over is the player's to press
+  (the **New question** / **New chat** button, below).
+
+**Bug check: performance, and a computer with no Ollama (2026-12-28).**
+
+- *The log read was unbounded.* Sage's 5-minute read went through `readWindow`, which reads and
+  parses the whole day's file synchronously in main. Timed on the real logs here: 33 to 435 ms
+  (a 21 MB day), on the process that reads every game socket, once per question about the moment
+  and once per character for an all-character question. `readRecent` now reads the last 1 MB of
+  today's file: 12 to 20 ms on the same logs, the same rows (`tmp-sagelog/recent.ts` compares
+  the two on a made-up 3 MB day and on every real log, and checks the fall-back when the tail
+  doesn't reach).
+- *The row cap was applied before the skip list and was too small.* 600 rows were taken in main
+  and the table-like windows filtered out afterwards in the renderer, so on a busy character most
+  of the 600 were inventory and spell repaints. Even filtered, a real five minutes holds 1,000 to
+  1,650 lines (about half bare prompts), so the answer said "5 minutes" over about two. The skip
+  list is now applied in main before the cap, the cap is 2,500, and when it is reached the text
+  says how far the lines really go.
+- *A log that isn't keeping commands or game text* (Session Log settings) can't say what the
+  character is doing; the screen is used then.
+- *No Ollama.* Measured with nothing on the port (`tmp-ollama/absent.ts`, the real handlers):
+  status 51 ms, the light 3 ms, a pre-load 11 ms, the Test button 8 ms, a question 10 ms, the
+  release at quit 2 ms. Nothing is called at all until a model is chosen. Found and fixed: main
+  sent the `loading` status (so Sage said "Loading the model…" and the light went amber) for a
+  program that wasn't running; the not-ready sentence said "No Ollama model is chosen yet. Pick
+  one" to someone with no Ollama; Settings' "not found" hint gave the download link but not the
+  model to get; and Sage gave no way to the setup. Now: no `loading` status unless Ollama answers,
+  one sentence naming the three steps everywhere, the pull command in the hint, and a **Set up…**
+  link in Sage's footer that opens Settings at AI.
+
+**The AI data catalog.** `docs/Lichborne-AI-Datacatalog.md` is generated by
+`tools/gen-ai-datacatalog.mjs` from `SAGE_DATA`, `SAGE_GUIDED`, `SAGE_TOPICS`, `SAGE_SOURCES` and
+`CATCHUP_TIERS`, so it cannot drift from what the AI features read; `--check` exits 1 when it is
+stale. CLAUDE.md lists it with the other AI reference files to read before, and update with, any
+AI change.
+
+**The model light.** The dot at the bottom left of Sage was green whenever a model was SET UP,
+which said nothing about whether the next answer would start at once. Now (Sekmeht): **green** =
+the model is in memory at the context size Lichborne uses, **amber** = Lichborne is loading it
+(a question that found it missing, or a pre-load), **red** = not in memory, or Ollama isn't
+answering, or no model can answer; the words beside it say which. A Claude key has nothing to
+load and is green when set up.
+
+- Main answers one question, `ai:ollama-loaded` (`ollamaLoadedInfo`): Ollama's `/api/ps`,
+  matched on name AND context size (the rule a chat's own "loading" status uses), with Ollama's
+  `expires_at`. It loads nothing. Checked against the real Ollama (`tmp-ollama/loadedinfo.ts`):
+  closed port, not loaded, loaded with "unloads in 300 s", another size not loaded, not loaded
+  after an unload.
+- The state lives in aiClient.ts (`refreshLocalModelLight`, `useLocalModelLight`), because that
+  module hears every request start and end: a chat's `loading` status turns it amber, `running`
+  and the end of the request look again, and so do Sage opening, the window gaining focus, a
+  setting changing, pointing at the light, and a pre-load finishing.
+- **Nothing polls.** One timer is set for Ollama's own unload time, so the light goes red when
+  the model actually leaves memory. Another program loading or unloading the model in between is
+  seen at the next of the moments above.
+
 ---
+
+**Starting over, and a pass over the layout (2026-12-29, Sekmeht).** The footer's small Clear is gone. One
+button sits at the end of the row that switches between the two ways to ask, named for the way in use:
+**New question** while picking, **New chat** in free chat.
+
+| Part | Rule |
+|---|---|
+| When it asks first | Only when the conversation holds a typed question. Picked answers are one click away, so a conversation of those alone is dropped at once. |
+| While a picked question is answered | The same slot holds Stop, so the row never shifts. In free chat Stop is the send button, and New chat is disabled in place. |
+| Nothing asked yet | Disabled in place, with a tooltip saying so. |
+| A narrow docked tab | The plus alone (`.sage-form` is a query container; under 24em the label is hidden, the tooltip and `aria-label` still name it). |
+| The two ways to ask | Drawn as one switch (a track holding both), so they don't read as two more topic chips above the topics. |
+| The footer | The model light alone. |
+
+`/sage clear` does the same and is unchanged. The pass also found that the free-chat note card and the
+small line under every answer ("Answered by …") shared the class `.sage-note`, so each answer's note was
+drawn as a bordered card; the card is now `.sage-notice` (UX #10c: check a class name is unique before
+using it). Checked on screenshots of the real component, dark and Classic Light, at 250 to 440 px wide.
+
+### 10.10 dr-scripts' data files as knowledge (2026-12-29)
+
+Sekmeht, 2026-12-28: "Take a look at all of the base.yaml files… There's a lot of rich metadata that is both being used in graph, but also available for knowledge… this should totally be a datapoint in our catalog, each base really registered into it and available to the LLM."
+
+**What was there.** `{Lich}/scripts/data` holds 32 `base-*.yaml` files. The map read 11 of them, and only as places (a name and its rooms). The other 21 never reached Sage, and several fields of the 11 were dropped: a town's currency and exchange fee, what crafting materials cost, where recipe parts are sold.
+
+**What was built.**
+
+- **A registry of every file** (`LICH_DATA_FILES`, shared/lichKnowledge.ts): what each holds, whether it is read as places, which book reads it, and what is left out. Seven are not read and say why (script internals; one is a Ruby object).
+- **A second reader in main** (lichKnowledge.ts), beside the map's. It reads 16 files into plain shapes: towns, remedies, script settings, recipes, ingredients, stock and parts, spells, stealing, anatomy charts, constellations, theurgy, picking, skill sets and creature kinds. Same rules as the map reader. Measured on the real folder: 113 ms in all on a first read, the longest single file 30 ms (recipes), 466 KB once read. It runs only when a question needs it, one file per turn of the event loop, and is cached until a file changes.
+- **Eleven books** (`SAGE_BOOKS`, sage/sageKnowledge.ts). Each says which questions it is for (`wants`, by words alone, before any file is read) and turns a question into a few stated lines (`read`).
+- **Twelve data points** (`ds.town` … `ds.reference`, and `ds.files`), nine picked questions, and one free-chat source (`knowledge`).
+
+**The rules a book follows.**
+
+| Rule | Why |
+|---|---|
+| Look up, never hand over | The recipes alone are 200 KB. The local model reads 8k tokens. A book returns the entries the question names. |
+| Join in code | "What heals my wounds" is three sources: the character's wounds, the herb for each, the nearest shop. A 4B model does not join them. |
+| Say what the data does not say | These files hold what scripts need. A spell's entry has its guild and skill, not what it does. The reading says so. |
+| Null when nothing is named | So `wants` can be loose. A picked question always gets the default reading. |
+| Field meanings come from the scripts | Each was read in the script that uses it (Knowledge.md). Where a meaning was not certain, the field is left out. |
+
+**Joins made in code.**
+
+| Book | Joined with | Answer |
+|---|---|---|
+| remedies | the character's wounds and scars; the herb shops the map already reads | the herb for each part, the nearest shop, its listed price, a Walk button |
+| town | the character's room and Lich's routes; the character's guild | the nearest town's coin, exchange fee, services and own guild leader |
+| stealing | Thievery ranks; routes | the items whose recorded range holds the ranks, nearest first |
+| charts | Scholarship ranks | how many charts are within reach, the hardest, the next |
+| constellations | circle and guild | what can be observed, with and without a telescope |
+| scripthelp | the Lich scripts running | the settings each running script reads |
+| recipes | Outdoorsmanship ranks; routes | a recipe's needs, where its parts are sold, whether an ingredient can be foraged |
+| spells | the spells Lich says the character knows | a named spell's data, or everything known sorted by skill |
+| picking | the last few minutes of game text | which trap was just described, and the lock's step on the game's ladder |
+
+**Three things found while wiring it in.**
+
+1. *Fetching for one source fed another.* A book needs Lich (ranks) or the map (the nearest shop). Both were then present for every source. "What currency does Shard use?" got every hunting ground named "Shard …" from the place search, and a setting question got the whole character sheet. The `lich` and `world` sources now gather only when the question is their own. A book that names rooms itself (`places: true`) replaces the place search, and the recent game text is left out when a book answered.
+2. *"Setting" sorts a question as Lichborne's.* "What does the safe_room setting do?" is about dr-scripts. A name with an underscore is never a part of Lichborne, so the script-settings book is the one book a client-sorted question can reach, and when it names a setting the guide's pages on Lichborne's Settings are left out. "Where is the setting for link safety?" does not reach it.
+3. *A guide edit moved two answers.* A longer Sage row in the Feature Matrix put that section into the hits for "what version am I running" and swapped a part of the Injuries Doll section. Found by asking against copies of the guide with one edit undone each (`GUIDE=` in realask). The row was put back.
+
+**Lore.** "What does Tsunami do?" used to get "Lichborne doesn't hold that" and a wiki button. When dr-scripts' data names the thing, the answer now shows what the data holds (a Barbarian berserk, its command), says the rest is on the wiki, and keeps the button. Still no model: it would fill in what the data leaves out.
+
+**Measured on gemma3:4b** (num_ctx 8192, temperature 0.2, 2026-12-29).
+
+| | Result |
+|---|---|
+| The 18 new free-chat questions | 16 of 18 on the first run, 18 of 18 three runs in a row after two lines were reworded |
+| All free-chat questions | 115 to 119 of 123 over three full runs. The misses move between runs among older questions (two about the room, what the character is wearing, two about making a trigger or alias, two about hunting); the hunting prompts were the same size and sources as in a run that scored 7 of 7, so that part is the model varying, not this change |
+| All picked questions | 86 of 86, twice |
+| Average prompt for the 18 | 1,730 characters, about 1.1 s an answer |
+
+The two rewordings: "herbs A, B. Made remedies: …" was answered with the second list, so the line now reads "use the herb A or B. Other remedies…"; a recipe's needs given one fact per sentence were answered with the part alone, so they are one sentence, "To make one you need: …".
+
+**Bug check (2026-12-29).** The benchmark's questions were all ones a book should answer, so it could not show a book answering a question that was not its own. A probe did (`tmp-sage/knowprobe.ts`: 37 questions on the real files, each asked as a wounded and as an unhurt character).
+
+| Question | What happened | Now |
+|---|---|---|
+| "What is the bank for?", "What is the command for hiding?" (wounded) | The remedy book's "what is X for" matched, and the character's wounds and their remedies went with the question. The first also lost its place search. | The book reads only for a question about healing, or one that names a herb or remedy. |
+| "Where is the Thieves' guild?" | The stealing list, and no place search. | "Thieves" no longer reaches the stealing book; "Thievery" does. |
+| "Is anyone here observing me?", "How do I predict the weather?" | The constellation list. | Only for a question about observing the sky, or one that names a body. |
+| "Can I trap a rat?" | A note that no trap description is in the game text. | Only for a question about the box, the trap or the lock. |
+| "Where is the forge?", "Where is the Forging Society?" | "The recipe list has no recipe the question names", beside the place. | Only for a question that asks what something takes. |
+| "Where can I buy healing herbs?" (unhurt) | A remedy table with no shop in it, and the place search left out. | Nothing from the remedy book. The place search is left out only when a book named a room (`BookReading.rooms`). |
+| "What money do I have?" | The town's currency. | Not the town book's question. |
+| "What does safe_room do?" | "Lichborne doesn't hold that" (sorted as game lore). | A dr-scripts setting is never lore: the setting's description goes to the model. |
+| "How do I use $rt_left in a trigger?" | "dr-scripts has no setting called rt_left". | A name after `$` is a rule variable. |
+| "How much are lockpicks?" | Marked "found nothing", with a note about a box. | The prices alone. |
+
+The rule that came out of it: `wants` may be loose because it only decides what to fetch. `read` decides whether the book speaks, and it must refuse a question that is not its own, because a reading that should not be there narrows the state lines, drops the recent game text, and can cost the place search. Each book now has a second, tight test for its default reading; a named entry passes by its name.
+
+Also fixed: a herb named in a lore question ("what does jadice do") is answered from the remedy lists, as a spell is; an alchemy herb with an everyday first word ("white blossom", "marsh woundwort") is found by its whole name only; a file that failed to read is not remembered as failed (a file locked for a moment keeps its size and time); two windows asking at once share one read; a room written as "0" is no room; the lore path can no longer leave the chat busy if its read throws.
+
+Each book now states what it is joined with and gives example questions (`joins`, `examples`); the data catalog prints both.
+
+| After the fixes | Result |
+|---|---|
+| Rules harness | 991 → 1,000 |
+| Questions about the data files (three added) | 21 of 21 on the first runs; 20 or 21 since. "What can I steal at my ranks?" in free chat missed 3 askings in 5: a correct list with the `;go2` commands left out of the text (the Walk buttons still had them). What it was handed did not change. |
+| All free-chat questions | 120 to 121 of 126 over three full runs (the misses are older room, trigger, hunting and place questions, and move between runs) |
+| All picked questions | 86 of 86 |
+
+**Read when asked (checked 2026-12-29).** Sekmeht picked "What does this town have, and what coin does it use?", got the answer at once, and asked whether it was a stored response. It is not: the question is `direct`, so no model is asked, and that is the whole reason for the speed. Every ask stats the 16 knowledge files (size and modified time) and reads them again when any changed; an unchanged ask reuses the last read.
+
+| `tmp-sage/knowlive.cjs`, on copies of the real files, one process | Currency line | Services | "Is Moonbeam Frenzy a cyclic spell?" | Read time (the two copied files) |
+|---|---|---|---|---|
+| As dr-scripts ships them | kronars | 23 | no reading (no such spell) | 16 to 27 ms |
+| Asked again, nothing changed | kronars | 23 | no reading | about 2 ms (stats only) |
+| After the copies were edited: Crossing's currency changed, a `tattoo_parlor` entry added, a spell added | doubloons | 24, with "Tattoo parlor (Inky): Lich room 12345" | "a Moon Mage spell… Cyclic: yes" | 6 to 13 ms |
+
+The service name and the spell were ones the code had never seen, so neither list is fixed in code. What is fixed: which files are read (`LICH_DATA_FILES`), which fields of an entry are taken, and the wording of an answer. A new `base-*.yaml`, or a new field, needs a change to the reader. This ran against the main-process reader and the books; the renderer's cache (`lichKnowledgeLoad.ts`) uses the same stamp and was read, not run in the app. In free chat the same reading is handed to the model as reference text, so an updated file changes those answers too: the model itself holds none of this.
+
+**The guide edit that went with it moved an answer.** Two sentences were added to the User Guide to say this. One, in the "Pick a question" paragraph, took "How do I open the Injuries Doll?" from right in 4 askings of 4 to right in 1 of 4 on gemma3:4b (found by asking against copies of the guide with each sentence alone). The same sentence placed in the "What dr-scripts knows" paragraph left it right 5 times of 5, so it went there. Full runs after: free chat 120 of 126 twice, picked 86 of 86 twice.
+
+**Not built.** Reading the character's own `<Character>-setup.yaml` to say which settings are set (the next step for "why isn't my script working"). base-sigils (a Ruby object). The Graph map's share: currency on the room card, stealing as a Find row, theurgy shops and altars.
+
+**No slash command, by decision**: the picked questions and free chat are the surface (Principle #11).
 
 ## 11. Backlog
 
@@ -7630,7 +8764,7 @@ FIXED-height (never auto).
   existing `+` menu. **No 4-slot cap** — the limit was a zone-system artifact, gone here. An empty panel
   window shows the `EmptyPanelSlot`-style "add a stream" placeholder.
 - **Add Window ▸** menu always lists any chrome kind **not currently present** (so the command/vitals/etc.
-  bar can never be permanently lost) plus "New Panel."
+  bar can never be permanently lost) plus "New Panel." (In the Layout Manager this is the **Add a window** row of the Windows section since v2.0.0, a button per kind: §43.7.)
 - **Reset Free Layout** re-runs the §33.6 conversion (the recovery path if a layout gets wedged).
 
 ### 33.9 Theming & accessibility
@@ -9560,6 +10694,12 @@ across a full day.
      the mouth row is read once, a moonskin figure gets no facial hair). Left as known: the tend
      menu opens only with the mouse; a stray non-wound "You have" line inside a reply would stop it
      clearing (never seen); a reply you type during one of the doll's quiet reads is hidden too.
+6. **Experience #5 — Sage (BUILT v2.0.0, Beta).** The chat helper, specified in §10.7. It is an
+   Experience so it can float or dock like the others, but its conversation lives in a module store
+   and not in `ExperienceProps` (pitfall #140). Two things in its registry entry are new:
+   `needsAI` (left off the shelf and the `+` menu while "Enable AI features" is off; one already
+   placed shows a line saying how to turn AI on) and `games: ['DR']` for now. The app-bar icon
+   opens a popup attached to the button, not this window. Slash: `/sage`.
 ---
 
 ## 35. SceneParser — Scene-Event Capturer Registry (designed 2026-06-12; Phase 1 built)
@@ -9853,6 +10993,8 @@ Every sibling client owns a client-command prefix — Lich `;`, Genie `#`, Profa
   **Theme contrast for swatch text:** anywhere a color name is drawn IN its own color (`/colors` rows, palette chips), `contrastBackingFor(hex, surfaceVar)` adds a neutral backing chip when the color's luminance sits within 0.18 of the live surface's (`--bg-app` for game-window rows, `--bg-raised` for the popover) — so `black` stays readable on dark themes and `white`/`ivory` on light ones, while most colors render bare. Solved with per-segment data (`TextSegment.bg` / inline chip bg), not CSS — the colors are USER data, not theme vars. Any future surface drawing user colors as text should call the same helper.
 - **Quoting** — `"..."` with `\"` escape; single-word args can go bare.
 - **Flags** — bare booleans (`bold`, `glow`).
+- **A bare option value (v2.0.0)** — a word that is a value of exactly one option of the command is read as that option: `/highlight add "dove" regex` is `mode=regex`, `line` is `scope=line`. It applies only where no plain argument takes the word (a color slot it isn't a color for, or no slot left), so `/highlight add "x" gold` is still the color and `/highlight list line` still filters. A word two options share (`on`, `off`) is refused as before, and a flag stays a flag (`glow`). Sekmeht asked whether color and mode should swap places after Sage wrote the bare form; this makes order irrelevant and changes nobody's existing habit. `canonicalSlash()` returns the command written in full.
+- **`/trigger new "pattern" [action=…]` (v2.0.0)** — opens the trigger editor on a new, unsaved trigger with that action chosen (default command). The actions are `TRIGGER_ACTIONS` in triggers.ts, the list the editor's picker reads. The quick form `/trigger add` still makes only a Command trigger: gates and other actions stay the editor's, and this is the door to it.
 
 Phase 1 command set: `/help [command]`, `/highlight add|remove|list`, `/mute add|remove|list`, `/sub add|remove|list`, `/contact add|remove|list`, `/template add|remove|list`, `/timestamps [on|off]`. (Final v0.14.6 pass added **`/colors`** — the named-color list, each name drawn IN its color via the rich-line result capability (`SlashLine = string | {rich}`; GameWindow maps color → `TextSegment.fg`), and rewrote **`/help`** for novices: bare = one plain-language row per noun from the `NOUN_HELP` blurb map + a syntax primer (quoting, `key=value`, colors, `//`, palette keys); `/help <noun> [verb]` = signatures with every arg/option hint + a bracket legend.) Defaults on `add` come from the SAME `newX()` factories the editors/right-click use (so a slash-created rule is byte-compatible), with one override: slash highlights default `scope=match` (you're highlighting a word/phrase you just saw, not the whole line).
 
@@ -10000,43 +11142,69 @@ B459 after B449 found the same hole in the macro guard); never mid-IME (`e.isCom
 when something above already consumed the key (`e.defaultPrevented` — covers macro-bound printable
 keys). **Always on, no setting** — matches the siblings; add a toggle only on a real tester ask.
 
-### 38.8 Commands held during roundtime (F147, v1.3.3)
+### 38.8 Commands held during roundtime (F147, v1.3.3; reworked v2.0.0, B698)
 
-Qij, after Avalon: type a command during roundtime and have it sent when the roundtime ends,
-for "popping in" on a running script to tend or appraise. DR doesn't hold commands itself: one
-sent during roundtime is refused with "...wait N seconds." (128 times in Sekmeht's captures).
-Genie does it per command (`#send` waits for roundtime, `#do` also for stun and webs, `#queue
-clear`). Avalon did it always, which Qij found a pain, so here it is a setting, **off by
-default**. Sekmeht's calls: typed commands only, roundtime only, cleared with Esc then Q (a
-thanks to Qij), the chip's ✕, or `/queue clear`.
+Qij, after Avalon: have a command the game won't take during roundtime sent when the roundtime
+ends, for "popping in" on a running script to tend or appraise. DR doesn't hold commands itself:
+one sent during roundtime is refused with "...wait N seconds." Genie does it per command
+(`#send` waits for roundtime, `#do` also for stun and webs, `#queue clear`). Avalon did it
+always, which Qij found a pain, so here it is a setting, **off by default**. Sekmeht's calls:
+typed commands only, roundtime only, cleared with Esc then Q (a thanks to Qij), the chip's ✕,
+or `/queue clear`.
 
-- **What is held:** a line typed in the command bar, or aimed at the character from the
-  Overview bar or Quick Send (`dispatchUserText`'s `typed` flag), while `rtExpires` is in the
-  future. The WHOLE line is one entry and is released through `dispatchUserText` as if typed
-  then, so `n;n;e` and aliases behave exactly as typing them would. Never held: slash commands
-  and `#goto` (handled earlier), Lich `;` lines, macros and macro tokens, a dropped tab.
-- **How many:** 1–5 per character (default 1). A line typed into a full queue is refused with
-  a line (`queueFullText`) and left in the bar; nothing is sent.
+**The game decides what is held (B698, v2.0.0).** v1.3.3 held every line typed while our
+roundtime clock was running, without sending it. But the game takes plenty of commands during
+roundtime (EXP, LOOK, HEALTH, INFO), and Elanthipedia's Roundtime page says only that "others
+may be taken whether in roundtime or not", with no list. Qij's report: `exp` was held (and, with
+one command already held, refused by the queue) for nothing. Sekmeht's rule: a command is queued
+when the game answers it with "...wait N seconds.", and only then.
+
+- **What is watched:** with the queue on, every command a typed line sends (the command bar,
+  and the Overview bar or Quick Send through `dispatchUserText`'s `typed` flag), after the `;`
+  split and alias expansion. It is sent, echoed and logged exactly as with the queue off, then
+  remembered in `watchesRef`. Never watched: slash commands and `#goto` (they never reach the
+  game), Lich `;` lines, macros, trigger commands, a dropped tab. Whether our own roundtime
+  clock is running doesn't matter.
+- **Whose refusal is it:** scripts are refused too. In Sekmeht's captures 133 lines were
+  "...wait N seconds." and 95 of them answered no typed command. A refusal is ours only when it
+  arrives before any prompt after our send: all 38 that answered a typed command came 72–201 ms
+  after it with no prompt between. So a prompt retires the oldest watched command
+  (`notePrompt`), a refusal takes the oldest one not yet refused (`noteRefusal`), and a watch
+  with no prompt is dropped after 2 s (`WATCH_CAP_MS`). Replayed over every capture, the logic
+  holds exactly those 38 (`gouge`, `pick`, moves, `stow`…) and never `look`, `health` or
+  `info`. Other activity can add prompts, which only retires a watch early: the command isn't
+  held, which is what happens with the queue off. The unsafe direction, a script's refusal read
+  as ours, needs it to land in the fifth of a second between our send and our own reply.
+- **What is held:** the refused command exactly as it was sent (so `n;n;e` refused three times
+  is three entries from one line). **How many:** 1–5 typed LINES per character (default 1);
+  every command of one line shares its slot (`heldLines`, `canHold`). A refused command with
+  no room gets a line (`queueFullText`) and is not sent again.
 - **Release:** the trigger queue's rules (§14.10c), pure in [commandQueue.ts](../src/renderer/commandQueue.ts)
-  (`shouldHold`, `nextRelease`, harnessed). The first entry goes when the roundtime is over;
-  each later one waits for the prompt answering the one before (or 1 s), then for any
-  roundtime that prompt reported, so two held commands land a turn apart. The expiry is
-  anchored on the server's clock and lands at or after the real end, so there is **no retry
-  on "...wait"**: with a script running, that line could be the script's, and a retry would
-  send yours twice.
-- **What you see:** a "Queued:" chip on the right of the command input (absolute, so the bar's
-  height never changes), its tooltip listing every held line; ✕ drops them. In the game window
-  (Sekmeht, after first use: holding showed nothing there) the line echoes `>command` as it is
-  held, followed by `queuedText`: "Added to the queue (N of SIZE)…". That echo is display only;
-  the command is logged as `>cmd` and echoed again when it is actually sent, so the session log
-  records sends, and the slot line goes to the log as [sys].
+  (`nextRelease`, harnessed). A held command waits for the prompt after its refusal (or 1 s),
+  then for the later of our roundtime clock and the refusal's own N seconds, and is sent as it
+  is (no second alias or `;` pass). Each later one waits for the prompt answering the one
+  before. **A released command is watched again:** when a script's command wins the race at the
+  end of a roundtime, ours is refused and goes back to the FRONT of the queue. After
+  `MAX_TRIES` (5) sends it is dropped with a line. (v1.3.3 had no retry, because it never
+  looked at the refusal and couldn't tell whose it was; the first-reply rule is what makes one
+  safe.)
+- **What you see:** the command echoes and the game answers "...wait 2 seconds."; right under
+  it, `queuedText`: 'Queued "stand" (1 of 1); it will be sent when your roundtime ends…'. A
+  "Queued:" chip on the right of the command input (absolute, so the bar's height never
+  changes) lists every held command in its tooltip; ✕ drops them. The command echoes again when
+  it is sent. Every echo is a real send, so the session log has each one; the note is logged as
+  [sys]. The refusal is read before mutes, so muting "...wait" lines changes nothing.
 - **Clearing:** Esc then Q within a second (`ESC_Q_MS`), only while something is held, so a Q
   at any other time is just a Q; Esc still clears the line as before. Also the ✕ and
-  `/queue clear`. A disconnect, a reconnect-in-place and unmount empty the queue.
+  `/queue clear`. A disconnect, a reconnect-in-place and unmount empty the queue and the
+  watches.
 - **Setting:** app-wide, `SharedProfile.commandQueue` `{ enabled, size }` (optional, so
   older files read as off, and written only once the player has chosen, B544's rule),
-  Settings → Behavior, and `/queue` (bare status · `on` · `off` ·
-  `clear` · `size N`).
+  Settings → Behavior ("Hold commands refused during roundtime"), and `/queue` (bare status ·
+  `on` · `off` · `clear` · `size N`).
+- **Limits:** roundtime only. Other refusals (stunned, webbed, "You can't do that while lying
+  down") are not held. A reply with no prompt of its own leaves its watch open for up to 2 s.
+  Not run against a live game yet; the harness replays Sekmeht's three pasted examples, and `tmp-rules-harness/queue-replay.cjs` replays every capture and session log through the real module (the counts above).
 
 ---
 
@@ -10551,7 +11719,33 @@ The v0.18.0 tokens unified the *surface* of a dialog. The v0.19.7 UI/UX audit (B
 - six different "are you sure?" patterns;
 - no editor that knew whether its draft had been saved.
 
-Four pieces of shared machinery replace them. A fifth, the shared number field, joined in v0.20.4 (§53.3).
+Four pieces of shared machinery replace them. A fifth, the shared number field, joined in v0.20.4 (§53.3). A sixth, the info tip, joined in v2.0.0:
+
+**The info tip (v2.0.0, Sekmeht: "clean a lot of our settings up by offering hover tooltips, maybe with a little (i) next to each").** Settings had grown descriptions of up to 364 characters under a single switch. [InfoTip.tsx](../src/renderer/components/InfoTip.tsx) is a small (i) beside a label; the control keeps one short line and the rest opens from the (i).
+
+| Question | Answer |
+|---|---|
+| What opens it | Hover (after 120 ms), keyboard focus, or a click, which pins it until the button loses focus. A native `title` was not used: it never shows on focus. |
+| What closes it | Leaving, blur, a second click, or Esc. Esc is consumed only while a tip is open, so the dialog stays (pitfall #141). |
+| Where it draws | Portaled to the page at z 2090, under the button or above it when there is no room, shifted to stay inside the window. It takes no pointer events and holds text only. |
+| In a `<label>` | The click is swallowed, and the label must name its control with `htmlFor`: with two buttons in a label, the first one is the label's target. |
+| Wrapping | A no-break space inside a nowrap span keeps the (i) on the line of its label's last word. A margin, and the space alone, both let it wrap by itself. |
+
+**Bug check (2026-12-29).** The first version pinned a tip "until the button loses focus" and showed it whenever the button was focused. A real click focuses the button, so a second click un-pinned it and it stayed up. A `shut` state now holds it closed after a second click or Esc, cleared when the pointer returns or the focus moves on; and a module-level `current` closes the bubble that is showing when another opens, so a pinned one and a hovered one never overlap. The first harness missed both because a scripted `click()` does not focus: it now sends `focusin` before clicking. No slash command, by decision: the tip is presentation only.
+
+**The Layout Manager got the same pass (2026-12-29, Sekmeht).**
+
+| Before | After |
+|---|---|
+| Mode cards with 180-character descriptions, and the Static card a second paragraph | One line each ("Every panel is a window you place and size yourself."), "Being retired." on Static, the rest behind the (i) |
+| "In use" chip in the card's header AND "This is your current layout." in its footer | The chip alone, in the footer slot the other card's button uses |
+| Lock windows, Fit bars to content, Rebuild from panels: descriptions of 110 to 290 characters | One line each (longest 59), the rest behind the (i) |
+| An "Add window" section, one row and one Add button per kind | One "Add a window" row in Windows, a button per kind ("+ New panel") |
+| Each docked slot: a status pill ("In layout") beside an Add panel / Remove panel button | One checkbox per slot, the Lock windows idiom |
+
+Windowed mode is now two sections and fits a 1000px-tall window without scrolling. Nothing a control does changed: unticking a slot still returns its streams to Available streams, Add a window still works while locked, and the two actions that throw a layout away still ask first. Checked on the real component (`tmp-settings/checklayout.js`: every tip on screen, ticks call add and remove, Add works locked, Fit hides when locked, Esc closes a tip without closing the dialog), dark and Classic Light.
+
+Settings after the pass: 37 info tips; the longest description left on screen is 104 characters (it was 364). Nothing a setting does changed, and no explanation was dropped: each went behind its (i), and the two field hints that wrapped under their labels (compass backing, unavailable exits) became tips. Checked on the real panel in offscreen Electron (`tmp-settings/check.js`): every tip opens inside the window, a click on a tip leaves its switch alone, a click on the row's text still flips the switch, Esc closes a tip without closing Settings and closes Settings when no tip is open. Screenshots on dark and Classic Light.
 
 **1. Control classes: [ui.css](../src/renderer/styles/ui.css).**
 - **Labels, buttons and previews, unified (B456, v1.3.2).** A dialog's section or field label is `ui-section-label`: a private label class composes with it and keeps only its layout (margins, display, a sticky band). A label that wraps its field (`.wiz-label`, `.login-form label`) reads the tokens instead (`--modal-label-size`, `--ui-label-spacing`, `--ui-label-color`) and keeps normal weight, so checkbox text stays plain. The colour is measured, not picked: `--ui-label-color` is 60% `--text-secondary` into `--text-dim`, 4.16:1 or better on all 21 themes at about half of body-text contrast (`--text-dim` alone fell to 2.5:1 on the light themes, `--text-muted` to 2.3:1 on Thief). Out of scope by the same rule as menus: badges, chips, table headers, Settings' tinted section band, the launcher's band headers, and the em-sized game-area labels, which scale with the game font. Buttons in the connect dialogs and the Quit confirm are `ui-btn` / `--primary` / `--danger`. Previews show the game window's background and the game text size (the Contacts template preview composes with `ui-preview`); empty rule lists are `ui-empty`; every search box's clear button is `.sidebar-search-clear` with ✕; a red path-status mark is ✗ (a status), never the close ✕.
@@ -13296,5 +14490,5 @@ Sekmeht, on the card: *"The Elanthipedia information does make the contact card 
 - **DragonRealms only:** `canProfile` (GameLinkActions, ExperienceProps) and the card's and editor's `onProfile` are set for a DR character, while connected. GemStone may well have PROFILE too; it is unverified, so it is off there.
 - **Slash:** `/contact add` takes `race=`, `gender=`, `instance=` and `status=`, each matched by letters against the game's list. No command for PROFILE: typing `profile Name` IS the command, and its reply is captured the same way.
 
-### 57.6 Not built yet
+### 57.6 Not built yet
 The creature card (a creature page's fields, e.g. DR `{{Critter}}` caps, GemStone `{{Creature start2}}` level and areas) and "good for my ranks / level". Elanthipedia also runs Semantic MediaWiki (`action=ask` works), which could answer those directly.

@@ -410,7 +410,7 @@ function readDay(character: string, date: string, tailLines: number, beforeLine:
 //
 // `maxRows` is a transport guard only, applied as a TAIL (most recent wins) — the
 // caller's real bound is a character budget far smaller than this.
-function readWindow(
+export function readWindow(
   character: string, fromTs: number, toTs: number, maxRows: number,
 ): SessionLogWindowRow[] {
   const rows: SessionLogWindowRow[] = []
@@ -440,6 +440,56 @@ function readWindow(
   return rows.length > maxRows ? rows.slice(-maxRows) : rows
 }
 
+// The newest lines of a SHORT stretch (Sage's "what am I doing": the last few
+// minutes). readWindow reads and parses the whole day's file, which on a busy
+// character is several megabytes, on the process that reads every game
+// socket; this reads only the END of today's file. `skip` is filtered HERE,
+// before the row cap: on a busy character most lines are the inventory and
+// spell windows repainting, and a cap applied first left almost nothing.
+const RECENT_TAIL_BYTES = 1 << 20
+export function readRecent(character: string, fromTs: number, toTs: number, maxRows: number, skip: ReadonlySet<string>): SessionLogWindowRow[] {
+  const keep = (rows: SessionLogWindowRow[]) => {
+    const out = rows.filter(r => !skip.has(r.stream.toLowerCase()))
+    return out.length > maxRows ? out.slice(-maxRows) : out
+  }
+  const d0 = new Date(fromTs); d0.setHours(0, 0, 0, 0)
+  const d1 = new Date(toTs);   d1.setHours(0, 0, 0, 0)
+  const date = `${d1.getFullYear()}-${pad(d1.getMonth() + 1)}-${pad(d1.getDate())}`
+  const file = dayFilePath(character, date)
+  let size = -1
+  try { size = fs.statSync(file).size } catch { size = -1 }
+  // Across midnight, or today's file is missing or compressed: the general reader.
+  if (d0.getTime() !== d1.getTime() || size < 0) return keep(readWindow(character, fromTs, toTs, Infinity))
+  let text: string
+  try {
+    if (size <= RECENT_TAIL_BYTES) text = fs.readFileSync(file, 'utf8')
+    else {
+      const fd = fs.openSync(file, 'r')
+      try {
+        const buf = Buffer.alloc(RECENT_TAIL_BYTES)
+        const got = fs.readSync(fd, buf, 0, RECENT_TAIL_BYTES, size - RECENT_TAIL_BYTES)
+        text = buf.subarray(0, got).toString('utf8')
+        text = text.slice(text.indexOf('\n') + 1)   // the first line is cut in half
+      } finally { fs.closeSync(fd) }
+    }
+  } catch { return [] }
+  const rows: SessionLogWindowRow[] = []
+  let first = Infinity
+  for (const line of text.split('\n')) {
+    const m = EXPORT_LINE_RE.exec(line)
+    if (!m) continue
+    const ts = new Date(`${m[1] || date}T${m[2]}`).getTime()
+    if (!Number.isFinite(ts)) continue
+    if (ts < first) first = ts
+    if (ts < fromTs || ts > toTs) continue
+    rows.push({ ts, stream: m[3] || 'main', text: m[4] })
+  }
+  // The tail didn't reach back to the start of the stretch: read it all.
+  if (size > RECENT_TAIL_BYTES && first > fromTs) return keep(readWindow(character, fromTs, toTs, Infinity))
+  rows.sort((a, b) => a.ts - b.ts)
+  return keep(rows)
+}
+
 // Streams that are STATE readouts (they clear+rewrite) rather than history — the
 // same set the renderer skips for Catch Me Up. Feeding these to a summary sends a
 // stale TABLE instead of events (measured: 1,173 `spells` + 2,574 `inv` lines in a
@@ -458,7 +508,7 @@ const yieldToLoop = () => new Promise<void>(r => setImmediate(r))
 // Build a COMPACT digest of a time window, day by day, yielding between days so a
 // long window can't block main. `onProgress` drives the UI's "working on it" status
 // across EVERY phase (reading → deduping → extracting), not just the log read.
-async function buildCatchupDigest(
+export async function buildCatchupDigest(
   character: string, fromTs: number, toTs: number, maxBodyChars: number, redactLiterals: string[],
   onProgress: (p: { phase: 'reading' | 'deduping' | 'extracting'; done: number; total: number; lines: number }) => void,
 ): Promise<CatchupDigest> {
@@ -955,10 +1005,18 @@ export function registerSessionLogHandlers(): void {
   // Future log-analysis feature (§10.4, unwired): every logged line in a TIME
   // window. Filters in main (see
   // readWindow) — never bound a time window with a line cap.
-  ipcMain.handle('session-log:read-window', (_e, character: string, fromTs: number, toTs: number, maxRows: number) => {
+  ipcMain.handle('session-log:read-window', (_e, character: string, fromTs: number, toTs: number, maxRows: number, skip?: string[]) => {
+    // The same rule as the digest: a bare name is another shard's namesake's folder.
+    if (!isProfileKey(character ?? '')) return []
     const buf = buffers.get(character?.toLowerCase() ?? '')
     if (buf) flushBuffer(buf)
-    return readWindow(character, fromTs, toTs, maxRows)
+    // A stretch of minutes is read from the end of today's file (readRecent).
+    if (toTs - fromTs <= 30 * 60_000) return readRecent(character, fromTs, toTs, maxRows, new Set((skip ?? []).map(s => String(s).toLowerCase())))
+    const rows = readWindow(character, fromTs, toTs, skip?.length ? Infinity : maxRows)
+    if (!skip?.length) return rows
+    const drop = new Set(skip.map(s => String(s).toLowerCase()))
+    const out = rows.filter(r => !drop.has(r.stream.toLowerCase()))
+    return out.length > maxRows ? out.slice(-maxRows) : out
   })
 
   // Catch Me Up over the log. Runs the WHOLE pipeline in main and returns only the

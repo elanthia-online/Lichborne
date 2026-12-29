@@ -62,7 +62,9 @@ import { app, BrowserWindow, ipcMain, dialog, Menu, shell, session, clipboard, s
 import { installGenieMaps, readGenieMapsStatus, type GenieMapsStatus, type GenieMapsResult } from './genieMapsDownload'
 import { installDaMaps, readDaMapsStatus, readDaMapsFiles, readDaMapsArt, type DaMapsStatus, type DaMapsResult, type DaMapsFiles } from './damapsDownload'
 import { readLichMapData, lichMapDataStamp } from './lichMapData'
-import type { MapDataResult } from '../shared/types'
+import { readLichKnowledge, lichKnowledgeStamp } from './lichKnowledge'
+import { emptyKnowledge, type KnowledgeResult } from '../shared/lichKnowledge'
+import type { MapDataResult, InfomonData } from '../shared/types'
 import * as path from 'path'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -90,7 +92,7 @@ import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import { migrateProfileKeys, pendingProfileKeyRenames, ackProfileKeyRenames } from './profileKeyMigration'
 import { readSharedProfile, writeSharedProfile, readCharacterProfile, writeCharacterProfile, characterProfileExists, takeProfileNotices, listCharacterProfiles, deleteCharacterProfile, archiveCharacterProfile, restoreCharacterProfile, listArchivedProfiles, backupAllProfiles, ensureProfilesDir, ensureExportsDir, getExportsDir } from './profiles'
 import { savePassword, loadPassword, deletePassword } from './passwords'
-import { registerAIHandlers } from './ai'
+import { registerAIHandlers, releaseLocalModels } from './ai'
 import { registerSimuCoinHandlers } from './simucoin'
 import { restoredBoundsFor, trackWindowState, flushWindowState } from './windowState'
 import { IPC, gameFamilyFromCode } from '../shared/types'
@@ -1178,7 +1180,13 @@ function runAppShutdown() {
         .then(() => stamp('drain done'))
     : Promise.resolve()
 
-  Promise.all([flushAll, drain]).finally(() => {
+  // Give back the graphics memory of any Ollama model this run loaded: it
+  // would otherwise sit there for its half-hour keep-alive with nobody to ask
+  // it anything. A local request, 12 ms when measured, capped at a second so
+  // an Ollama that has stopped answering can't hold the quit; never throws.
+  const releaseModels = releaseLocalModels(null, 1000).then(() => stamp('local models released'))
+
+  Promise.all([flushAll, drain, releaseModels]).finally(() => {
     // Lines that arrived during the drain, around the QUIT (B612).
     flushRawRecorders()
     stamp('destroy')
@@ -1698,6 +1706,14 @@ ipcMain.handle('lich:poll-scripts', (_e, sessionId: SessionId) => {
   const s = getSession(sessionId)
   if (s) s.lichBridge.pollScriptList(sessionId, ownerWindow(s) ?? null)
 })
+// One read of what Lich's DRInfomon holds in memory (lichbridge/infomon.ts).
+// Only for a connected DragonRealms character that came in through Lich;
+// anything else answers null without sending a thing.
+ipcMain.handle('lich:infomon', async (_e, sessionId: SessionId): Promise<InfomonData | null> => {
+  const s = getSession(sessionId)
+  if (!s || !s.connected || !s.meta?.useLich || s.parser.family !== 'DR') return null
+  return s.lichBridge.queryInfomon()
+})
 ipcMain.handle('lich:pause-script', (_e, sessionId: SessionId, name: string) => {
   getSession(sessionId)?.lichBridge.injector.pauseScript(name)
 })
@@ -2212,6 +2228,18 @@ ipcMain.handle('lich:map-data', async (_e, lichPath: string): Promise<MapDataRes
 ipcMain.handle('lich:map-data-stamp', async (_e, lichPath: string): Promise<string> => {
   if (!lichPath) return ''
   return lichMapDataStamp(path.join(lichDirFrom(lichPath), 'scripts', 'data'))
+})
+
+// Sage (v2.0.0): what the same data files KNOW (remedies, recipes, script
+// settings, spells…), read only when a question needs it. Same rules as the
+// map data above: the folder is composed here, read-only, cached, never throws.
+ipcMain.handle('lich:knowledge', async (_e, lichPath: string): Promise<KnowledgeResult> => {
+  if (!lichPath) return { know: emptyKnowledge(), files: [], stamp: '' }
+  return readLichKnowledge(path.join(lichDirFrom(lichPath), 'scripts', 'data'))
+})
+ipcMain.handle('lich:knowledge-stamp', async (_e, lichPath: string): Promise<string> => {
+  if (!lichPath) return ''
+  return lichKnowledgeStamp(path.join(lichDirFrom(lichPath), 'scripts', 'data'))
 })
 
 ipcMain.handle('find-lich-map-file', (_e, lichPath: string, family?: 'DR' | 'GS4'): { jsonPath: string; mapsDir: string; stamp: string } | { missing: 'lich' } | null => {
@@ -3027,6 +3055,9 @@ function setupMenu() {
         { type: 'separator' },
         { label: 'Automations…', click: () => sendMenuAction('toggle-automations') },
         { label: 'Contacts…',    click: () => sendMenuAction('toggle-contacts') },
+        // v2.0.0: Sage's chat window (no "…": it opens a window you keep using,
+        // not a dialog you finish). Click-only, like every Lichborne item.
+        { label: 'Sage',         click: () => sendMenuAction('toggle-sage') },
         { type: 'separator' },
         { label: 'Session Log…', click: () => sendMenuAction('toggle-logs') },
         { label: 'Debug…',       click: () => sendMenuAction('toggle-debug') },
