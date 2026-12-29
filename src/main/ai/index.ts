@@ -123,14 +123,14 @@ function aborted(signal: AbortSignal): Promise<void> {
 
 export function registerAIHandlers(): void {
   // ── Key management (secret never crosses back — only booleans do) ──────────
-  ipcMain.handle('ai:set-key',    (_e, cap: AICapability, key: string) => { setAIKey(cap, key) })
-  ipcMain.handle('ai:clear-key',  (_e, cap: AICapability)              => { clearAIKey(cap) })
+  ipcMain.handle('ai:set-key',    (_e, cap: AICapability, key: string) => setAIKey(cap, key))
+  ipcMain.handle('ai:clear-key',  (_e, cap: AICapability)              => clearAIKey(cap))
   ipcMain.handle('ai:key-status', ()                                   => aiKeyStatus())
 
   // ── Test a stored key with a tiny real call ────────────────────────────────
   ipcMain.handle('ai:test-key', async (_e, cap: AICapability, model?: string): Promise<AITestResult> => {
     if (cap !== 'text') return { ok: false, error: 'Only the text capability is available in this version.' }
-    const key = getAIKey('text')
+    const key = await getAIKey('text')
     if (!key) return { ok: false, error: 'No key stored — save a key first.' }
     try {
       await claudeChatStream({
@@ -206,16 +206,13 @@ export function registerAIHandlers(): void {
     }
 
     const local = req.provider === 'ollama'
-    const key = local ? null : getAIKey('text')
-    if (!local && !key) {
-      send('ai:chat-error', { requestId: req.requestId, message: 'No AI text key configured.' })
-      return
-    }
     if (local && !req.model) {
       send('ai:chat-error', { requestId: req.requestId, message: 'No Ollama model chosen. Pick one in Settings → AI.' })
       return
     }
 
+    // Registered before the key is read, so an abort that arrives meanwhile
+    // finds this request (the signal then stops the call below).
     const controller = new AbortController()
     inFlight.set(req.requestId, controller)
     // A local generation holds the graphics card and the one-at-a-time queue:
@@ -259,8 +256,13 @@ export function registerAIHandlers(): void {
           })
         }, controller.signal, () => status('queued'), () => {})
       } else {
+        const key = await getAIKey('text')
+        if (!key) {
+          send('ai:chat-error', { requestId: req.requestId, message: 'No AI text key configured.' })
+          return
+        }
         usage = await claudeChatStream({
-          apiKey: key!,
+          apiKey: key,
           model: req.model || DEFAULT_TEXT_MODEL,
           system: req.system,
           messages: req.messages,
