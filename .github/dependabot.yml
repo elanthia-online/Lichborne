@@ -3,7 +3,7 @@
 #
 # Security alerts and their fix PRs are separate: they are switched on in the
 # repository settings and don't depend on this schedule, the cooldown or the
-# ignore rule below.
+# ignore rules below.
 version: 2
 updates:
   # The workflows pin actions to commit SHAs, so nothing else updates them.
@@ -36,6 +36,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # esbuild is 0.x and makes its breaking changes in minors, which Dependabot
+      # counts as routine. Remove this once esbuild is on 1.x, or it will hide
+      # ordinary minors.
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-minor"]
     commit-message:
       prefix: chore
       include: scope
