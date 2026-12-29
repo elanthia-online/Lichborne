@@ -926,6 +926,16 @@ let installRequested = false
 // launched from the end of runAppShutdown. See relaunchUpdatedApp.
 let relaunchAfterInstall: string | null = null
 
+// The .AppImage file this copy runs from, or null for anything else (deb, rpm,
+// Windows, macOS). $APPIMAGE alone can't tell: a deb/rpm Lichborne started from
+// inside some OTHER AppImage (an editor's terminal, say) inherits that app's
+// value. So ask the file electron-updater picks its updater by, which only the
+// deb and rpm have; when it's there, $APPIMAGE isn't about us.
+const appImageFile: string | null =
+  process.platform !== 'linux' || fs.existsSync(path.join(process.resourcesPath, 'package-type'))
+    ? null
+    : process.env.APPIMAGE || null
+
 // B500: start the updated app only after this process has gone. Left to
 // itself, electron-updater starts the new copy from inside quitAndInstall(),
 // before app.quit() is even scheduled, so it would boot while we are still
@@ -2660,7 +2670,7 @@ ipcMain.on('install-update',     () => {
   // B500: on Linux we restart the app ourselves, after we exit
   // (autoRunAppAfterInstall is off there — see setupAutoUpdater). execPath was
   // read at startup, so it's still right once a deb/rpm has replaced the file.
-  if (process.platform === 'linux') relaunchAfterInstall = process.env.APPIMAGE || process.execPath
+  if (process.platform === 'linux') relaunchAfterInstall = appImageFile ?? process.execPath
   // A deb/rpm installs INSIDE this call and blocks on the system's password
   // prompt, so the timer below starts only once it returns. Started first, a slow
   // password would let it expire before the quit it has to cover.
@@ -2791,7 +2801,7 @@ function setupAutoUpdater() {
     autoUpdater.autoRunAppAfterInstall = false
     // Installing a deb/rpm asks for an administrator password. Only do that when
     // the player clicks Install, never as a surprise while they're quitting.
-    if (!process.env.APPIMAGE) autoUpdater.autoInstallOnAppQuit = false
+    if (!appImageFile) autoUpdater.autoInstallOnAppQuit = false
     // An AppImage whose name carries a version is moved to the new version's
     // name (B357 keeps ours version-less, but a user may have renamed theirs).
     autoUpdater.on('appimage-filename-updated', (p) => { if (relaunchAfterInstall) relaunchAfterInstall = p })
@@ -2935,7 +2945,7 @@ function setupMenu() {
         },
         {
           label: 'Open Installation Directory',
-          // APPIMAGE FIRST (Linux). An AppImage runs from a temporary
+          // APPIMAGE FIRST (Linux, appImageFile above). An AppImage runs from a temporary
           // squashfs mount, so `app.getPath('exe')` is something like
           // /tmp/.mount_LichbXXXXXX/usr/bin — a directory that does not
           // survive the app quitting and tells a user nothing about where
@@ -2945,9 +2955,8 @@ function setupMenu() {
           // platform and on a non-AppImage Linux build, which fall through to
           // the exe's own directory.
           click: () => {
-            const appImage = process.env.APPIMAGE
             shell.openPath(
-              appImage ? path.dirname(appImage)
+              appImageFile ? path.dirname(appImageFile)
               // B598: the Mac exe is inside Lichborne.app/Contents/MacOS, so go
               // up to the folder that holds the app.
               : app.isPackaged && process.platform === 'darwin' ? path.resolve(app.getPath('exe'), '../../../..')
