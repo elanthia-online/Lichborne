@@ -22,6 +22,14 @@ export type CtxItem =
   | { label: string; onClick: () => void; disabled?: boolean; checked?: boolean }
   | { label: string; submenu: CtxItem[] }
   | { label: null }
+  /** Rows still being fetched (the game's own link menu, DESIGN §58). The menu
+   *  waits up to PENDING_WAIT_MS so they are there when it appears; later ones
+   *  are added in this place. Top level only. */
+  | { label: ''; pending: Promise<CtxItem[]> }
+
+// Most answers take 0.1–0.3 s. Opening first and growing after would move rows
+// under the pointer when the menu has to shift up to fit.
+const PENDING_WAIT_MS = 300
 
 interface Props {
   x: number
@@ -38,7 +46,28 @@ interface Props {
   openUp?: boolean
 }
 
-export default function ContextMenu({ x, y, items, onClose, focusFirst, openUp }: Props) {
+/** `items` with its pending rows filled in, and whether to keep waiting. */
+function usePendingRows(items: CtxItem[]): { rows: CtxItem[]; waiting: boolean } {
+  const pending = items.flatMap(i => ('pending' in i ? [i.pending] : []))[0]
+  const [loaded, setLoaded] = useState<{ from: Promise<CtxItem[]>; rows: CtxItem[] } | null>(null)
+  const [waited, setWaited] = useState<Promise<CtxItem[]> | null>(null)
+  useEffect(() => {
+    if (!pending) return
+    let live = true
+    pending.then(rows => { if (live) setLoaded({ from: pending, rows }) }, () => { if (live) setLoaded({ from: pending, rows: [] }) })
+    const t = setTimeout(() => setWaited(pending), PENDING_WAIT_MS)
+    return () => { live = false; clearTimeout(t) }
+  }, [pending])
+  if (!pending) return { rows: items, waiting: false }
+  const done = loaded?.from === pending ? loaded.rows : null
+  return {
+    rows: items.flatMap(i => ('pending' in i ? done ?? [] : [i])),
+    waiting: !done && waited !== pending,
+  }
+}
+
+export default function ContextMenu({ x, y, items: given, onClose, focusFirst, openUp }: Props) {
+  const { rows: items, waiting } = usePendingRows(given)
   const menuRef = useRef<HTMLDivElement>(null)
   // Clamp the root menu into the viewport so a tall menu near a screen edge
   // doesn't overflow off-screen (measured before paint, so no flicker).
@@ -56,9 +85,9 @@ export default function ContextMenu({ x, y, items, onClose, focusFirst, openUp }
   }, [x, y, items.length, openUp])
 
   useEffect(() => {
-    if (!focusFirst) return
+    if (!focusFirst || waiting) return
     menuRef.current?.querySelector<HTMLButtonElement>('button.ctx-menu-item:not(:disabled)')?.focus()
-  }, [focusFirst])
+  }, [focusFirst, waiting])
 
   useEffect(() => {
     function onDown(e: MouseEvent) {
@@ -80,8 +109,8 @@ export default function ContextMenu({ x, y, items, onClose, focusFirst, openUp }
   return createPortal(
     <div
       ref={menuRef}
-      className="ctx-menu"
-      style={{ left: pos.left, top: pos.top }}
+      className={menuClass(items)}
+      style={{ left: pos.left, top: pos.top, visibility: waiting ? 'hidden' : undefined }}
       // The menu is portaled, but React events still bubble up the React tree,
       // so an unhandled right-click here would reach the opener's own menu (a
       // floating window's Close menu) and open that on top of this one.
@@ -101,6 +130,11 @@ export default function ContextMenu({ x, y, items, onClose, focusFirst, openUp }
   )
 }
 
+/** A long menu scrolls, but only one with no submenus: scrolling clips them. */
+function menuClass(items: CtxItem[]): string {
+  return items.some(i => 'submenu' in i) ? 'ctx-menu' : 'ctx-menu ctx-menu--scroll'
+}
+
 // Renders one level of menu rows; a `submenu` item opens a nested menu on hover.
 function MenuRows({ items, onClose }: { items: CtxItem[]; onClose: () => void }) {
   const [openIdx, setOpenIdx] = useState(-1)
@@ -113,6 +147,7 @@ function MenuRows({ items, onClose }: { items: CtxItem[]; onClose: () => void })
     <>
       {items.map((item, i) => {
         if (item.label === null) return <hr key={i} className="ctx-menu-sep" />
+        if ('pending' in item) return null
         if ('submenu' in item) {
           return (
             <div
@@ -178,7 +213,7 @@ function SubMenu({ items, onClose, focusFirst, onBack }: { items: CtxItem[]; onC
   return (
     <div
       ref={ref}
-      className={`ctx-menu ctx-submenu${adj.left ? ' ctx-submenu--left' : ''}`}
+      className={`${menuClass(items)} ctx-submenu${adj.left ? ' ctx-submenu--left' : ''}`}
       style={{ marginTop: -adj.up }}
       onKeyDown={e => {
         if (e.key !== 'ArrowLeft') return

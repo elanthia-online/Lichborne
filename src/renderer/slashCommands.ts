@@ -15,6 +15,8 @@
 import { newHighlight, type HighlightRule, HIGHLIGHT_EFFECTS, effectiveEffect } from './highlights'
 import { CMD_HISTORY_MIN_MAX } from './commandHistorySettings'
 import { CMD_QUEUE_MAX } from './commandQueue'
+import { gameMenuModeText } from './gameMenus'
+import { GAME_MENU_DEFAULT, coerceGameMenuMode, type GameMenuMode } from '../shared/gameMenus'
 import { richStreamSettingText, type ResolvedLichInstall } from './lichSettings'
 import type { RichStreamMode } from '../shared/types'
 import type { CompassOptions, VitalsText } from './settings'
@@ -65,6 +67,10 @@ export interface SlashContext {
    *  character's queue. */
   getCommandQueue: () => { enabled: boolean; size: number; held: string[] }
   setCommandQueue: (patch: { enabled?: boolean; size?: number }) => void
+  /** F150 — the game's own link menus. `mode` undefined = no choice made;
+   *  `answered`: this character's game has sent one this session. */
+  getGameMenus: () => { mode: GameMenuMode | undefined; answered: boolean }
+  setGameMenus: (mode: GameMenuMode | undefined) => void
   /** Empty this character's queue; returns how many lines were dropped. */
   clearCommandQueue: () => number
   // v0.21.0 — DragonRealms' rich stream: the app-wide request (Lich Setup) and
@@ -1724,6 +1730,32 @@ export const SLASH_COMMANDS: SlashCommandSpec[] = [
     },
   },
 
+  // ── /gamemenus (F150, DESIGN §58) — the /richstream shape: three states, so
+  // bare = status and an argument sets it.
+  {
+    noun: 'gamemenus', nounAliases: ['gamemenu'], verb: '',
+    args: [{ name: 'auto|on|off|default', required: false, kind: 'word', hint: 'omit for status; "auto" = GemStone, and DragonRealms once its server has menus; "on" = always ask' }],
+    options: [], flags: [],
+    description: "Add the game's own verbs to the menu on a clicked name, or show the setting",
+    example: '/gamemenus auto',
+    run: (ctx, p) => {
+      const want = p.args[0]?.toLowerCase()
+      const mode = coerceGameMenuMode(want)
+      if (want && !mode && want !== 'default') {
+        return err(`/gamemenus takes "auto", "on", "off", "default", or nothing (status) — not "${p.args[0]}".`)
+      }
+      if (want) {
+        ctx.setGameMenus(mode)
+        return ok(`Game menus (all characters): ${gameMenuModeText(mode ?? GAME_MENU_DEFAULT)}`)
+      }
+      const g = ctx.getGameMenus()
+      return ok(
+        `Game menus: ${g.mode === undefined ? 'Default. ' : ''}${gameMenuModeText(g.mode ?? GAME_MENU_DEFAULT)}`,
+        g.answered ? 'This character\'s game has answered with a menu this session.' : 'No menu from the game yet this session. Click a name to try.',
+      )
+    },
+  },
+
   // ── /lich install (DESIGN §56.7.1) ──────────────────────────────────────
   // Read-only: which Lich folder this session runs from and why. Setting a
   // path stays a dialog (Lich Setup, Edit Profile) because it is one-time
@@ -2065,6 +2097,7 @@ export const NOUN_HELP: Record<string, string> = {
   lich:       'See which Lich install (folder) this character runs from, and why',
   vitals:     'Choose what the vitals bars show: a percentage, the game\'s numbers (GemStone IV) or just the name',
   richstream: "Ask Lich for DragonRealms' rich (Saga) stream, or see which stream you're getting",
+  gamemenus:  "The game's own verbs in the menu on a clicked name: automatic, always ask, or off",
   clear:      'Wipe the main window (your Session Log still keeps everything)',
   colors:     'Named colors — make your own, and everything using one changes when you change it (/colors manage)',
   ai:         'AI features (a model in Ollama on this computer, or your own Claude key) — /ai catchup 30m summarizes what happened',

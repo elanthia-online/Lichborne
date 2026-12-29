@@ -59,6 +59,13 @@
   - The app-bar icon shows a ring while Sage is answering and a dot when an answer is waiting for you.
   - **Ask again** appears under an answer you stopped, or one the guide had to give because the model couldn't be reached.
 
+### The game's own menus on clicked names
+
+- **Click a name in GemStone IV and see everything the game lets you do with it.** Under Lichborne's own items (Look, Get, contacts, the wiki) the menu now lists the game's verbs for that exact creature, item or person, the same list Wrayth shows: inspect, read, wave, give, your combat maneuvers, roleplay verbs and so on, grouped when there are many. The first click may take a moment longer while Lichborne fetches the game's verb list; after that it's kept on your computer.
+- **DragonRealms is ready for it.** Nothing changes there today: Lichborne sends nothing extra and the menus are the same. When the DragonRealms server starts offering menus, they appear by themselves. To try early, type `/gamemenus on` and click a name.
+- **Settings → Behavior → Game menus on clicked names** (or `/gamemenus auto`, `on`, `off`) controls it for all characters.
+- Built by **Horibu**. It has been checked against logged GemStone sessions, not yet on a live server, so tell us what you see.
+
 ### Catch Me Up
 
 - **Works on a local model.** A long window is read in parts and then written up, so it fits a model running on your computer. The header says which model wrote it.

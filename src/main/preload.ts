@@ -24,6 +24,7 @@
 // neighbours before adding a sibling method.
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { IPC } from '../shared/types'
+import type { GameMenuEntry, GameMenuMode } from '../shared/gameMenus'
 import type { WikiLookup, WikiPerson } from '../shared/wikis'
 import type {
   GameEventBatch, ConnectionStatusPayload, RawXmlPayload, ErrorPayload,
@@ -142,6 +143,12 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on(CH.USER_TEXT, listener)
     return () => ipcRenderer.removeListener(CH.USER_TEXT, listener)
   },
+
+  // The game's own link menus (DESIGN §58). `null` = not asked, or no answer.
+  setGameMenuMode: (sessionId: SessionId, mode: GameMenuMode) =>
+    ipcRenderer.send(CH.GAME_MENU_MODE, sessionId, mode),
+  requestGameMenu: (sessionId: SessionId, exist: string, noun: string): Promise<GameMenuEntry[] | null> =>
+    ipcRenderer.invoke(CH.GAME_MENU_REQUEST, sessionId, exist, noun),
 
   onLaunchUrl: (cb: (p: LaunchUrlPayload) => void) => {
     const listener = (_e: Electron.IpcRendererEvent, p: LaunchUrlPayload) => cb(p)

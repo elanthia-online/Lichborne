@@ -1653,6 +1653,36 @@ A player watching his own feed (Mahtra) reported the same. Two untested explanat
 
 Tracked in BUGS.md, Pending Tester Follow-ups.
 
+## Link menus — `_menu`, `<menu>` and the verb list (verified 2026-12-29)
+
+From GemStone IV session logs, 2024-10 to 2026-12 (3,962 `<menu>` answers, 1,760 `<cmdlist>` lines, every one whole on its own line), and Wrayth's own handling. Used by DESIGN §58.
+
+**The verb list.** At login: `<updateverbs default="GS4"/>`. The client answers `_menu update <timestamp>` (`0` for everything). The game sends `<cmdlist>` lines of up to 300 entries, then the new timestamp:
+
+```
+<cmdlist><cli coord="2524,1613" menu="look at @" command="look #" menu_cat="1"/>…</cmdlist>
+<cmdlist>…</cmdlist><cmdtimestamp data='1750082847.1.1.1'/>
+```
+
+A full list was 997 entries in 4 lines. An up-to-date client gets `<cmdlist></cmdlist><cmdtimestamp data='…'/>`. GS3, GST and GSF each have their own timestamp, shared by every character on that game (up to nine characters reported the same one).
+
+**A click.** `_menu #<exist> <digit>`, and one of:
+
+```
+<menu id="1" path=" in #51903260" cat_list="1 2 3 4 …"><mi coord="2524,1613"/><mi coord="2524,1735" noun="longsword"/></menu>
+I could not find what you were referring to.<nomenu/>
+```
+
+- `id` is the digit sent. `<nomenu/>` carries none. Either is followed by a prompt. It answers during roundtime.
+- `path` is where a container's item is; it goes after the id: `get #123 in #51903260`.
+- An `<mi>` is a number to look up, or carries its own `text` and `cmd`; `menu_cat` on it overrides the list's.
+- **Placeholders** (in `menu` and `command`): `#` is `#` + the clicked id + `path`; `@` the clicked noun; `%` the `<mi>`'s `noun`.
+- **An `<mi>`'s `exist` is a place, never an id, and is ignored.** All 141 logged ones read ` in #<container>`. Twelve sat on a verb with `%` (`demeanor % @`). Wrayth puts `exist` there when present; a client that did so sent `demeanor  in #123072712 Ranger` and got "What were you referring to?", then `demeanor cold Ranger` (the noun) worked. No template in the list writes `#%`.
+- `menu_cat` is `N` or `N_name` (`6_combat maneuvers`, `5_roleplay-swear`).
+- A menu had 14 entries at the median, 104 at most.
+
+**DragonRealms:** none of these tags in 11 captures from 2026-11 (over 230,000 `<a exist>` links). Whether it answers `_menu` is unknown.
+
 ## GemStone IV — shards, room titles and creature tags (verified 2026-11-03)
 
 Checked against lich-5 main `804cadda` and its GS fixtures (`spec/fixtures/streams/gs_saga_hunt.xml`, `gs_saga_login.xml`). The captured-wire evidence (184 GS4 sessions) is in DESIGN §56.

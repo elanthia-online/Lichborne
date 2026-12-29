@@ -117,7 +117,8 @@ import SessionLogModal from './SessionLogModal'
 import ContextMenu, { type CtxItem } from './ContextMenu'
 import { SessionLichPathContext, SessionUsesLichContext, sessionLichPath } from '../sessionLich'
 import { profileKey } from '../../shared/profileKey'
-import { GameLinkContext, WikiLookupContext, buildLinkMenu, buildPlayerMenu, linkAtElement, hasOwnClick, noteSelectionEnded, selectionJustEnded, type GameLinkActions, type GameLinkMenu, type WikiLookupAction } from '../gameLinks'
+import { gameMenuItems, gameMenuMode, onGameMenuModeChange, saveGameMenuMode, storedGameMenuMode } from '../gameMenus'
+import { GameLinkContext, WikiLookupContext, linkMenuCommands, buildLinkMenu, buildPlayerMenu, linkAtElement, hasOwnClick, noteSelectionEnded, selectionJustEnded, type GameLinkActions, type GameLinkMenu, type WikiLookupAction } from '../gameLinks'
 import { lookUpOnWiki } from '../wikiLookup'
 import { wikiFor } from '../../shared/wikis'
 import { checkContactsOnWiki, withWikiResults, wikiSummary } from '../contactWiki'
@@ -6650,6 +6651,11 @@ export default function GameWindow({
         scheduleSharedProfileSave()
       },
       clearCommandQueue: () => dropHeld(),
+      getGameMenus: () => ({ mode: storedGameMenuMode(), answered: gameMenuAnsweredRef.current === sessionIdRef.current }),
+      setGameMenus: mode => {
+        saveGameMenuMode(mode)
+        scheduleSharedProfileSave()
+      },
       toggleMainTimestamps: () => toggleStreamTimestamp('main'),
       // ── Views (v0.19.0, DESIGN §47) ─────────────────────────────────────
       // Thin delegations to the app-level store, so `/view` and the app-bar
@@ -7886,6 +7892,7 @@ export default function GameWindow({
   }
   const contactWikiBusyRef = useRef(false)
   const linkActionsRef = useRef<GameLinkActions>({ send: () => {} })
+  const gameMenuAnsweredRef = useRef<string | null>(null)   // the session whose game sent a menu
   linkActionsRef.current = {
     send: sendCommand,
     direct: directTo,
@@ -7916,8 +7923,26 @@ export default function GameWindow({
   }
   const linkMenu = useCallback<GameLinkMenu>((el, x, y) => {
     const link = linkAtElement(el)
-    return link ? buildLinkMenu(link, linkActionsRef.current, { x, y }) : []
+    if (!link) return []
+    const items = buildLinkMenu(link, linkActionsRef.current, { x, y })
+    if (gameMenuMode() === 'off') return items
+    // The game's own verbs for it, below ours (DESIGN §58). Main answers null at
+    // once when this game isn't being asked, and the menu is ours alone.
+    const sid = sessionIdRef.current
+    const pending = window.api.requestGameMenu(sid, link.id, link.noun ?? '').then(entries => {
+      if (!entries) return []
+      gameMenuAnsweredRef.current = sid
+      return gameMenuItems(entries, linkMenuCommands(link), cmd => linkActionsRef.current.send(cmd))
+    }).catch(() => [])
+    return [...items, { label: '', pending }]
   }, [])
+  // Main needs the setting at login, when the game offers its verb list. Again
+  // on a reconnect in place, which is a new session (pitfall #69).
+  useEffect(() => {
+    const tell = () => window.api.setGameMenuMode(session.sessionId, gameMenuMode())
+    tell()
+    return onGameMenuModeChange(tell)
+  }, [session.sessionId])
   // Stable wrappers for the Tableau's person menu (B553): the ref holds the
   // live actions, the wrappers never change identity (pitfall #82c).
   const addContactByName    = useCallback((name: string, x: number, y: number) => linkActionsRef.current.addContact?.(name, x, y), [])
