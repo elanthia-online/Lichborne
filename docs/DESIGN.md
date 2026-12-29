@@ -13296,5 +13296,5 @@ Sekmeht, on the card: *"The Elanthipedia information does make the contact card 
 - **DragonRealms only:** `canProfile` (GameLinkActions, ExperienceProps) and the card's and editor's `onProfile` are set for a DR character, while connected. GemStone may well have PROFILE too; it is unverified, so it is off there.
 - **Slash:** `/contact add` takes `race=`, `gender=`, `instance=` and `status=`, each matched by letters against the game's list. No command for PROFILE: typing `profile Name` IS the command, and its reply is captured the same way.
 
-### 57.6 Not built yet
+### 57.6 Not built yet
 The creature card (a creature page's fields, e.g. DR `{{Critter}}` caps, GemStone `{{Creature start2}}` level and areas) and "good for my ranks / level". Elanthipedia also runs Semantic MediaWiki (`action=ask` works), which could answer those directly.
