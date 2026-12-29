@@ -1,0 +1,38 @@
+# Line endings: LF in the repository and in every checkout, on every platform,
+# whatever a contributor's core.autocrlf says. An editor or tool that writes CRLF
+# is corrected when the file is staged, so a one-line edit stays a one-line diff.
+* text=auto eol=lf
+
+# Named, not left to auto-detection: one stray carriage return makes git call a
+# text file binary, and `text=auto` then skips it. That is how docs/DESIGN.md
+# stayed CRLF while everything else was LF.
+*.md   text diff=markdown
+*.ts   text
+*.tsx  text
+*.mts  text
+*.mjs  text
+*.cjs  text
+*.js   text
+*.css  text diff=css
+*.html text diff=html
+*.json text
+*.yml  text
+*.yaml text
+*.svg  text
+*.sh   text
+*.nsh  text
+
+# Windows batch files can misbehave with LF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+*.png  binary
+*.ico  binary
+*.icns binary
+*.mid  binary
+*.webp binary
+
+# Generated: collapsed in GitHub diffs, left out of the language stats.
+package-lock.json                                linguist-generated
+src/renderer/spellData.ts                        linguist-generated
+src/renderer/components/experiences/placeData.ts linguist-generated
