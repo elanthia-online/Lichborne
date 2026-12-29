@@ -19,8 +19,9 @@
 // assert the PROPERTIES the release depends on.
 import { readFileSync } from 'fs'
 
-// CRLF → LF: Windows CI checks out with CRLF, and a JS `.` does not match \r,
-// so any `.*\n` pattern below would fail there and pass on Linux.
+// CRLF → LF: a Windows clone made before .gitattributes may still hold CRLF
+// copies, and a JS `.` does not match \r, so any `.*\n` pattern below would
+// fail there and pass everywhere else.
 const readText = (f) => readFileSync(f, 'utf-8').replace(/\r\n/g, '\n')
 const yml = readText('.github/workflows/release.yml')
 const lines = yml.split('\n')
