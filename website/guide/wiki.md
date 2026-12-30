@@ -1,0 +1,3 @@
+# Looking things up on the wiki
+
+Right-click a creature, an item, a person, or any word in the game window or a stream panel, and choose **Look up on Elanthipedia** (DragonRealms) or **Look up on the GemStone IV Wiki** (GemStone). The best page opens in your browser: the thing's own page, or for a long name like "red bear orc raider" the closest one ("Orc raider", and Lichborne says so, with the full-name search one click away), or the wiki's search when there's no page. For a person it opens their character page when they have one on your instance. Or type `/wiki` and what you're after: `/wiki agresh bear`. Nothing is sent to the wiki until you ask.

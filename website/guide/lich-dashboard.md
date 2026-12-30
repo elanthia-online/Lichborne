@@ -1,0 +1,9 @@
+# The Lich Dashboard
+
+The **Lich** button opens a dashboard for the Lich features Lichborne surfaces (Lich required). It lets you tweak your Lich setup **without leaving Lichborne** or hunting through files:
+
+- **Variables** — view, add, edit, and delete your Lich `Vars` right in the app. It's a friendly, reliable replacement for `;vars setup` (no fiddly script window). Changes are written safely through Lich itself, so scripts pick them up correctly. *(You can only edit the variables of the character that's currently connected; other characters' scopes are browse-only.)*
+- **Scripts** — see which Lich scripts are running at a glance. You can also add a **Lich Scripts** panel to your layout to keep that list in view while you play. On Lich 5.24 or newer, Lich tells the panel whenever a script starts, stops or pauses, and its footer reads **live from Lich**. Like `;list`, it then leaves out scripts that hide themselves (go2, lnet, log…); type `;listall` to see those.
+- **Profiles — quick edits to your character's Lich YAML.** This is where your Lich *scripts* read their per-character settings (hometown, safe room, health thresholds, hunting lists, and so on — the `{Character}-setup.yaml`-style files). The dashboard shows them with a proper YAML editor and line numbers, so you can **make a quick change to a character's Lich profile right inside Lichborne** instead of opening the file by hand. Press **Validate** to check the YAML as you go; **Save** checks it too and won't write a file with a YAML mistake in it (it tells you the line). Lich re-reads the file the next time a script starts.
+
+> **Two different "profiles" — don't mix them up.** The **Lich profiles** here are the YAML files your **Lich scripts** use. Your **Lichborne profile** (your themes, panels, highlights, and the rest) is separate and saved automatically — see [Appendix C](settings-files.md).

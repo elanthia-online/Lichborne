@@ -54,3 +54,6 @@ Thumbs.db
 .claude/
 tools/damaps/.build-damaps.cjs
 tools/damaps/.export-damaps.cjs
+
+# The built website (npm run site)
+website/dist/

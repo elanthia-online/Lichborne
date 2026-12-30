@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://lichborne.elanthia.online/sitemap.xml

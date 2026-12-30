@@ -61,10 +61,13 @@ export const TESTERS = [
 // the release scripts, the Help-menu links) came with the Phase-3 cut-over,
 // DESIGN §18.4.1. The updater's feeds still list both homes on purpose.
 export const REPO_URL = 'https://github.com/elanthia-online/Lichborne'
-// The AI Processing & Privacy notice (AINOTICE.md), at the repo root. Shipped
-// builds open this URL, so the file must stay at the root (see CLAUDE.md's
-// Documentation discipline).
-export const AI_NOTICE_URL = 'https://github.com/elanthia-online/Lichborne/blob/main/AINOTICE.md'
+// The players' website: the guide, downloads and the AI notice (website/). Also
+// hardcoded in main.ts's Help → User Guide menu item.
+export const SITE_URL = 'https://lichborne.elanthia.online'
+// The AI Processing & Privacy notice (website/pages/ai-privacy.md). Builds up to
+// v2.0.0 open AINOTICE.md at the repo root instead, so that file stays there and
+// points at this page (see CLAUDE.md's Documentation discipline).
+export const AI_NOTICE_URL = `${SITE_URL}/ai-privacy/`
 // Discord invite — ALSO hardcoded in main.ts's Help → Discord menu item; keep
 // the two in sync and rotate BOTH per major version (see CLAUDE.md's Discord
 // rotation rule).

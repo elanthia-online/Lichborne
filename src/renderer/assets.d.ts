@@ -7,9 +7,7 @@
 
 declare module '*.css'
 
-// v2.0.0: Sage reads the User Guide as text (sage/helpGuide.ts). Vite's `?raw`
-// suffix inlines a file's contents as a string.
-declare module '*.md?raw' {
-  const text: string
-  export default text
+// helpGuide.ts inlines the website's guide pages with Vite's `import.meta.glob`.
+interface ImportMeta {
+  glob<T>(pattern: string, options: { query: string; import: string; eager: true }): Record<string, T>
 }

@@ -2,7 +2,7 @@
 
 > **Generated file.** Written by `node tools/gen-ai-datacatalog.mjs` from the code: the data points and picked questions (`sageCatalog.ts`), the free-chat sources (`sageSources.ts`), the subject words (`sageSubjects.ts`), the dr-scripts files and the books that read them (`shared/lichKnowledge.ts`, `sageKnowledge.ts`), and Catch Me Up's limits (`catchupPrompt.ts`). Do not edit it by hand: change the code and run the script. `--check` reports whether this file is out of date.
 
-This is the full list of what Lichborne's AI features can read, written so it can be audited: every piece of data the helper **Sage** can read, and what **Catch Me Up** reads. Each entry says where the data lives, how current it is, whether it is about you (and so cleaned of account details before a model sees it), and what must be fetched to read it. For the privacy side (what is sent where, and the consent steps), see [AINOTICE.md](../AINOTICE.md).
+This is the full list of what Lichborne's AI features can read, written so it can be audited: every piece of data the helper **Sage** can read, and what **Catch Me Up** reads. Each entry says where the data lives, how current it is, whether it is about you (and so cleaned of account details before a model sees it), and what must be fetched to read it. For the privacy side (what is sent where, and the consent steps), see [AI and your privacy](ai-privacy.md).
 
 Counts: **62 data points**, **86 picked questions** in **9 topics**, **11 free-chat sources**, **25 of 32 dr-scripts data files** read. Sage is for DragonRealms characters only for now.
 
@@ -475,11 +475,11 @@ The limit for each length of time. The model is asked for the length in the thir
 | up to 14 days | 200,000 characters | about 480 words | 1300 tokens |
 | longer (up to a year) | 240,000 characters | about 560 words | 1500 tokens |
 
-Code: `buildCatchupDigest` in [sessionLog.ts](../src/main/sessionLog.ts) (the reading and counting, in the main process), [catchupPrompt.ts](../src/renderer/ai/catchupPrompt.ts) (the limits and wording), [stagedSummary.ts](../src/renderer/ai/stagedSummary.ts) (reading in parts). [AINOTICE.md](../AINOTICE.md) has the privacy side.
+Code: `buildCatchupDigest` in [sessionLog.ts](../../src/main/sessionLog.ts) (the reading and counting, in the main process), [catchupPrompt.ts](../../src/renderer/ai/catchupPrompt.ts) (the limits and wording), [stagedSummary.ts](../../src/renderer/ai/stagedSummary.ts) (reading in parts). [AI and your privacy](ai-privacy.md) has the privacy side.
 
 ## Auditing this file
 
-- The data points are `SAGE_DATA`, the questions `SAGE_GUIDED`, the topics `SAGE_TOPICS` in [sageCatalog.ts](../src/renderer/sage/sageCatalog.ts). The free-chat sources are `SAGE_SOURCES` in [sageSources.ts](../src/renderer/sage/sageSources.ts).
-- The dr-scripts files are `LICH_DATA_FILES` in [lichKnowledge.ts](../src/shared/lichKnowledge.ts); they are read by [lichKnowledge.ts](../src/main/lichKnowledge.ts) and [lichMapData.ts](../src/main/lichMapData.ts) in the main process, and turned into answers by the books in [sageKnowledge.ts](../src/renderer/sage/sageKnowledge.ts). The picked question "Which dr-scripts data files does Sage read?" prints the list with whether each file could be read just now.
+- The data points are `SAGE_DATA`, the questions `SAGE_GUIDED`, the topics `SAGE_TOPICS` in [sageCatalog.ts](../../src/renderer/sage/sageCatalog.ts). The free-chat sources are `SAGE_SOURCES` in [sageSources.ts](../../src/renderer/sage/sageSources.ts).
+- The dr-scripts files are `LICH_DATA_FILES` in [lichKnowledge.ts](../../src/shared/lichKnowledge.ts); they are read by [lichKnowledge.ts](../../src/main/lichKnowledge.ts) and [lichMapData.ts](../../src/main/lichMapData.ts) in the main process, and turned into answers by the books in [sageKnowledge.ts](../../src/renderer/sage/sageKnowledge.ts). The picked question "Which dr-scripts data files does Sage read?" prints the list with whether each file could be read just now.
 - In the app, **Sources** under each answer names what was read, and **Show what Sage was given** shows the exact text the model received.
 - The picked question "What can Sage read?" (Lichborne help) prints the data-point list from the same code.

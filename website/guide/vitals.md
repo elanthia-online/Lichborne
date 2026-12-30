@@ -1,0 +1,3 @@
+# Vitals & timers
+
+Your health/mana/etc. show in the **vitals bar** (there's a **Compact Vitals** option in Settings). **Settings → Layout → Vitals bar text** chooses what each bar says beside its name, as Wrayth does: a **Percentage** (`Health 87%`, the default), the game's **Numbers** (`Health 310/355`, GemStone IV only, since DragonRealms sends percentages), or the **Name only** (`Health`, with the bar's fill showing the level). Hover a bar for whatever it isn't showing. `/vitals text percent|numbers|name` does the same. **Roundtime** and **cast-time** live right inside the command box as a draining bar or per-second chips (your pick in Settings). DR's **aim timer** (`toggle aim`) rides there too in green. Colors are yours in the Theme Editor.
