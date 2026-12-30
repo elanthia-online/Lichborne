@@ -89,7 +89,10 @@ ok(!/^\s*push:/m.test(yml.split('jobs:')[0]), 'release is manual-only (no push t
 // 5b. The unit tests gate the release: every other job waits on prepare, and
 // prepare waits on them, so a failure stops before a draft exists.
 const jobOf = (name) => (yml.split(new RegExp(`^  ${name}:\\s*$`, 'm'))[1] ?? '').split(/^  \w[\w-]*:\s*$/m)[0]
-ok(/^\s+- run: npm test\s*$/m.test(jobOf('test')) && !/continue-on-error|^    if:/m.test(jobOf('test')), 'release runs the unit tests')
+// No `if:` anywhere in the test job: on a step it skips the tests and the job still passes.
+const testJob = jobOf('test')
+ok(/^\s+- run: npm test\s*$/m.test(testJob) && !/continue-on-error|^\s+(?:- )?if:/m.test(testJob), 'release runs the unit tests')
+ok(/^\s+- run: npx tsc --noEmit -p tsconfig\.test\.json\s*$/m.test(testJob), 'release type-checks the unit tests')
 ok(/^    needs: test\s*$/m.test(jobOf('prepare')) && !/^    if:/m.test(jobOf('prepare')), 'prepare waits for the unit tests')
 ok(/^    needs: prepare\s*$/m.test(jobOf('build')) && !/^    if:/m.test(jobOf('build')), 'build waits for prepare')
 
