@@ -43,10 +43,15 @@ describe('the guide on the website', () => {
     expect(whatsNewText()).toMatch(/v\d+\.\d+\.\d+/)
   })
 
-  it('has every page the old guide file links to (v2.0.0 opens that file)', () => {
-    const old = readFileSync(path.join(root, 'docs/Lichborne-User-Guide.md'), 'utf8')
+  // v2.0.0 opens the first two, and its release notes link to the third.
+  it.each([
+    ['docs/Lichborne-User-Guide.md', 50],
+    ['AINOTICE.md', 1],
+    ['docs/Lichborne-AI-Datacatalog.md', 1],
+  ])('has every page %s points to', (file, atLeast) => {
+    const old = readFileSync(path.join(root, file), 'utf8')
     const links = [...old.matchAll(/\]\((https:\/\/lichborne[^)]+)\)/g)].map(m => m[1])
-    expect(links.length).toBeGreaterThan(50)
+    expect(links.length).toBeGreaterThanOrEqual(atLeast)
     expect(links.filter(l => !lands(l))).toEqual([])
   })
 })

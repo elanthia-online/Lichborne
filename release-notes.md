@@ -105,5 +105,5 @@
 
 ### Privacy
 
-- The [AI data catalog](https://github.com/elanthia-online/Lichborne/blob/main/docs/Lichborne-AI-Datacatalog.md) lists every piece of data Sage can read and every question that reads it, generated from the code so it can be audited.
-- The [AI notice](https://github.com/elanthia-online/Lichborne/blob/main/AINOTICE.md) lists everything Sage and Catch Me Up may read, and when. With Ollama none of it leaves your computer.
+- The [AI data catalog](https://lichborne.elanthia.online/ai-data-catalog/) lists every piece of data Sage can read and every question that reads it, generated from the code so it can be audited.
+- The [AI notice](https://lichborne.elanthia.online/ai-privacy/) lists everything Sage and Catch Me Up may read, and when. With Ollama none of it leaves your computer.

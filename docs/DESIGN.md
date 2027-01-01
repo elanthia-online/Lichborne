@@ -1321,14 +1321,14 @@ for scale, §10.4):
   can't damage a summary — and an UNLABELLED secret typed as raw prose is undetectable (a safety net, not a
   guarantee). Crucially, redaction runs **only on the copy handed to the AI** — the **session log on disk stays
   pristine** (Sekmeht: *"the log needs to be pristine … it's just during the AI processing part"*). The user-
-  facing [AINOTICE.md](../AINOTICE.md) documents exactly what is/isn't sent; the About dialog links it
+  facing [AI notice](../website/pages/ai-privacy.md) documents exactly what is/isn't sent; the About dialog links it
   (`AI_NOTICE_URL`). **Any future AI feature that sends game text must route it through `redactForAI` first.**
 - **Response voice / persona (v0.17.2).** `AIConfig.persona` (free text, blank = default; Settings → AI →
   "Response voice") flavours the VOICE of AI output — "a 90s TV news anchor", etc. `catchupSystem` takes a
   `persona` param that OVERRIDES the default warm-companion voice line when set, subordinated to the facts
   ("changes only HOW you speak, never WHAT is true — keep every statement grounded in the log"); the plain-
   prose rule still binds. Rides `SharedProfile.ai` (machine-local, non-breaking). The persona IS sent to the
-  provider (user-authored, not PII) — documented in AINOTICE.md. No `/ai` command (Settings-only, like the key).
+  provider (user-authored, not PII) — documented in the AI notice. No `/ai` command (Settings-only, like the key).
 - **Model choice + Fable 5 (v0.17.2).** `AI_TEXT_MODELS` is the single source (Settings dropdown, `modelLabel`,
   `/ai` status, and the recap header); adding a model is a one-liner (main has no allowlist — the id passes
   straight to the API). Four tiers now: Haiku 4.5 (default) · Sonnet 5 · Opus 4.8 · **Fable 5 (premium)**.
@@ -14547,6 +14547,6 @@ Everything written for players is in `website/` and published to https://lichbor
 
 - **One copy of the guide.** The app inlines `website/guide/*.md` (`helpGuide.ts`) for Sage and `/guide`, in the order `pages.json` gives. Each page has a `level` there, because Sage's index reads the pages as one document: the Feature Tour's pages are level 3, parts of the chapter before them. Splitting the old single file left the index's 122 entries unchanged.
 - **One rule for addresses.** The site's generator imports `guidePath` and `headingAnchor` from `helpCorpus.ts`, so a heading's link can't differ between the app and the site. `test/website/guide.test.ts` builds the site and checks that every link the app can open lands on a heading.
-- **Old links.** v2.0.0 and earlier open `docs/Lichborne-User-Guide.md` and `AINOTICE.md` on GitHub, so both files stay as signposts.
+- **Old links.** v2.0.0 and earlier open `docs/Lichborne-User-Guide.md` and `AINOTICE.md` on GitHub, and its release notes link to `docs/Lichborne-AI-Datacatalog.md`, so all three stay as signposts.
 - **A small generator of our own** (`build.mjs`, `markdown-it`), not a site framework: VitePress's stable release still needs Vite 5, which is out of support, and the site is plain HTML, one stylesheet and one script.
 - **Screenshots** come from the real app. `screenshots/demo-game.mjs` listens like a headless Lich, `app.mjs` attaches the app to it (§48) and drives it over the debugging port. The app runs from an empty temporary folder, because an unpackaged build would otherwise show the developer's own profiles.

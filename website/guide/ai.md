@@ -6,7 +6,7 @@ Lichborne has two AI helpers: **Catch Me Up**, which tells you what you missed, 
 
 - **Off by default, completely optional.** Nothing happens until you turn on **Enable AI features** in **Settings → AI** (or type `/ai on`).
 - **AI advises and summarizes. It never plays the game.** It **cannot** send a command to the game, ever. A command Sage suggests is typed into your command bar for you to read and send.
-- **Your private info is protected.** Your account **PIN / identification numbers, passwords, and account username** are scrubbed from the text about you before a model sees it, while your log on disk stays untouched. Full details in **[AINOTICE.md](../pages/ai-privacy.md)** (also linked in Help → About). Every piece of data Sage can read, and every question that reads it, is listed in the **[AI data catalog](../pages/ai-data-catalog.md)**.
+- **Your private info is protected.** Your account **PIN / identification numbers, passwords, and account username** are scrubbed from the text about you before a model sees it, while your log on disk stays untouched. Full details in **[AI and your privacy](../pages/ai-privacy.md)** (also linked in Help → About). Every piece of data Sage can read, and every question that reads it, is listed in the **[AI data catalog](../pages/ai-data-catalog.md)**.
 - **AI helps; it is never required.** Everything it does has a way to do it without AI.
 
 ## Setting AI up
