@@ -3155,7 +3155,7 @@ function setupMenu() {
     {
       label: 'Help',
       submenu: [
-        { label: 'User Guide (TBA)', enabled: false },
+        { label: 'User Guide', click: () => { void shell.openExternal('https://lichborne.elanthia.online/guide/') } },
         { label: 'Discord', click: () => { void shell.openExternal('https://discord.gg/ZDkXCeR72J') } },
         { type: 'separator' },
         { label: 'GitHub Repository', click: () => { void shell.openExternal('https://github.com/elanthia-online/Lichborne') } },

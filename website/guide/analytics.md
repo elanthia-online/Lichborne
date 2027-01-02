@@ -1,0 +1,3 @@
+# Automation Analytics
+
+Got hundreds of rules (especially after importing) and no idea which still matter? Turn it on from **Automations → ⋯ → Automation Analytics** (the ⋯ sits beside the ✕; it shows a dot while Analytics is on) and Lichborne shows you, per rule: which are **broken**, exact **duplicates**, **obsolete** (already covered by a broader rule), **conflicting** (two macros on one key), **do nothing**, your **heavy hitters**, and which have gone **quiet**. Each category explains itself with an example, a one-click **Delete duplicate copies** clears the cruft, and clicking a rule jumps to it. It's **off by default** and tracks nothing until you turn it on.

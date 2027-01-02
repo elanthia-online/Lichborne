@@ -1,4 +1,4 @@
-// tools/gen-ai-datacatalog.mjs — writes docs/Lichborne-AI-Datacatalog.md from the code.
+// tools/gen-ai-datacatalog.mjs — writes website/pages/ai-data-catalog.md from the code.
 //
 // The catalog of what Lichborne's AI features may read lives in
 // src/renderer/sage/sageCatalog.ts (SAGE_DATA, SAGE_GUIDED, SAGE_TOPICS) and
@@ -18,7 +18,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const OUT = path.join(root, 'docs', 'Lichborne-AI-Datacatalog.md')
+const OUT = path.join(root, 'website', 'pages', 'ai-data-catalog.md')
 
 // The renderer modules touch a few browser globals when they load.
 const banner = `
@@ -68,7 +68,7 @@ const p = (...l) => lines.push(...l)
 
 p('# Lichborne AI data catalog', '',
   '> **Generated file.** Written by `node tools/gen-ai-datacatalog.mjs` from the code: the data points and picked questions (`sageCatalog.ts`), the free-chat sources (`sageSources.ts`), the subject words (`sageSubjects.ts`), the dr-scripts files and the books that read them (`shared/lichKnowledge.ts`, `sageKnowledge.ts`), and Catch Me Up\'s limits (`catchupPrompt.ts`). Do not edit it by hand: change the code and run the script. `--check` reports whether this file is out of date.', '',
-  'This is the full list of what Lichborne\'s AI features can read, written so it can be audited: every piece of data the helper **Sage** can read, and what **Catch Me Up** reads. Each entry says where the data lives, how current it is, whether it is about you (and so cleaned of account details before a model sees it), and what must be fetched to read it. For the privacy side (what is sent where, and the consent steps), see [AINOTICE.md](../AINOTICE.md).', '',
+  'This is the full list of what Lichborne\'s AI features can read, written so it can be audited: every piece of data the helper **Sage** can read, and what **Catch Me Up** reads. Each entry says where the data lives, how current it is, whether it is about you (and so cleaned of account details before a model sees it), and what must be fetched to read it. For the privacy side (what is sent where, and the consent steps), see [AI and your privacy](ai-privacy.md).', '',
   `Counts: **${c.data.length} data points**, **${c.guided.length} picked questions** in **${c.topics.length} topics**, **${c.sources.length} free-chat sources**, **${c.files.filter(f => f.places || f.book).length} of ${c.files.length} dr-scripts data files** read. Sage is for DragonRealms characters only for now.`, '',
   '## Rules that hold for every entry', '',
   '- **AI is off until you turn it on** (Settings → AI). With it off, nothing here is read.',
@@ -160,18 +160,18 @@ p('## Free chat', '',
   'The limit for each length of time. The model is asked for the length in the third column; the cap in the fourth is only a backstop, about twice as long. A recap that still reaches the cap is ended at its last whole sentence, and says so.', '',
   '| Time asked for | Most text given to the model | Recap length asked for | Hard cap on the recap |', '|---|---|---|---|',
   ...c.tiers.map(t => `| ${span(t.maxMinutes)} | ${t.maxChars.toLocaleString('en-US')} characters | about ${t.words} words | ${t.maxTokens} tokens |`), '',
-  'Code: `buildCatchupDigest` in [sessionLog.ts](../src/main/sessionLog.ts) (the reading and counting, in the main process), [catchupPrompt.ts](../src/renderer/ai/catchupPrompt.ts) (the limits and wording), [stagedSummary.ts](../src/renderer/ai/stagedSummary.ts) (reading in parts). [AINOTICE.md](../AINOTICE.md) has the privacy side.', '',
+  'Code: `buildCatchupDigest` in [sessionLog.ts](../../src/main/sessionLog.ts) (the reading and counting, in the main process), [catchupPrompt.ts](../../src/renderer/ai/catchupPrompt.ts) (the limits and wording), [stagedSummary.ts](../../src/renderer/ai/stagedSummary.ts) (reading in parts). [AI and your privacy](ai-privacy.md) has the privacy side.', '',
   '## Auditing this file', '',
-  '- The data points are `SAGE_DATA`, the questions `SAGE_GUIDED`, the topics `SAGE_TOPICS` in [sageCatalog.ts](../src/renderer/sage/sageCatalog.ts). The free-chat sources are `SAGE_SOURCES` in [sageSources.ts](../src/renderer/sage/sageSources.ts).',
-  '- The dr-scripts files are `LICH_DATA_FILES` in [lichKnowledge.ts](../src/shared/lichKnowledge.ts); they are read by [lichKnowledge.ts](../src/main/lichKnowledge.ts) and [lichMapData.ts](../src/main/lichMapData.ts) in the main process, and turned into answers by the books in [sageKnowledge.ts](../src/renderer/sage/sageKnowledge.ts). The picked question "Which dr-scripts data files does Sage read?" prints the list with whether each file could be read just now.',
+  '- The data points are `SAGE_DATA`, the questions `SAGE_GUIDED`, the topics `SAGE_TOPICS` in [sageCatalog.ts](../../src/renderer/sage/sageCatalog.ts). The free-chat sources are `SAGE_SOURCES` in [sageSources.ts](../../src/renderer/sage/sageSources.ts).',
+  '- The dr-scripts files are `LICH_DATA_FILES` in [lichKnowledge.ts](../../src/shared/lichKnowledge.ts); they are read by [lichKnowledge.ts](../../src/main/lichKnowledge.ts) and [lichMapData.ts](../../src/main/lichMapData.ts) in the main process, and turned into answers by the books in [sageKnowledge.ts](../../src/renderer/sage/sageKnowledge.ts). The picked question "Which dr-scripts data files does Sage read?" prints the list with whether each file could be read just now.',
   '- In the app, **Sources** under each answer names what was read, and **Show what Sage was given** shows the exact text the model received.',
   '- The picked question "What can Sage read?" (Lichborne help) prints the data-point list from the same code.', '')
 
 const text = lines.join('\n')
 if (process.argv.includes('--check')) {
   const have = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') : ''
-  if (have !== text) { console.error('docs/Lichborne-AI-Datacatalog.md is out of date. Run: node tools/gen-ai-datacatalog.mjs'); process.exit(1) }
-  console.log('docs/Lichborne-AI-Datacatalog.md is up to date.')
+  if (have !== text) { console.error('website/pages/ai-data-catalog.md is out of date. Run: node tools/gen-ai-datacatalog.mjs'); process.exit(1) }
+  console.log('website/pages/ai-data-catalog.md is up to date.')
 } else {
   fs.writeFileSync(OUT, text)
   console.log(`wrote ${path.relative(root, OUT)}: ${c.data.length} data points, ${c.guided.length} questions, ${c.sources.length} sources`)

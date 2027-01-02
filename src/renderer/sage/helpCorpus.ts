@@ -1,8 +1,9 @@
 // Sage's help corpus — what Sage knows about Lichborne itself (v2.0.0, DESIGN §10; pure, harnessed).
 //
 // Two sources, turned into one list of short documents the retrieval ranks:
-//   - the User Guide's text (guideDocs): split at its headings, long sections
-//     cut again at paragraph ends, markdown noise removed;
+//   - the User Guide's pages (guideDocs), which are the website's (website/guide):
+//     split at their headings, long sections cut again at paragraph ends,
+//     markdown noise removed;
 //   - the slash command registry (commandDocs): one document per noun, built
 //     from the SAME entries the palette and /help read, so command help can
 //     never drift from the commands (Principle #11).
@@ -18,10 +19,22 @@ export interface HelpDoc {
   /** Where it sits: "Feature Tour › Maps". Shown as the source. */
   path: string
   text: string
-  /** A guide section only: its heading's anchor on the published page
-   *  ("themes--accessibility"), so a link can open the guide right there. */
-  anchor?: string
+  /** A guide section only: where it is on the website, from the site's root
+   *  ("/guide/experiences/#moons"), so a link can open the guide right there. */
+  link?: string
 }
+
+/** One page of the guide: its entry in website/guide/pages.json and its text. */
+export interface GuidePage {
+  file: string
+  /** Where its title sits in the guide as a whole: 2 = a chapter, 3 = a part of
+   *  the chapter before it (the Feature Tour's pages). */
+  level: number
+  md: string
+}
+
+/** A guide page's address on the website. The site's generator uses this too. */
+export const guidePath = (file: string): string => `/guide/${file}/`
 
 /**
  * A heading's anchor the way GitHub writes it: lower case, everything but
@@ -118,13 +131,13 @@ export function guideSectionText(md: string, heading: string): string {
   return plainMarkdown(out.join('\n')).trim()
 }
 
-/** The User Guide as documents: one per heading, long ones in parts. */
-export function guideDocs(md: string): HelpDoc[] {
+/** The User Guide as documents: one per heading, long ones in parts. The pages
+ *  read as one document, so a page's own headings are shifted to its level. */
+export function guideDocs(pages: GuidePage[]): HelpDoc[] {
   const docs: HelpDoc[] = []
   const trail: string[] = []   // heading titles by level (index 0 = "#")
   let title = ''
-  let anchor = ''
-  const seenAnchors = new Map<string, number>()
+  let link = ''
   let level = 0
   let buf: string[] = []
   let fence = false
@@ -142,23 +155,25 @@ export function guideDocs(md: string): HelpDoc[] {
       title,
       path: parts.length > 1 ? `${path} (part ${i + 1} of ${parts.length})` : path,
       text,
-      anchor,
+      link,
     }))
   }
-  for (const line of md.split(/\r?\n/)) {
-    if (/^\s*```/.test(line)) fence = !fence
-    const h = fence ? null : /^(#{1,4})\s+(.*?)\s*#*\s*$/.exec(line)
-    if (!h) { buf.push(line); continue }
+  for (const page of pages) {
+    const seenAnchors = new Map<string, number>()   // a repeat is numbered within its page
+    for (const line of page.md.split(/\r?\n/)) {
+      if (/^\s*```/.test(line)) fence = !fence
+      const h = fence ? null : /^(#{1,4})\s+(.*?)\s*#*\s*$/.exec(line)
+      if (!h) { buf.push(line); continue }
+      flush()
+      level = h[1].length + page.level - 1
+      title = plainMarkdown(h[2]).replace(/`/g, '')
+      const anchor = headingAnchor(title, seenAnchors)
+      link = guidePath(page.file) + (h[1].length > 1 ? `#${anchor}` : '')
+      trail.length = level - 1
+      trail[level - 1] = title
+    }
     flush()
-    level = h[1].length
-    title = plainMarkdown(h[2]).replace(/`/g, '')
-    // Every heading is counted, skipped sections too: the page numbers repeats
-    // across the whole document.
-    anchor = headingAnchor(title, seenAnchors)
-    trail.length = level - 1
-    trail[level - 1] = title
   }
-  flush()
   return docs
 }
 
